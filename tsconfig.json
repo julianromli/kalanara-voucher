@@ -41,10 +41,6 @@
   ],
   "exclude": [
     "node_modules",
-    "docs",
-    "orchestrator",
-    "droids",
-    "ai-dev-tasks-main",
-    "tasks"
+    "docs"
   ]
 }
