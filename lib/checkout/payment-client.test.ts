@@ -34,11 +34,6 @@ function createPopup() {
   return {
     close: vi.fn(),
     location: { href: "" },
-    document: {
-      open: vi.fn(),
-      write: vi.fn(),
-      close: vi.fn(),
-    },
   };
 }
 
@@ -48,9 +43,35 @@ describe("submitCheckoutPayment", () => {
     vi.unstubAllGlobals();
   });
 
+  test("opens the same-origin redirecting page synchronously before create-payment resolves", async () => {
+    const popup = createPopup();
+    const open = vi.fn(() => popup as never);
+    let resolveFetch: (value: unknown) => void = () => {};
+    const fetchPromise = new Promise((resolve) => {
+      resolveFetch = resolve;
+    });
+    vi.stubGlobal("open", open);
+    vi.stubGlobal("fetch", vi.fn(() => fetchPromise));
+
+    const pending = submitCheckoutPayment({
+      request,
+      onPopupBlocked: vi.fn(),
+    });
+
+    expect(open).toHaveBeenCalledWith("/checkout/redirecting", "_blank");
+    expect(popup.location.href).toBe("");
+
+    resolveFetch(successfulResponse("https://payments.example.com/session"));
+    await pending;
+
+    expect(popup.location.href).toBe("https://payments.example.com/session");
+    expect(popup.close).not.toHaveBeenCalled();
+  });
+
   test("closes the popup for a hosted public order URL", async () => {
     const popup = createPopup();
-    vi.stubGlobal("open", vi.fn(() => popup as never));
+    const open = vi.fn(() => popup as never);
+    vi.stubGlobal("open", open);
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -63,13 +84,15 @@ describe("submitCheckoutPayment", () => {
       onPopupBlocked: vi.fn(),
     });
 
+    expect(open).toHaveBeenCalledWith("/checkout/redirecting", "_blank");
     expect(popup.close).toHaveBeenCalledOnce();
     expect(popup.location.href).toBe("");
   });
 
   test("redirects the popup to an external payment URL", async () => {
     const popup = createPopup();
-    vi.stubGlobal("open", vi.fn(() => popup as never));
+    const open = vi.fn(() => popup as never);
+    vi.stubGlobal("open", open);
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -82,6 +105,7 @@ describe("submitCheckoutPayment", () => {
       onPopupBlocked: vi.fn(),
     });
 
+    expect(open).toHaveBeenCalledWith("/checkout/redirecting", "_blank");
     expect(popup.location.href).toBe(
       "https://payments.example.com/session"
     );
