@@ -100,6 +100,7 @@ describe("VerifyPageClient", () => {
 
     expect(await screen.findByText("Relaxing Massage")).toBeInTheDocument();
     expect(screen.getByText("Faiz")).toBeInTheDocument();
+    expect(screen.getByText("31 Desember 2026")).toBeInTheDocument();
   });
 
   test.each([

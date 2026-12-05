@@ -16,8 +16,12 @@ import QRCode from "react-qr-code";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/context/ToastContext";
 import { formatCurrency } from "@/lib/constants";
+import { formatVoucherExpiryDate } from "@/lib/format-date";
 import { downloadPDF, generateVoucherPDF } from "@/lib/pdf";
-import type { PublicOrderStatusPayload } from "@/lib/scalev/types";
+import type {
+  PublicOrderPaymentInstructions,
+  PublicOrderStatusPayload,
+} from "@/lib/scalev/types";
 import { isScalevHostedPublicOrderUrl } from "@/lib/scalev/urls";
 import {
   getSuccessDeliveryCopy,
@@ -28,6 +32,35 @@ import { useCartStore } from "@/store/cart-store";
 
 type PublicVoucher = NonNullable<PublicOrderStatusPayload["vouchers"]>[number];
 const INVALID_LINK_MESSAGE = "Link status pembayaran tidak valid atau sudah kedaluwarsa.";
+
+function QrisPaymentCode({
+  instructions,
+}: {
+  instructions: PublicOrderPaymentInstructions;
+}) {
+  if (instructions.kind !== "qris") {
+    return null;
+  }
+
+  if (instructions.qrString) {
+    return <QRCode value={instructions.qrString} size={220} />;
+  }
+
+  if (instructions.qrImageUrl) {
+    return (
+      // Provider QR images may be data: URLs or short-lived payment hosts.
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={instructions.qrImageUrl}
+        alt="Kode QRIS"
+        width={220}
+        height={220}
+      />
+    );
+  }
+
+  return null;
+}
 
 // deliverVoucher records the email result and the wa.me link a moment after
 // the voucher exists, so the first "completed" poll may not have them yet.
@@ -365,7 +398,7 @@ function SuccessContent() {
               {paymentInstructions?.kind === "qris" ? (
                 <div className="text-center">
                   <div className="mx-auto w-fit rounded-xl bg-card p-3 border border-border">
-                    <QRCode value={paymentInstructions.qrString} size={220} />
+                    <QrisPaymentCode instructions={paymentInstructions} />
                   </div>
                   <p className="mt-3 text-xs font-medium text-muted-foreground">
                     Powered by <span className="font-bold text-foreground">QRIS</span>
@@ -379,7 +412,8 @@ function SuccessContent() {
                     Download QR Code
                   </Button>
                 </div>
-              ) : isHostedPaymentLink ? (
+              ) : null}
+              {paymentLink ? (
                 <div className="mt-6 text-center">
                   <Button className="w-full bg-info hover:bg-info/90 text-info-foreground" onClick={handleOpenPaymentPage}>
                     Buka Halaman Pembayaran
@@ -446,7 +480,7 @@ function SuccessContent() {
             <div className="mt-8 rounded-2xl border border-border bg-background p-5 text-center">
               <p className="text-sm font-medium text-foreground">Scan QRIS untuk membayar</p>
               <div className="mx-auto mt-4 w-fit rounded-2xl bg-white p-4">
-                <QRCode value={paymentInstructions.qrString} size={220} />
+                <QrisPaymentCode instructions={paymentInstructions} />
               </div>
               {paymentInstructions.amount ? (
                 <p className="mt-4 font-semibold text-foreground">
@@ -511,7 +545,7 @@ function SuccessContent() {
                       <div>
                         <p className="text-muted-foreground">Berlaku sampai</p>
                         <p className="font-medium text-foreground">
-                          {new Date(voucher.expiryDate).toLocaleDateString("id-ID")}
+                          {formatVoucherExpiryDate(voucher.expiryDate)}
                         </p>
                       </div>
                       <div className="flex flex-col gap-2 sm:items-end">

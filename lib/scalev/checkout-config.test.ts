@@ -40,10 +40,29 @@ describe("getScalevCheckoutConfig", () => {
         },
       ],
       disabledPaymentMethods: ["invoice"],
-      paymentNotice:
-        "Beberapa metode pembayaran sementara disembunyikan karena kendala provider. Gunakan metode yang tersedia.",
+      paymentNotice: undefined,
     });
     expect(() => JSON.stringify(config)).not.toThrow();
+  });
+
+  test("does not show a notice when disabled methods are filtered from a provider response", async () => {
+    getScalevCheckoutAvailabilityMock.mockResolvedValue({
+      source: "provider",
+      paymentMethods: ["qris", "ovo", "invoice"],
+      subPaymentMethods: [],
+    });
+    const { getScalevCheckoutConfig } = await import(
+      "@/lib/scalev/checkout-config"
+    );
+
+    const config = await getScalevCheckoutConfig();
+
+    expect(config.paymentOptions.map((option) => option.code)).toEqual([
+      "qris",
+      "ovo",
+    ]);
+    expect(config.disabledPaymentMethods).toEqual(["invoice"]);
+    expect(config.paymentNotice).toBeUndefined();
   });
 
   test("does not cache provider availability between loader calls", async () => {
