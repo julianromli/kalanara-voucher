@@ -1,6 +1,7 @@
 import "server-only";
 
 import { sortPaymentOptions } from "@/lib/scalev/payment-order";
+import { paymentMethodLabel } from "@/lib/scalev/payment-method-label";
 import {
   SCALEV_PAYMENT_METHODS,
   SCALEV_VA_BANK_CODES,
@@ -110,29 +111,6 @@ export function getScalevConfig(): ScalevConfig {
   };
 }
 
-function labelForMethod(method: ScalevPaymentMethod): string {
-  switch (method) {
-    case "qris":
-      return "QRIS";
-    case "invoice":
-      return "Transfer Bank (Invoice)";
-    case "va":
-      return "Virtual Account";
-    case "gopay":
-      return "GoPay";
-    case "ovo":
-      return "OVO";
-    case "dana":
-      return "DANA";
-    case "shopeepay":
-      return "ShopeePay";
-    case "linkaja":
-      return "LinkAja";
-    default:
-      return method;
-  }
-}
-
 export function buildCheckoutConfig(
   paymentMethods: ScalevPaymentMethod[],
   subPaymentMethods: ScalevVABankCode[],
@@ -142,7 +120,7 @@ export function buildCheckoutConfig(
   const options: ScalevPaymentOption[] = sortPaymentOptions(
     paymentMethods.map((method) => ({
       code: method,
-      label: labelForMethod(method),
+      label: paymentMethodLabel(method),
       subMethods: method === "va" ? subPaymentMethods : undefined,
     }))
   );

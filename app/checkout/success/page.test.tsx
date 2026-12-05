@@ -6,6 +6,42 @@ import { useCartStore } from "@/store/cart-store";
 
 const push = vi.fn();
 
+function unpaidOrderDetailsResponse(
+  overrides: Record<string, unknown> = {}
+) {
+  return {
+    status: "pending",
+    orderId: "KSP-1796506340001-ZUASNJ",
+    paymentStatus: "PENDING",
+    paymentMethod: "qris",
+    paymentLink:
+      "https://pay.kalanaraspa.com/o/06H4G7TT827KEZT08CKQQXH3WJ7DJW269H693DBJ",
+    paymentInstructions: {
+      kind: "qris",
+      qrString: "00020101021226DURIANPAYQRIS6304ABCD",
+      amount: 10000,
+    },
+    orderDetails: {
+      customerName: "QA Test Louis",
+      customerEmail: "qa-test-louis@example.com",
+      customerPhone: "081234567890",
+      subtotalAmount: 200000,
+      discountAmount: 190000,
+      totalAmount: 10000,
+      createdAt: "2026-12-05T21:32:20.000Z",
+      items: [
+        {
+          serviceName: "Reflexology (90 menit)",
+          quantity: 1,
+          originalPrice: 200000,
+          price: 10000,
+        },
+      ],
+    },
+    ...overrides,
+  };
+}
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     push,
@@ -44,7 +80,7 @@ describe("CheckoutSuccessPage", () => {
             kind: "qris",
             qrString: "00020101021226TESTQRSTRING6304ABCD",
             amount: 10000,
-            expiresAt: "2026-03-12T04:05:55.854402Z",
+            expiresAt: "2027-03-12T04:05:55.854402Z",
             channelCode: "XENDIT",
           },
         }),
@@ -66,6 +102,14 @@ describe("CheckoutSuccessPage", () => {
     expect(screen.getByText("Scan QRIS untuk membayar")).toBeInTheDocument();
     expect(screen.getByText(/10\.000/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cek Status Lagi" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Bayar sebelum 11.05 WIB, 12 Maret 2027")
+    ).toBeInTheDocument();
+    const checkStatus = screen.getByRole("button", { name: "Cek Status Lagi" });
+    const openPayment = screen.getByRole("button", { name: "Buka Halaman Pembayaran" });
+    expect(checkStatus).toHaveClass("bg-primary");
+    expect(openPayment).toHaveClass("border");
+    expect(openPayment).not.toHaveClass("bg-primary");
   });
 
   test("keeps the hosted payment button next to QRIS on the unpaid order details view", async () => {
@@ -120,6 +164,274 @@ describe("CheckoutSuccessPage", () => {
       "_blank"
     );
     expect(screen.getByRole("button", { name: "Download QR Code" })).toBeInTheDocument();
+  });
+
+  test("uses design-system button hierarchy on the unpaid order details view", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => unpaidOrderDetailsResponse(),
+      })
+    );
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    const checkStatus = await screen.findByRole("button", { name: "Cek Status Pembayaran" });
+    const openPayment = screen.getByRole("button", { name: "Buka Halaman Pembayaran" });
+    const download = screen.getByRole("button", { name: "Download QR Code" });
+
+    expect(checkStatus).toHaveClass("bg-primary");
+    expect(openPayment).toHaveClass("border");
+    expect(openPayment).not.toHaveClass("bg-primary");
+    expect(openPayment).not.toHaveClass("bg-info");
+    expect(download).not.toHaveClass("bg-primary");
+    expect(download).not.toHaveClass("bg-info");
+  });
+
+  test("shows Indonesian status and payment method labels on the unpaid order details view", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => unpaidOrderDetailsResponse({ paymentMethod: "linkaja" }),
+      })
+    );
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    expect(await screen.findByText("Belum Dibayar")).toBeInTheDocument();
+    expect(screen.getByText("LinkAja")).toBeInTheDocument();
+    expect(screen.queryByText("Unpaid")).not.toBeInTheDocument();
+    expect(screen.queryByText("linkaja")).not.toBeInTheDocument();
+  });
+
+  test("shows the QR payment deadline when expiresAt is present", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () =>
+          unpaidOrderDetailsResponse({
+            paymentInstructions: {
+              kind: "qris",
+              qrString: "00020101021226DURIANPAYQRIS6304ABCD",
+              amount: 10000,
+              expiresAt: "2027-12-05T22:29:00.000Z",
+            },
+          }),
+      })
+    );
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    expect(
+      await screen.findByText("Bayar sebelum 05.29 WIB, 6 Desember 2027")
+    ).toBeInTheDocument();
+  });
+
+  test("hides the QR payment deadline when expiresAt is absent", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => unpaidOrderDetailsResponse(),
+      })
+    );
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    expect(await screen.findByText(/Powered by/)).toBeInTheDocument();
+    expect(screen.queryByText(/Bayar sebelum/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/sudah kedaluwarsa/)).not.toBeInTheDocument();
+  });
+
+  test("switches to expired QR copy when the deadline passes while the page is open", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2027-12-05T22:28:55.000Z"));
+
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () =>
+            unpaidOrderDetailsResponse({
+              paymentInstructions: {
+                kind: "qris",
+                qrString: "00020101021226DURIANPAYQRIS6304ABCD",
+                amount: 10000,
+                expiresAt: "2027-12-05T22:29:00.000Z",
+              },
+            }),
+        })
+      );
+
+      render(
+        <ToastProvider>
+          <CheckoutSuccessPage />
+        </ToastProvider>
+      );
+
+      expect(
+        await screen.findByText("Bayar sebelum 05.29 WIB, 6 Desember 2027")
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Download QR Code" })).toBeInTheDocument();
+      expect(screen.getByText(/Powered by/)).toBeInTheDocument();
+
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(await screen.findByText("QR sudah kedaluwarsa")).toBeInTheDocument();
+      expect(screen.queryByText(/Bayar sebelum/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Download QR Code" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Powered by/)).not.toBeInTheDocument();
+
+      const checkStatus = screen.getByRole("button", { name: "Cek Status Pembayaran" });
+      const openPayment = screen.getByRole("button", { name: "Buka Halaman Pembayaran" });
+      expect(checkStatus).toHaveClass("bg-primary");
+      expect(openPayment).toHaveClass("border");
+      expect(openPayment).not.toHaveClass("bg-primary");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("hides the QR and download action when the deadline is already past", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () =>
+          unpaidOrderDetailsResponse({
+            paymentInstructions: {
+              kind: "qris",
+              qrString: "00020101021226DURIANPAYQRIS6304ABCD",
+              amount: 10000,
+              expiresAt: "2020-01-01T00:00:00.000Z",
+            },
+          }),
+      })
+    );
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    expect(await screen.findByText("QR sudah kedaluwarsa")).toBeInTheDocument();
+    expect(screen.queryByText(/Bayar sebelum/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download QR Code" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Powered by/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cek Status Pembayaran" })).toHaveClass("bg-primary");
+    expect(screen.getByRole("button", { name: "Buka Halaman Pembayaran" })).not.toHaveClass("bg-primary");
+  });
+
+  test("styles the order history action with the design-system primary link treatment", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => unpaidOrderDetailsResponse(),
+      })
+    );
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    const history = await screen.findByRole("button", {
+      name: "Lihat Riwayat Status Pemesanan",
+    });
+    expect(history).toHaveClass("text-primary");
+    expect(history).not.toHaveClass("text-info");
+  });
+
+  test("downloads a PNG of the QRIS named after the order", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => unpaidOrderDetailsResponse(),
+      })
+    );
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    const downloadButton = await screen.findByRole("button", { name: "Download QR Code" });
+
+    const downloads: { href: string; filename: string }[] = [];
+    const realCreateElement = document.createElement.bind(document);
+    const createSpy = vi.spyOn(document, "createElement").mockImplementation((tagName, options) => {
+      const element = realCreateElement(tagName, options as ElementCreationOptions);
+      if (String(tagName).toLowerCase() === "a") {
+        const anchor = element as HTMLAnchorElement;
+        anchor.click = () => {
+          downloads.push({
+            href: anchor.getAttribute("href") || anchor.href,
+            filename: anchor.download,
+          });
+        };
+      }
+      return element;
+    });
+
+    try {
+      fireEvent.click(downloadButton);
+      await waitFor(() => expect(downloads).toHaveLength(1));
+      expect(downloads[0].filename).toBe("qris-KSP-1796506340001-ZUASNJ.png");
+      expect(downloads[0].href).toMatch(/^data:image\/png/);
+      expect(screen.queryByText(/segera tersedia/)).not.toBeInTheDocument();
+    } finally {
+      createSpy.mockRestore();
+    }
+  });
+
+  test("hides the QR download button when no QR payload is available", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () =>
+          unpaidOrderDetailsResponse({
+            paymentInstructions: {
+              kind: "qris",
+              amount: 10000,
+            },
+          }),
+      })
+    );
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    expect(await screen.findByText("Belum Dibayar")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download QR Code" })).not.toBeInTheDocument();
   });
 
   test("renders a QR image when Scalev only returns a QR image URL", async () => {
