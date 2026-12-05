@@ -93,6 +93,11 @@ export function extractScalevPaymentMethods(store: ScalevStoreRecord): {
 function extractScalevPaymentInstructions(
   payment: ScalevPaymentStatusResponse | null
 ): PublicOrderPaymentInstructions | undefined {
+  // TODO(durianpay): this reads the Xendit-shaped pg_payment_info. Scalev
+  // does not document the DurianPay QRIS payload, so we do not guess a shape.
+  // If a live DurianPay QRIS order shows no inline QR, capture its
+  // /payment response and map it here. Until then buyers fall back to the
+  // Scalev paymentLink (invoice/payment page) instead of an inline QR.
   const qrCode = payment?.pg_payment_info?.payment_method?.qr_code;
   const qrString = qrCode?.channel_properties?.qr_string?.trim();
 
