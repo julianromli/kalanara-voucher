@@ -204,6 +204,95 @@ describe("buildPaymentSnapshot", () => {
     });
   });
 
+  it("extracts QRIS instructions from the flat DurianPay pg_payment_info shape", () => {
+    const snapshot = buildPaymentSnapshot(
+      {
+        id: "01a2481f-5a40-7bb5-86c1-cf90b1ba8cad",
+        order_id: "261206QSJPBZX",
+        payment_status: "unpaid",
+        status: "pending",
+        payment_method: "qris",
+        pg_payment_info: {
+          payment_gateway: "durianpay",
+          expired_at: "2026-12-05T22:02:25.970968784Z",
+          qr_string: "00020101021226DURIANPAYQRIS6304ABCD",
+          qr_image_url:
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+        },
+      },
+      null
+    );
+
+    expect(snapshot.paymentInstructions).toEqual({
+      kind: "qris",
+      amount: null,
+      channelCode: "durianpay",
+      expiresAt: "2026-12-05T22:02:25.970968784Z",
+      qrString: "00020101021226DURIANPAYQRIS6304ABCD",
+    });
+  });
+
+  it("falls back to a DurianPay QR image when no EMV payload is present", () => {
+    const qrImageUrl = "https://pay.example.com/qris/order.png";
+    const snapshot = buildPaymentSnapshot(
+      {
+        payment_status: "unpaid",
+        status: "pending",
+        pg_payment_info: {
+          payment_gateway: "durianpay",
+          expired_at: "2026-12-05T22:02:25.970968784Z",
+          qr_image_url: qrImageUrl,
+        },
+      },
+      null
+    );
+
+    expect(snapshot.paymentInstructions).toEqual({
+      kind: "qris",
+      amount: null,
+      channelCode: "durianpay",
+      expiresAt: "2026-12-05T22:02:25.970968784Z",
+      qrImageUrl,
+    });
+  });
+
+  it("treats a DurianPay-native data URL in qr_string as an image", () => {
+    const qrImageUrl =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const snapshot = buildPaymentSnapshot(
+      {
+        payment_status: "unpaid",
+        pg_payment_info: {
+          payment_gateway: "durianpay",
+          qr_string: qrImageUrl,
+        },
+      },
+      null
+    );
+
+    expect(snapshot.paymentInstructions).toEqual({
+      kind: "qris",
+      amount: null,
+      channelCode: "durianpay",
+      expiresAt: null,
+      qrImageUrl,
+    });
+  });
+
+  it("ignores unsafe qr image URLs", () => {
+    const snapshot = buildPaymentSnapshot(
+      {
+        payment_status: "unpaid",
+        pg_payment_info: {
+          qr_image_url: "javascript:alert(1)",
+        },
+      },
+      null
+    );
+
+    expect(snapshot.paymentInstructions).toBeUndefined();
+  });
+
   it("chooses the first non-empty valid Scalev event timestamp", () => {
     const snapshot = buildPaymentSnapshot(
       {

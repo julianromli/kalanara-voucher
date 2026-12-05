@@ -4,6 +4,7 @@
  */
 
 import { APP_CONFIG } from "@/lib/constants";
+import { formatVoucherExpiryDate } from "@/lib/format-date";
 
 export interface WhatsAppVoucherData {
   recipientPhone: string;
@@ -54,11 +55,7 @@ export function formatCurrency(amount: number): string {
  * Formats date to a readable format
  */
 export function formatDate(dateString: string): string {
-  return new Date(dateString).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
+  return formatVoucherExpiryDate(dateString);
 }
 
 /**

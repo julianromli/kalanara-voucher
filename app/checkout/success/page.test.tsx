@@ -68,6 +68,89 @@ describe("CheckoutSuccessPage", () => {
     expect(screen.getByRole("button", { name: "Cek Status Lagi" })).toBeInTheDocument();
   });
 
+  test("keeps the hosted payment button next to QRIS on the unpaid order details view", async () => {
+    const openMock = vi.fn();
+    vi.stubGlobal("open", openMock);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          status: "pending",
+          orderId: "KSP-1796506340001-ZUASNJ",
+          paymentStatus: "PENDING",
+          paymentMethod: "qris",
+          paymentLink: "https://pay.kalanaraspa.com/o/06H4G7TT827KEZT08CKQQXH3WJ7DJW269H693DBJ",
+          paymentInstructions: {
+            kind: "qris",
+            qrString: "00020101021226DURIANPAYQRIS6304ABCD",
+            amount: 10000,
+          },
+          orderDetails: {
+            customerName: "QA Test Louis",
+            customerEmail: "qa-test-louis@example.com",
+            customerPhone: "081234567890",
+            subtotalAmount: 200000,
+            discountAmount: 190000,
+            totalAmount: 10000,
+            createdAt: "2026-12-05T21:32:20.000Z",
+            items: [
+              {
+                serviceName: "Reflexology (90 menit)",
+                quantity: 1,
+                originalPrice: 200000,
+                price: 10000,
+              },
+            ],
+          },
+        }),
+      })
+    );
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    expect(await screen.findByText(/Powered by/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Buka Halaman Pembayaran" }));
+    expect(openMock).toHaveBeenCalledWith(
+      "https://pay.kalanaraspa.com/o/06H4G7TT827KEZT08CKQQXH3WJ7DJW269H693DBJ",
+      "_blank"
+    );
+    expect(screen.getByRole("button", { name: "Download QR Code" })).toBeInTheDocument();
+  });
+
+  test("renders a QR image when Scalev only returns a QR image URL", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          status: "pending",
+          orderId: "KSP-123",
+          paymentStatus: "PENDING",
+          paymentInstructions: {
+            kind: "qris",
+            qrImageUrl: "https://pay.example.com/qris/order.png",
+            amount: 10000,
+          },
+        }),
+      })
+    );
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    const image = await screen.findByRole("img", { name: "Kode QRIS" });
+    expect(image).toHaveAttribute("src", "https://pay.example.com/qris/order.png");
+    expect(screen.getByText("Scan QRIS untuk membayar")).toBeInTheDocument();
+  });
+
   test("shows hosted payment CTA for external payment links", async () => {
     const openMock = vi.fn();
     vi.stubGlobal("open", openMock);
@@ -172,6 +255,7 @@ describe("CheckoutSuccessPage", () => {
       "https://wa.me/6281234567890?text=Voucher"
     );
     expect(screen.getByRole("button", { name: "Download PDF" })).toBeInTheDocument();
+    expect(screen.getByText("12 Maret 2026")).toBeInTheDocument();
 
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith("/api/orders/public-status", {

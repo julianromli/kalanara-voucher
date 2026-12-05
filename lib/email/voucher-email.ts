@@ -3,6 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { Resend } from "resend";
 import { APP_CONFIG } from "@/lib/constants";
+import { formatVoucherExpiryDate } from "@/lib/format-date";
 import { generateVoucherPDF } from "@/lib/pdf";
 import type { AuthorizedVoucherDelivery } from "@/lib/payment/public-voucher-delivery";
 import {
@@ -130,11 +131,7 @@ export function renderVoucherEmailHtml(
     minimumFractionDigits: 0,
   }).format(delivery.amount);
 
-  const formattedExpiry = new Date(delivery.expiryDate).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
+  const formattedExpiry = formatVoucherExpiryDate(delivery.expiryDate);
 
   const appUrl = getAppUrl();
   const emailAsset = (fileName: string) => `${appUrl}/email/${fileName}`;

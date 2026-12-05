@@ -146,7 +146,6 @@ export function buildCheckoutConfig(
       subMethods: method === "va" ? subPaymentMethods : undefined,
     }))
   );
-  const hasDisabledMethods = disabledPaymentMethods.length > 0;
 
   return {
     availability: source === "fallback" ? "fallback" : "available",
@@ -156,8 +155,6 @@ export function buildCheckoutConfig(
     paymentNotice:
       source === "fallback"
         ? "Metode pembayaran dari provider belum dapat dimuat. Pilihan konfigurasi cadangan ditampilkan dan akan diperiksa kembali saat kamu melanjutkan pembayaran."
-        : hasDisabledMethods
-          ? "Beberapa metode pembayaran sementara disembunyikan karena kendala provider. Gunakan metode yang tersedia."
-          : undefined,
+        : undefined,
   };
 }

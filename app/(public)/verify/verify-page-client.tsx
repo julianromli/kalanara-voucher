@@ -12,7 +12,8 @@ import {
   QrCode,
   Keyboard,
 } from "lucide-react";
-import { formatCurrency, formatDate } from "@/lib/constants";
+import { formatCurrency } from "@/lib/constants";
+import { formatVoucherExpiryDate } from "@/lib/format-date";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import QRScanner from "@/components/qr-scanner";
@@ -315,7 +316,7 @@ export function VerifyPageClient({ initialCode }: VerifyPageClientProps) {
                         <Calendar size={12} /> Berlaku Sampai
                       </p>
                       <p className="font-medium text-foreground">
-                        {formatDate(new Date(searchResult.voucher.expiryDate))}
+                        {formatVoucherExpiryDate(searchResult.voucher.expiryDate)}
                       </p>
                     </div>
                   </div>
