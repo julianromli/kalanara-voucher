@@ -15,9 +15,15 @@ import {
 import QRCode from "react-qr-code";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/context/ToastContext";
+import {
+  getQrisPngDataUrl,
+  qrisDownloadFilename,
+  triggerPngDownload,
+} from "@/lib/checkout/download-qris";
 import { formatCurrency } from "@/lib/constants";
-import { formatVoucherExpiryDate } from "@/lib/format-date";
+import { formatJakartaPaymentDeadline, formatVoucherExpiryDate } from "@/lib/format-date";
 import { downloadPDF, generateVoucherPDF } from "@/lib/pdf";
+import { paymentMethodLabel } from "@/lib/scalev/payment-method-label";
 import type {
   PublicOrderPaymentInstructions,
   PublicOrderStatusPayload,
@@ -60,6 +66,32 @@ function QrisPaymentCode({
   }
 
   return null;
+}
+
+function hasQrisDownloadSource(
+  instructions?: PublicOrderPaymentInstructions | null
+): instructions is PublicOrderPaymentInstructions {
+  return (
+    instructions?.kind === "qris" &&
+    Boolean(instructions.qrString || instructions.qrImageUrl)
+  );
+}
+
+function QrisPaymentDeadline({ expiresAt }: { expiresAt?: string | null }) {
+  if (!expiresAt) {
+    return null;
+  }
+
+  const stamp = formatJakartaPaymentDeadline(expiresAt);
+  if (!stamp) {
+    return null;
+  }
+
+  return (
+    <p className="mt-3 text-sm text-muted-foreground">
+      Bayar sebelum {stamp}
+    </p>
+  );
 }
 
 // deliverVoucher records the email result and the wa.me link a moment after
@@ -242,6 +274,25 @@ function SuccessContent() {
     window.open(paymentLink, "_blank");
   };
 
+  const handleDownloadQris = async () => {
+    if (!payload?.orderId || !hasQrisDownloadSource(paymentInstructions)) {
+      showToast("QR Code belum tersedia.", "error");
+      return;
+    }
+
+    try {
+      const dataUrl = await getQrisPngDataUrl(paymentInstructions);
+      if (!dataUrl) {
+        showToast("QR Code belum tersedia.", "error");
+        return;
+      }
+      triggerPngDownload(dataUrl, qrisDownloadFilename(payload.orderId));
+    } catch (downloadError) {
+      console.error("Failed to download QRIS:", downloadError);
+      showToast("Gagal mengunduh QR Code. Silakan coba lagi.", "error");
+    }
+  };
+
   if (isLoading) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-background p-4">
@@ -286,7 +337,7 @@ function SuccessContent() {
               Kalanara Spa
             </div>
             <div className="rounded bg-warning/10 px-3 py-1 text-xs font-semibold text-warning">
-              Pending
+              Menunggu Pembayaran
             </div>
           </div>
 
@@ -383,39 +434,50 @@ function SuccessContent() {
             </div>
 
             {/* Payment Section */}
-            <div className="bg-muted/30 p-6 rounded-b-xl">
+            <div className="rounded-b-xl bg-muted/30 p-6">
               <div className="mb-6 flex justify-between">
                 <div>
                   <p className="text-xs font-medium text-muted-foreground">Status Pembayaran</p>
-                  <p className="mt-1 font-semibold text-warning">Unpaid</p>
+                  <p className="mt-1 font-semibold text-warning">Belum Dibayar</p>
                 </div>
                 <div className="text-right">
                   <p className="text-xs font-medium text-muted-foreground">Metode Pembayaran</p>
-                  <p className="mt-1 font-semibold text-foreground">{payload.paymentMethod || "QRIS"}</p>
+                  <p className="mt-1 font-semibold text-foreground">
+                    {paymentMethodLabel(payload.paymentMethod)}
+                  </p>
                 </div>
               </div>
 
               {paymentInstructions?.kind === "qris" ? (
                 <div className="text-center">
-                  <div className="mx-auto w-fit rounded-xl bg-card p-3 border border-border">
+                  <div className="mx-auto w-fit rounded-xl border border-border bg-card p-3">
                     <QrisPaymentCode instructions={paymentInstructions} />
                   </div>
                   <p className="mt-3 text-xs font-medium text-muted-foreground">
                     Powered by <span className="font-bold text-foreground">QRIS</span>
                   </p>
-                  <Button 
-                    className="mt-6 w-full bg-info hover:bg-info/90 text-info-foreground"
-                    onClick={() => {
-                      showToast("Fitur download QR Code akan segera tersedia", "info");
-                    }}
-                  >
-                    Download QR Code
-                  </Button>
+                  <QrisPaymentDeadline expiresAt={paymentInstructions.expiresAt} />
+                  {hasQrisDownloadSource(paymentInstructions) ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="mt-6 min-h-11 w-full"
+                      onClick={handleDownloadQris}
+                    >
+                      <Download className="size-4" aria-hidden="true" />
+                      Download QR Code
+                    </Button>
+                  ) : null}
                 </div>
               ) : null}
               {paymentLink ? (
-                <div className="mt-6 text-center">
-                  <Button className="w-full bg-info hover:bg-info/90 text-info-foreground" onClick={handleOpenPaymentPage}>
+                <div className={paymentInstructions?.kind === "qris" ? "mt-3 text-center" : "mt-6 text-center"}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11 w-full"
+                    onClick={handleOpenPaymentPage}
+                  >
                     Buka Halaman Pembayaran
                   </Button>
                 </div>
@@ -423,11 +485,12 @@ function SuccessContent() {
             </div>
           </div>
           
-          <Button 
-            className="mt-6 w-full bg-primary text-primary-foreground hover:bg-primary/90" 
+          <Button
+            type="button"
+            className="mt-6 min-h-11 w-full"
             onClick={handleCheckStatusAgain}
           >
-            <RefreshCcw className="mr-2 size-4" />
+            <RefreshCcw className="mr-2 size-4" aria-hidden="true" />
             Cek Status Pembayaran
           </Button>
         </div>
@@ -487,15 +550,34 @@ function SuccessContent() {
                   {formatCurrency(paymentInstructions.amount)}
                 </p>
               ) : null}
+              <QrisPaymentDeadline expiresAt={paymentInstructions.expiresAt} />
+              {hasQrisDownloadSource(paymentInstructions) ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="mt-6 min-h-11 w-full sm:w-auto"
+                  onClick={handleDownloadQris}
+                >
+                  <Download className="size-4" aria-hidden="true" />
+                  Download QR Code
+                </Button>
+              ) : null}
             </div>
           ) : null}
 
           {!isCompleted && !isFailed ? (
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center">
               {paymentLink ? (
-                <Button onClick={handleOpenPaymentPage}>Buka Halaman Pembayaran</Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11"
+                  onClick={handleOpenPaymentPage}
+                >
+                  Buka Halaman Pembayaran
+                </Button>
               ) : null}
-              <Button variant="outline" onClick={handleCheckStatusAgain}>
+              <Button type="button" className="min-h-11" onClick={handleCheckStatusAgain}>
                 Cek Status Lagi
               </Button>
             </div>
