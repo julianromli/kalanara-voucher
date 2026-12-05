@@ -19,8 +19,7 @@ import {
 import { createVoucherOnPaymentSuccess } from "@/lib/payment/voucher-service";
 import { sanitizeScalevPublicUrl } from "@/lib/scalev/urls";
 import { getScalevConfig } from "@/lib/scalev/config";
-import { retrieveScalevOrder } from "@/lib/scalev/client";
-import { verifyScalevOrderForLocalOrder } from "@/lib/scalev/order-verification";
+import { verifyPaidScalevOrder } from "@/lib/scalev/order-verification";
 import { reportPaymentAlert } from "@/lib/payment/payment-alerts";
 import { resolveScalevProviderEventAt } from "@/lib/scalev/provider-event-time";
 import type {
@@ -340,43 +339,24 @@ export async function POST(request: NextRequest) {
   const normalizedStatus = normalizeWebhookPaymentStatus(data.payment_status);
 
   if (normalizedStatus === "COMPLETED") {
-    const scalevOrderPk = order.scalev_order_pk || (data.id ? String(data.id) : null);
-    let verification: ReturnType<typeof verifyScalevOrderForLocalOrder> | null = null;
+    const verification = await verifyPaidScalevOrder(
+      order,
+      order.scalev_order_pk || (data.id ? String(data.id) : null)
+    );
 
-    if (scalevOrderPk) {
-      try {
-        const scalevOrder = await retrieveScalevOrder(scalevOrderPk);
-        verification = verifyScalevOrderForLocalOrder(
-          order,
-          scalevOrder,
-          getScalevConfig().storeUniqueId
-        );
-      } catch {
-        verification = null;
-      }
-    }
-
-    if (!verification) {
-      reportPaymentAlert("payment_verification_incomplete", {
-        orderId: order.id,
-        reason: "scalev_order_unavailable",
-      });
+    if (verification.status === "unverifiable") {
       if (webhookEvent) {
         await updateScalevWebhookEvent(webhookEvent.id, {
           order_id: order.id,
           processing_status: "failed",
-          processing_message: "Payment verification unavailable",
+          processing_message: `Payment verification unavailable: ${verification.reason}`,
           processed_at: new Date().toISOString(),
         });
       }
       return retryLater("Payment verification unavailable");
     }
 
-    if (!verification.ok) {
-      reportPaymentAlert("payment_verification_rejected", {
-        orderId: order.id,
-        reason: verification.reason,
-      });
+    if (verification.status === "rejected") {
       if (webhookEvent) {
         await updateScalevWebhookEvent(webhookEvent.id, {
           order_id: order.id,
@@ -388,13 +368,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         status: "ok",
         message: "Payment verification rejected",
-      });
-    }
-
-    if (verification.unverifiedFields.length > 0) {
-      reportPaymentAlert("payment_verification_incomplete", {
-        orderId: order.id,
-        reason: `missing_${verification.unverifiedFields.join("_and_")}`,
       });
     }
   }

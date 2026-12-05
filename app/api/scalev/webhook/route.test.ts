@@ -579,22 +579,30 @@ describe("POST /api/scalev/webhook", () => {
       expect(createVoucherOnPaymentSuccessMock).toHaveBeenCalled();
     });
 
-    test("continues with a warning when Scalev omits amount or store fields", async () => {
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      retrieveScalevOrderMock.mockResolvedValue({
-        id: "01a0a3c9-8c50-7bd7-9086-9a33c5bcc8e6",
-        payment_status: "paid",
-      });
+    test.each([
+      ["no amount or store", { id: "01a0a3c9-8c50-7bd7-9086-9a33c5bcc8e6", payment_status: "paid" }],
+      ["no store", { gross_revenue: "150000.00" }],
+      ["no amount", { store: { unique_id: "store-1" } }],
+      ["unparsable amount", { gross_revenue: "abc", store: { unique_id: "store-1" } }],
+      ["blank store", { gross_revenue: "150000.00", store: { unique_id: "  " } }],
+    ])(
+      "returns 503 and does not fulfill when Scalev returns %s",
+      async (_label, scalevOrder) => {
+        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        retrieveScalevOrderMock.mockResolvedValue(scalevOrder);
 
-      const response = await postPaid();
+        const response = await postPaid();
 
-      expect(response.status).toBe(200);
-      expect(createVoucherOnPaymentSuccessMock).toHaveBeenCalled();
-      expect(JSON.stringify(warnSpy.mock.calls)).toContain(
-        "payment_verification_incomplete"
-      );
-      warnSpy.mockRestore();
-    });
+        expect(response.status).toBe(503);
+        expect(transitionOrderPaymentStateMock).not.toHaveBeenCalled();
+        expect(createVoucherOnPaymentSuccessMock).not.toHaveBeenCalled();
+        const logged = JSON.stringify(warnSpy.mock.calls);
+        expect(logged).toContain("payment_verification_incomplete");
+        expect(logged).not.toContain("buyer@example.com");
+        expect(logged).not.toContain("6281234567890");
+        warnSpy.mockRestore();
+      }
+    );
 
     test("asks Scalev to retry when the order cannot be verified", async () => {
       retrieveScalevOrderMock.mockRejectedValue(new Error("network down"));

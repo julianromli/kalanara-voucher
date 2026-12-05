@@ -26,6 +26,7 @@ import {
   buildPublicOrderStatus,
   buildPublicOrderStatusWithItems,
 } from "@/lib/scalev/mappers";
+import { verifyPaidScalevOrder } from "@/lib/scalev/order-verification";
 import { resolveScalevProviderEventAt } from "@/lib/scalev/provider-event-time";
 import { sanitizeScalevPublicUrl } from "@/lib/scalev/urls";
 import type {
@@ -190,6 +191,19 @@ export async function reconcilePublicOrderStatusByInternalOrderId(
     receivedAt,
     "reconciliation"
   );
+  if (snapshot.normalizedStatus === "COMPLETED") {
+    // Same amount + store check as the webhook. Rejected or unverifiable
+    // payments are neither completed nor fulfilled; the order stays as it is
+    // and the next status poll tries again.
+    const verification = await verifyPaidScalevOrder(order, orderPk);
+    if (verification.status !== "verified") {
+      return loadCurrentPublicStatus(
+        internalOrderId,
+        snapshot.paymentInstructions
+      );
+    }
+  }
+
   const transition = await transitionOrderPaymentState({
     orderId: existingPublicOrder.id,
     targetStatus: snapshot.normalizedStatus,
