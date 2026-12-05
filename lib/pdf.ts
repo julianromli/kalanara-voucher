@@ -1,4 +1,5 @@
 import { jsPDF } from "jspdf";
+import { formatVoucherExpiryDate } from "@/lib/format-date";
 import QRCode from "qrcode";
 import {
   VOUCHER_PDF_BACKGROUND_PATH,
@@ -153,14 +154,8 @@ async function loadImageAsBase64(imagePath: string): Promise<string> {
   return `data:${mimeType};base64,${buffer.toString("base64")}`;
 }
 
-// Format date to Indonesian format
 function formatDate(dateString: string): string {
-  const date = new Date(dateString);
-  const months = [
-    "Januari", "Februari", "Maret", "April", "Mei", "Juni",
-    "Juli", "Agustus", "September", "Oktober", "November", "Desember"
-  ];
-  return `${date.getDate()} ${months[date.getMonth()]} ${date.getFullYear()}`;
+  return formatVoucherExpiryDate(dateString);
 }
 
 async function loadFontFile(localPath: string): Promise<string | null> {

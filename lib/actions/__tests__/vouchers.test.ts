@@ -280,6 +280,55 @@ describe("voucher destructive actions", () => {
     );
   });
 
+  test("stores the service list price when a paid item used a partial discount", async () => {
+    orderSingleMock.mockResolvedValue({
+      data: {
+        id: "order-1",
+        payment_status: "COMPLETED",
+        customer_name: "Faiz",
+        customer_email: "buyer@example.com",
+      },
+      error: null,
+    });
+    orderItemSingleMock.mockResolvedValue({
+      data: {
+        id: "item-1",
+        order_id: "order-1",
+        service_id: "service-1",
+        recipient_name: "Ayu",
+        recipient_email: "ayu@example.com",
+        sender_message: "Selamat menikmati",
+        original_unit_price: 200000,
+        unit_price: 10000,
+        voucher_id: null,
+      },
+      error: null,
+    });
+    existingVoucherSingleMock.mockResolvedValue({
+      data: null,
+      error: { code: "PGRST116", message: "not found" },
+    });
+    voucherInsertSingleMock.mockResolvedValue({
+      data: { id: "voucher-1", code: "KSP-2026-ABCDEFGH" },
+      error: null,
+    });
+
+    const { createVoucherForPaidOrderItem } = await import(
+      "@/lib/payment/voucher-writes"
+    );
+    await Reflect.apply(createVoucherForPaidOrderItem, null, [
+      "order-1",
+      "item-1",
+    ]);
+
+    expect(voucherInsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source_order_item_id: "item-1",
+        amount: 200000,
+      })
+    );
+  });
+
   test("uses the configured voucher expiration days for new paid-item vouchers", async () => {
     orderSingleMock.mockResolvedValue({
       data: {

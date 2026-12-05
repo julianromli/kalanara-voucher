@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { getEmailIdempotencyKey, renderVoucherEmailHtml } from "@/lib/email/voucher-email";
 
 const delivery = {
@@ -18,26 +18,17 @@ const delivery = {
 describe("voucher email template", () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  // The expiry date is formatted in the host time zone; pin it so the hash
-  // holds on any machine (production output is unchanged).
-  const originalTz = process.env.TZ;
-  beforeAll(() => {
-    process.env.TZ = "Asia/Jakarta";
-  });
-  afterAll(() => {
-    if (originalTz === undefined) delete process.env.TZ;
-    else process.env.TZ = originalTz;
-  });
-
   // The order flow keys Resend's 24h idempotency on a hash of this HTML. If
   // the bytes change, a retry right after deploy goes out as a second email.
-  // This hash is the template as it was in the route before the extraction.
-  test("renders byte-for-byte the same HTML as before the extraction", () => {
+  // Update this pin when the template changes intentionally.
+  test("formats the expiry in unambiguous Indonesian and keeps a stable HTML pin", () => {
     vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://voucher.example.com");
     vi.stubEnv("VOUCHER_PDF_LINK_SECRET", "test-link-secret");
     const html = renderVoucherEmailHtml(delivery);
+    expect(html).toContain("1 Januari 2027");
+    expect(html).not.toContain("January 1");
     expect(createHash("sha256").update(html).digest("hex")).toBe(
-      "4e37c7b69b29167ab24279c5ea30bb3c25e856223a63b08f5c3f949fbf7ecb8b"
+      "64106f2ac02e0f857244f3aca8ee0ab2b09c3df3226efec0d2d9b71cb50164f5"
     );
     expect(getEmailIdempotencyKey(delivery, html)).toMatch(/^voucher-email-[a-f0-9]{64}$/);
   });

@@ -16,7 +16,10 @@ import type {
   OrderWithVoucher,
 } from "@/lib/database.types";
 import { sortOrderItems } from "@/lib/orderItems";
-import { voucherFaceValue } from "@/lib/payment/voucher-face-value";
+import {
+  voucherFaceValue,
+  voucherFaceValueFromOrder,
+} from "@/lib/payment/voucher-face-value";
 import { DeliveryMethod, SendTo } from "@/lib/types";
 import {
   buildScalevPublicOrderUrl,
@@ -90,22 +93,79 @@ export function extractScalevPaymentMethods(store: ScalevStoreRecord): {
   };
 }
 
+function asTrimmedString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0
+    ? value.trim()
+    : undefined;
+}
+
+function isEmvQrPayload(value: string | null | undefined): value is string {
+  const trimmed = asTrimmedString(value);
+  return Boolean(trimmed && trimmed.startsWith("000201"));
+}
+
+function sanitizeQrImageUrl(value: string | null | undefined): string | undefined {
+  const trimmed = asTrimmedString(value);
+  if (!trimmed) {
+    return undefined;
+  }
+
+  if (
+    /^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[a-z0-9+/]+=*$/i.test(
+      trimmed
+    )
+  ) {
+    return trimmed;
+  }
+
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol === "https:" || url.protocol === "http:") {
+      return trimmed;
+    }
+  } catch {
+    return undefined;
+  }
+
+  return undefined;
+}
+
 function extractScalevPaymentInstructions(
   payment: ScalevPaymentStatusResponse | null
 ): PublicOrderPaymentInstructions | undefined {
-  const qrCode = payment?.pg_payment_info?.payment_method?.qr_code;
-  const qrString = qrCode?.channel_properties?.qr_string?.trim();
+  const info = payment?.pg_payment_info;
+  if (!info) {
+    return undefined;
+  }
 
-  if (!qrString) {
+  const xenditQr = info.payment_method?.qr_code;
+  const xenditProps = xenditQr?.channel_properties;
+  const emvCandidates = [
+    xenditProps?.qr_string,
+    info.qr_string,
+    info.qr_code,
+  ];
+  const qrString = emvCandidates.find((candidate) => isEmvQrPayload(candidate));
+
+  // Prefer the EMV payload so the public status response stays small.
+  // DurianPay via Scalev also sends qr_image_url (often a data: PNG).
+  const qrImageUrl = qrString
+    ? undefined
+    : [info.qr_image_url, info.qr_string]
+        .map((candidate) => sanitizeQrImageUrl(candidate))
+        .find((candidate): candidate is string => Boolean(candidate));
+
+  if (!qrString && !qrImageUrl) {
     return undefined;
   }
 
   return {
     kind: "qris",
-    qrString,
-    amount: qrCode?.amount ?? payment?.pg_payment_info?.amount ?? null,
-    expiresAt: qrCode?.channel_properties?.expires_at ?? null,
-    channelCode: qrCode?.channel_code ?? null,
+    ...(qrString ? { qrString } : {}),
+    ...(qrImageUrl ? { qrImageUrl } : {}),
+    amount: xenditQr?.amount ?? info.amount ?? null,
+    expiresAt: xenditProps?.expires_at ?? info.expired_at ?? null,
+    channelCode: xenditQr?.channel_code ?? info.payment_gateway ?? null,
   };
 }
 
@@ -198,7 +258,7 @@ function buildLegacyVoucherPayload(
     senderMessage: order.sender_message,
     serviceName: voucher.services?.name || "Layanan Spa",
     serviceDuration: voucher.services?.duration || 60,
-    amount: order.total_amount,
+    amount: voucherFaceValueFromOrder(order),
     expiryDate: voucher.expiry_date,
     deliveryMethod: order.delivery_method as DeliveryMethod,
     sendTo: order.send_to as SendTo,

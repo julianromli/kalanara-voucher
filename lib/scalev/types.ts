@@ -314,6 +314,12 @@ export interface ScalevGatewayPaymentMethodInfo {
 export interface ScalevGatewayPaymentInfo {
   amount?: number | null;
   payment_method?: ScalevGatewayPaymentMethodInfo | null;
+  /** Scalev/DurianPay flat QRIS fields (verified on a live paid DurianPay order). */
+  qr_string?: string | null;
+  qr_image_url?: string | null;
+  qr_code?: string | null;
+  expired_at?: string | null;
+  payment_gateway?: string | null;
 }
 
 export interface ScalevPaymentStatusResponse {
@@ -364,7 +370,10 @@ export interface ScalevPaymentSnapshot {
 
 export interface PublicOrderQrisInstructions {
   kind: "qris";
-  qrString: string;
+  /** EMV QRIS payload, used to render a QR on the status page. */
+  qrString?: string;
+  /** https or data:image URL, used only when no EMV payload is available. */
+  qrImageUrl?: string;
   amount?: number | null;
   expiresAt?: string | null;
   channelCode?: string | null;

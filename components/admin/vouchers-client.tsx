@@ -28,6 +28,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import { formatCurrency } from "@/lib/constants";
+import { formatVoucherExpiryDate } from "@/lib/format-date";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -745,10 +746,12 @@ export function VouchersClient({
                   </Select>
                   <p className="text-xs text-muted-foreground">
                     Berlaku sampai:{" "}
-                    {new Date(
-                      new Date(selectedVoucher.expiry_date).getTime() +
-                        extendDays * 24 * 60 * 60 * 1000,
-                    ).toLocaleDateString("id-ID")}
+                    {formatVoucherExpiryDate(
+                      new Date(
+                        new Date(selectedVoucher.expiry_date).getTime() +
+                          extendDays * 24 * 60 * 60 * 1000,
+                      )
+                    )}
                   </p>
                 </div>
               )}
