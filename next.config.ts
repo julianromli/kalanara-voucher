@@ -4,6 +4,7 @@ import {
   VOUCHER_PDF_SERVER_ASSETS,
   VOUCHER_PDF_SERVER_ROUTES,
 } from "./lib/voucher-pdf-assets";
+import { SECURITY_HEADERS } from "./lib/security-headers";
 
 const voucherPdfTraceFiles = VOUCHER_PDF_SERVER_ASSETS.map(
   (assetPath) => `./public${assetPath}`
@@ -11,9 +12,13 @@ const voucherPdfTraceFiles = VOUCHER_PDF_SERVER_ASSETS.map(
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  poweredByHeader: false,
   async headers() {
     const noReferrer = [{ key: "Referrer-Policy", value: "no-referrer" }];
+    // Later rules override earlier ones for the same header key, so the
+    // stricter member/signup Referrer-Policy must stay after the global rule.
     return [
+      { source: "/:path*", headers: SECURITY_HEADERS },
       { source: "/m/:path*", headers: noReferrer },
       { source: "/daftar/:path*", headers: noReferrer },
     ];

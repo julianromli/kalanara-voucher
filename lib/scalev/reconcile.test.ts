@@ -64,6 +64,16 @@ vi.mock("@/lib/scalev/mappers", () => ({
   buildPublicOrderStatusWithItems: buildPublicOrderStatusWithItemsMock,
 }));
 
+vi.mock("@/lib/scalev/config", () => ({
+  getScalevConfig: () => ({ storeUniqueId: "store-1" }),
+}));
+
+const VALID_SCALEV_ORDER = {
+  id: 99,
+  gross_revenue: "150000.00",
+  store: { unique_id: "store-1" },
+};
+
 describe("reconcilePublicOrderStatusByInternalOrderId", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -214,6 +224,8 @@ describe("reconcilePublicOrderStatusByInternalOrderId", () => {
       .mockResolvedValueOnce({
         id: "order-1",
         payment_order_id: "KSP-123",
+        total_amount: 150000,
+        scalev_store_unique_id: "store-1",
       })
       .mockResolvedValueOnce({
         id: "order-1",
@@ -262,6 +274,7 @@ describe("reconcilePublicOrderStatusByInternalOrderId", () => {
       status: "completed",
       vouchers: [{ voucherCode: "KSPV-001" }],
     });
+    retrieveScalevOrderMock.mockResolvedValue(VALID_SCALEV_ORDER);
 
     const result = await reconcilePublicOrderStatusByInternalOrderId("order-1");
 
@@ -296,7 +309,10 @@ describe("reconcilePublicOrderStatusByInternalOrderId", () => {
     getOrderForStatusByIdMock.mockResolvedValue({
       id: "order-1",
       payment_order_id: "KSP-123",
+      total_amount: 150000,
+      scalev_store_unique_id: "store-1",
     });
+    retrieveScalevOrderMock.mockResolvedValue(VALID_SCALEV_ORDER);
     getOrderStatusDetailsByIdMock.mockResolvedValue({
       id: "order-1",
       payment_status: "PENDING",
@@ -393,7 +409,10 @@ describe("reconcilePublicOrderStatusByInternalOrderId", () => {
     getOrderForStatusByIdMock.mockResolvedValue({
       id: "order-1",
       payment_order_id: "KSP-123",
+      total_amount: 150000,
+      scalev_store_unique_id: "store-1",
     });
+    retrieveScalevOrderMock.mockResolvedValue(VALID_SCALEV_ORDER);
     getOrderStatusDetailsByIdMock.mockResolvedValue({
       id: "order-1",
       payment_status: "PENDING",
@@ -437,7 +456,12 @@ describe("reconcilePublicOrderStatusByInternalOrderId", () => {
       "@/lib/scalev/reconcile"
     );
     getOrderForStatusByIdMock
-      .mockResolvedValueOnce({ id: "order-1", payment_order_id: "KSP-123" })
+      .mockResolvedValueOnce({
+        id: "order-1",
+        payment_order_id: "KSP-123",
+        total_amount: 150000,
+        scalev_store_unique_id: "store-1",
+      })
       .mockResolvedValueOnce({
         id: "order-1",
         payment_order_id: "KSP-123",
@@ -473,6 +497,7 @@ describe("reconcilePublicOrderStatusByInternalOrderId", () => {
       currentStatus: "COMPLETED",
       stateVersion: 8,
     });
+    retrieveScalevOrderMock.mockResolvedValue(VALID_SCALEV_ORDER);
 
     await reconcilePublicOrderStatusByInternalOrderId("order-1");
 
@@ -524,5 +549,117 @@ describe("reconcilePublicOrderStatusByInternalOrderId", () => {
         }),
       })
     );
+  });
+  describe("paid verification before completion", () => {
+    function arrangePaidPoll() {
+      const localOrder = {
+        id: "order-1",
+        payment_order_id: "KSP-123",
+        payment_status: "PENDING",
+        total_amount: 150000,
+        scalev_store_unique_id: "store-1",
+        customer_email: "buyer@example.com",
+        customer_phone: "6281234567890",
+      };
+      let reads = 0;
+      // The second read happens after the paid transition.
+      getOrderForStatusByIdMock.mockImplementation(async () =>
+        reads++ === 0 ? localOrder : { ...localOrder, payment_status: "COMPLETED" }
+      );
+      getOrderStatusDetailsByIdMock.mockResolvedValue({
+        id: "order-1",
+        payment_status: "PENDING",
+        payment_provider: "scalev",
+        scalev_order_pk: 99,
+        scalev_pg_reference_id: "pg-1",
+        scalev_store_unique_id: "store-1",
+        voucher_id: null,
+        vouchers: null,
+      });
+      getOrderStatusDetailsWithItemsByIdMock.mockResolvedValue({
+        order_items: [{ id: "item-1", voucher_id: null }],
+      });
+      checkScalevPaymentStatusMock.mockResolvedValue({ id: 99, payment_status: "paid" });
+      buildPaymentSnapshotMock.mockReturnValue({
+        normalizedStatus: "COMPLETED",
+        providerEventAt: "2026-09-14T11:58:00.000Z",
+        orderPk: 99,
+        rawStatus: "paid",
+        rawPaymentStatus: "paid",
+      });
+      buildPublicOrderStatusWithItemsMock.mockReturnValue({
+        status: "pending",
+        vouchers: [],
+      });
+    }
+
+    async function pollWithScalevOrder(scalevOrder: unknown) {
+      const { reconcilePublicOrderStatusByInternalOrderId } = await import(
+        "@/lib/scalev/reconcile"
+      );
+      arrangePaidPoll();
+      if (scalevOrder instanceof Error) {
+        retrieveScalevOrderMock.mockRejectedValue(scalevOrder);
+      } else {
+        retrieveScalevOrderMock.mockResolvedValue(scalevOrder);
+      }
+      return reconcilePublicOrderStatusByInternalOrderId("order-1");
+    }
+
+    test.each([
+      ["paid amount below the stored total", { gross_revenue: "149999.00", store: { unique_id: "store-1" } }],
+      ["another store", { gross_revenue: "150000.00", store: { unique_id: "store-evil" } }],
+    ])("rejects completion when Scalev reports %s", async (_label, scalevOrder) => {
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const result = await pollWithScalevOrder(scalevOrder);
+
+      expect(result).toEqual({ status: "pending", vouchers: [] });
+      expect(transitionOrderPaymentStateMock).not.toHaveBeenCalled();
+      expect(markDiscountRedemptionSucceededMock).not.toHaveBeenCalled();
+      expect(createVoucherOnPaymentSuccessMock).not.toHaveBeenCalled();
+      const logged = JSON.stringify(errorSpy.mock.calls);
+      expect(logged).toContain("payment_verification_rejected");
+      expect(logged).not.toContain("buyer@example.com");
+      expect(logged).not.toContain("6281234567890");
+      errorSpy.mockRestore();
+    });
+
+    test.each([
+      ["is unreachable", new Error("network down")],
+      ["returns nothing", null],
+      ["omits amount and store", { id: 99, payment_status: "paid" }],
+      ["omits the store", { gross_revenue: "150000.00" }],
+      ["returns an unparsable amount", { gross_revenue: "abc", store: { unique_id: "store-1" } }],
+    ])(
+      "keeps the order pending for a later poll when Scalev %s",
+      async (_label, scalevOrder) => {
+        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+        const result = await pollWithScalevOrder(scalevOrder);
+
+        expect(result).toEqual({ status: "pending", vouchers: [] });
+        expect(transitionOrderPaymentStateMock).not.toHaveBeenCalled();
+        expect(createVoucherOnPaymentSuccessMock).not.toHaveBeenCalled();
+        expect(JSON.stringify(warnSpy.mock.calls)).toContain(
+          "payment_verification_incomplete"
+        );
+        warnSpy.mockRestore();
+      }
+    );
+
+    test("completes and fulfills when buyer-paid fees put the amount above the total", async () => {
+      const result = await pollWithScalevOrder({
+        gross_revenue: "154500.00",
+        store: { unique_id: "store-1" },
+      });
+
+      expect(result).toBeTruthy();
+      expect(retrieveScalevOrderMock).toHaveBeenCalledWith("99");
+      expect(transitionOrderPaymentStateMock).toHaveBeenCalledWith(
+        expect.objectContaining({ targetStatus: "COMPLETED" })
+      );
+      expect(createVoucherOnPaymentSuccessMock).toHaveBeenCalled();
+    });
   });
 });

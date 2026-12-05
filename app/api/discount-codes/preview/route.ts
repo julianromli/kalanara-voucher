@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServiceById } from "@/lib/actions/services";
 import { validateDiscountForCheckout } from "@/lib/discounts/service";
 import type { DiscountCodePreviewResponse } from "@/lib/scalev/types";
+import {
+  publicRateLimiters,
+  rejectIfRateLimited,
+} from "@/lib/public-rate-limits";
 
 interface DiscountPreviewRequest {
   customerEmail: string;
@@ -68,6 +72,11 @@ function errorResponse(error: string, status: number) {
 export async function POST(
   request: NextRequest
 ): Promise<NextResponse<DiscountCodePreviewResponse>> {
+  const limited = rejectIfRateLimited(publicRateLimiters.discountPreview, request);
+  if (limited) {
+    return limited as NextResponse<DiscountCodePreviewResponse>;
+  }
+
   try {
     const body = await request.json().catch(() => null);
     const validatedData = validateRequest(body);
