@@ -276,16 +276,6 @@ export function formatDate(date: Date): string {
   }).format(date);
 }
 
-export function generateVoucherCode(): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  const randomPart = Array.from(
-    { length: 8 },
-    () => chars[Math.floor(Math.random() * chars.length)]
-  ).join("");
-  const year = new Date().getFullYear();
-  return `KSP-${year}-${randomPart}`;
-}
-
 export function getServicesByCategory(category: ServiceCategory): Service[] {
   return SERVICES.filter((service) => service.category === category);
 }

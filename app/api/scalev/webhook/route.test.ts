@@ -13,6 +13,7 @@ const {
   createScalevWebhookEventMock,
   updateScalevWebhookEventMock,
   createVoucherOnPaymentSuccessMock,
+  retrieveScalevOrderMock,
 } = vi.hoisted(() => ({
   getOrderItemsByOrderIdMock: vi.fn(),
   getOrderByScalevOrderIdMock: vi.fn(),
@@ -25,6 +26,11 @@ const {
   createScalevWebhookEventMock: vi.fn(),
   updateScalevWebhookEventMock: vi.fn(),
   createVoucherOnPaymentSuccessMock: vi.fn(),
+  retrieveScalevOrderMock: vi.fn(),
+}));
+
+vi.mock("@/lib/scalev/client", () => ({
+  retrieveScalevOrder: retrieveScalevOrderMock,
 }));
 
 vi.mock("@/lib/actions/orders", () => ({
@@ -93,6 +99,8 @@ describe("POST /api/scalev/webhook", () => {
       scalev_payment_method: "qris",
       scalev_sub_payment_method: null,
       scalev_store_unique_id: "store-1",
+      scalev_order_pk: "01a0a3c9-8c50-7bd7-9086-9a33c5bcc8e6",
+      total_amount: 150000,
       scalev_raw_status: "pending",
       scalev_raw_payment_status: "pending",
     });
@@ -105,6 +113,12 @@ describe("POST /api/scalev/webhook", () => {
       payment_status: "COMPLETED",
     });
     getOrderItemsByOrderIdMock.mockResolvedValue([]);
+    retrieveScalevOrderMock.mockResolvedValue({
+      id: "01a0a3c9-8c50-7bd7-9086-9a33c5bcc8e6",
+      payment_status: "paid",
+      gross_revenue: "150000.00",
+      store: { unique_id: "store-1" },
+    });
   });
 
   test("rejects invalid webhook signatures", async () => {
@@ -291,7 +305,7 @@ describe("POST /api/scalev/webhook", () => {
     }
   );
 
-  test("acknowledges webhook when discount redemption sync fails on completion", async () => {
+  test("asks Scalev to retry when discount redemption sync fails on completion", async () => {
     const { POST } = await import("@/app/api/scalev/webhook/route");
     const payload = JSON.stringify({
       event: "order.payment_status_changed",
@@ -317,9 +331,9 @@ describe("POST /api/scalev/webhook", () => {
       }) as never
     );
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(503);
     await expect(response.json()).resolves.toEqual({
-      status: "ok",
+      status: "error",
       message: "Failed to synchronize discount redemption",
     });
     expect(createVoucherOnPaymentSuccessMock).not.toHaveBeenCalled();
@@ -409,11 +423,15 @@ describe("POST /api/scalev/webhook", () => {
         }) as never
       );
 
-      expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toEqual({
-        status: "ok",
-        message: "Payment state update rejected",
-      });
+      if (reason === "database_error") {
+        expect(response.status).toBe(503);
+      } else {
+        expect(response.status).toBe(200);
+        await expect(response.json()).resolves.toEqual({
+          status: "ok",
+          message: "Payment state update rejected",
+        });
+      }
       expect(transitionOrderPaymentStateMock).toHaveBeenCalledWith(
         expect.objectContaining({
           providerEventAt: "2026-09-14T11:58:00.000Z",
@@ -467,5 +485,253 @@ describe("POST /api/scalev/webhook", () => {
     expect(createVoucherOnPaymentSuccessMock).toHaveBeenCalledWith(
       expect.objectContaining({ payment_status: "COMPLETED" })
     );
+  });
+
+  describe("paid-order verification against Scalev", () => {
+    const paidPayload = JSON.stringify({
+      event: "order.payment_status_changed",
+      data: {
+        id: "01a0a3c9-8c50-7bd7-9086-9a33c5bcc8e6",
+        order_id: "scalev-1",
+        pg_reference_id: "pg-1",
+        payment_status: "paid",
+        payment_method: "qris",
+        customer: { email: "buyer@example.com", phone: "6281234567890" },
+      },
+    });
+
+    async function postPaid() {
+      const { POST } = await import("@/app/api/scalev/webhook/route");
+      return POST(
+        new Request("http://localhost/api/scalev/webhook", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Scalev-Hmac-Sha256": signPayload(paidPayload),
+          },
+          body: paidPayload,
+        }) as never
+      );
+    }
+
+    test("rejects completion when Scalev reports less paid than the stored total", async () => {
+      retrieveScalevOrderMock.mockResolvedValue({
+        id: "01a0a3c9-8c50-7bd7-9086-9a33c5bcc8e6",
+        payment_status: "paid",
+        gross_revenue: "1000.00",
+        store: { unique_id: "store-1" },
+      });
+
+      const response = await postPaid();
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({
+        status: "ok",
+        message: "Payment verification rejected",
+      });
+      expect(transitionOrderPaymentStateMock).not.toHaveBeenCalled();
+      expect(markDiscountRedemptionSucceededMock).not.toHaveBeenCalled();
+      expect(createVoucherOnPaymentSuccessMock).not.toHaveBeenCalled();
+      expect(updateScalevWebhookEventMock).toHaveBeenCalledWith(
+        "event-1",
+        expect.objectContaining({
+          processing_status: "failed",
+          processing_message: "Payment verification rejected: amount_mismatch",
+        })
+      );
+    });
+
+    test("rejects completion when the Scalev order belongs to another store", async () => {
+      retrieveScalevOrderMock.mockResolvedValue({
+        id: "01a0a3c9-8c50-7bd7-9086-9a33c5bcc8e6",
+        payment_status: "paid",
+        gross_revenue: "150000.00",
+        store: { unique_id: "store-other" },
+      });
+
+      const response = await postPaid();
+
+      expect(response.status).toBe(200);
+      expect(transitionOrderPaymentStateMock).not.toHaveBeenCalled();
+      expect(createVoucherOnPaymentSuccessMock).not.toHaveBeenCalled();
+      expect(updateScalevWebhookEventMock).toHaveBeenCalledWith(
+        "event-1",
+        expect.objectContaining({
+          processing_message: "Payment verification rejected: store_mismatch",
+        })
+      );
+    });
+
+    test("accepts buyer-paid fees above the stored total", async () => {
+      retrieveScalevOrderMock.mockResolvedValue({
+        id: "01a0a3c9-8c50-7bd7-9086-9a33c5bcc8e6",
+        payment_status: "paid",
+        gross_revenue: "152500.00",
+        store: { unique_id: "store-1" },
+      });
+
+      const response = await postPaid();
+
+      expect(response.status).toBe(200);
+      expect(retrieveScalevOrderMock).toHaveBeenCalledWith(
+        "01a0a3c9-8c50-7bd7-9086-9a33c5bcc8e6"
+      );
+      expect(createVoucherOnPaymentSuccessMock).toHaveBeenCalled();
+    });
+
+    test.each([
+      ["no amount or store", { id: "01a0a3c9-8c50-7bd7-9086-9a33c5bcc8e6", payment_status: "paid" }],
+      ["no store", { gross_revenue: "150000.00" }],
+      ["no amount", { store: { unique_id: "store-1" } }],
+      ["unparsable amount", { gross_revenue: "abc", store: { unique_id: "store-1" } }],
+      ["blank store", { gross_revenue: "150000.00", store: { unique_id: "  " } }],
+    ])(
+      "returns 503 and does not fulfill when Scalev returns %s",
+      async (_label, scalevOrder) => {
+        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        retrieveScalevOrderMock.mockResolvedValue(scalevOrder);
+
+        const response = await postPaid();
+
+        expect(response.status).toBe(503);
+        expect(transitionOrderPaymentStateMock).not.toHaveBeenCalled();
+        expect(createVoucherOnPaymentSuccessMock).not.toHaveBeenCalled();
+        const logged = JSON.stringify(warnSpy.mock.calls);
+        expect(logged).toContain("payment_verification_incomplete");
+        expect(logged).not.toContain("buyer@example.com");
+        expect(logged).not.toContain("6281234567890");
+        warnSpy.mockRestore();
+      }
+    );
+
+    test("asks Scalev to retry when the order cannot be verified", async () => {
+      retrieveScalevOrderMock.mockRejectedValue(new Error("network down"));
+
+      const response = await postPaid();
+
+      expect(response.status).toBe(503);
+      expect(transitionOrderPaymentStateMock).not.toHaveBeenCalled();
+      expect(createVoucherOnPaymentSuccessMock).not.toHaveBeenCalled();
+    });
+
+    test("verification logs never include buyer contact data", async () => {
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+      retrieveScalevOrderMock.mockResolvedValue({
+        id: "01a0a3c9-8c50-7bd7-9086-9a33c5bcc8e6",
+        payment_status: "paid",
+        gross_revenue: "1000.00",
+        store: { unique_id: "store-other" },
+        customer: { email: "buyer@example.com", phone: "6281234567890" },
+      });
+
+      await postPaid();
+
+      const logged = JSON.stringify([
+        ...errorSpy.mock.calls,
+        ...warnSpy.mock.calls,
+      ]);
+      expect(logged).toContain("payment_verification_rejected");
+      expect(logged).not.toContain("buyer@example.com");
+      expect(logged).not.toContain("6281234567890");
+      expect(logged).not.toContain("super-secret");
+      errorSpy.mockRestore();
+      warnSpy.mockRestore();
+    });
+
+    test("does not verify amounts for non-paid events", async () => {
+      const { POST } = await import("@/app/api/scalev/webhook/route");
+      const payload = JSON.stringify({
+        event: "order.payment_status_changed",
+        data: { id: 99, payment_status: "expired" },
+      });
+
+      await POST(
+        new Request("http://localhost/api/scalev/webhook", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Scalev-Hmac-Sha256": signPayload(payload),
+          },
+          body: payload,
+        }) as never
+      );
+
+      expect(retrieveScalevOrderMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("paid-without-voucher retries", () => {
+    const paidPayload = JSON.stringify({
+      event: "order.payment_status_changed",
+      data: {
+        id: "01a0a3c9-8c50-7bd7-9086-9a33c5bcc8e6",
+        pg_reference_id: "pg-1",
+        payment_status: "paid",
+      },
+    });
+
+    async function postPaid() {
+      const { POST } = await import("@/app/api/scalev/webhook/route");
+      return POST(
+        new Request("http://localhost/api/scalev/webhook", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Scalev-Hmac-Sha256": signPayload(paidPayload),
+          },
+          body: paidPayload,
+        }) as never
+      );
+    }
+
+    test("returns 5xx and raises a paid-without-voucher alert when issuance fails", async () => {
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      createVoucherOnPaymentSuccessMock.mockResolvedValue({
+        success: false,
+        error: "Failed to create voucher in database",
+      });
+
+      const response = await postPaid();
+
+      expect(response.status).toBe(503);
+      expect(updateScalevWebhookEventMock).toHaveBeenCalledWith(
+        "event-1",
+        expect.objectContaining({ processing_status: "failed" })
+      );
+      expect(JSON.stringify(errorSpy.mock.calls)).toContain(
+        "paid_without_voucher"
+      );
+      errorSpy.mockRestore();
+    });
+
+    test("returns 5xx when issuance throws", async () => {
+      createVoucherOnPaymentSuccessMock.mockRejectedValue(new Error("boom"));
+
+      const response = await postPaid();
+
+      expect(response.status).toBe(503);
+    });
+
+    test("a retried delivery of a failed event reprocesses idempotently", async () => {
+      createScalevWebhookEventMock.mockResolvedValue({
+        id: "event-1",
+        processing_status: "failed",
+        processed_at: "2026-12-05T03:00:00.000Z",
+      });
+      transitionOrderPaymentStateMock.mockResolvedValue({
+        accepted: true,
+        changed: false,
+        reason: "idempotent",
+        previousStatus: "COMPLETED",
+        currentStatus: "COMPLETED",
+        stateVersion: 3,
+      });
+
+      const response = await postPaid();
+
+      expect(response.status).toBe(200);
+      expect(createVoucherOnPaymentSuccessMock).toHaveBeenCalledTimes(1);
+    });
   });
 });

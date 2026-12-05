@@ -19,6 +19,8 @@ import {
 import { createVoucherOnPaymentSuccess } from "@/lib/payment/voucher-service";
 import { sanitizeScalevPublicUrl } from "@/lib/scalev/urls";
 import { getScalevConfig } from "@/lib/scalev/config";
+import { verifyPaidScalevOrder } from "@/lib/scalev/order-verification";
+import { reportPaymentAlert } from "@/lib/payment/payment-alerts";
 import { resolveScalevProviderEventAt } from "@/lib/scalev/provider-event-time";
 import type {
   ScalevNormalizedPaymentStatus,
@@ -142,6 +144,15 @@ async function findOrderFromWebhook(payload: ScalevWebhookPaymentStatusChangedDa
   }
 
   return null;
+}
+
+const RETRY_LATER_STATUS = 503;
+
+function retryLater(message: string) {
+  return NextResponse.json(
+    { status: "error", message },
+    { status: RETRY_LATER_STATUS }
+  );
 }
 
 export async function GET() {
@@ -326,6 +337,40 @@ export async function POST(request: NextRequest) {
   }
 
   const normalizedStatus = normalizeWebhookPaymentStatus(data.payment_status);
+
+  if (normalizedStatus === "COMPLETED") {
+    const verification = await verifyPaidScalevOrder(
+      order,
+      order.scalev_order_pk || (data.id ? String(data.id) : null)
+    );
+
+    if (verification.status === "unverifiable") {
+      if (webhookEvent) {
+        await updateScalevWebhookEvent(webhookEvent.id, {
+          order_id: order.id,
+          processing_status: "failed",
+          processing_message: `Payment verification unavailable: ${verification.reason}`,
+          processed_at: new Date().toISOString(),
+        });
+      }
+      return retryLater("Payment verification unavailable");
+    }
+
+    if (verification.status === "rejected") {
+      if (webhookEvent) {
+        await updateScalevWebhookEvent(webhookEvent.id, {
+          order_id: order.id,
+          processing_status: "failed",
+          processing_message: `Payment verification rejected: ${verification.reason}`,
+          processed_at: new Date().toISOString(),
+        });
+      }
+      return NextResponse.json({
+        status: "ok",
+        message: "Payment verification rejected",
+      });
+    }
+  }
   const providerEvent = resolveScalevProviderEventAt(
     extractWebhookProviderEventAt(data),
     receivedAt,
@@ -367,6 +412,10 @@ export async function POST(request: NextRequest) {
         processing_message: `Payment state update rejected: ${transition.reason}`,
         processed_at: new Date().toISOString(),
       });
+    }
+
+    if (transition.reason === "database_error") {
+      return retryLater("Payment state update failed");
     }
 
     return NextResponse.json(
@@ -441,10 +490,11 @@ export async function POST(request: NextRequest) {
         processed_at: new Date().toISOString(),
       });
     }
-    return NextResponse.json(
-      { status: "ok", message: "Completed order could not be reloaded" },
-      { status: 200 }
-    );
+    reportPaymentAlert("paid_without_voucher", {
+      orderId: order.id,
+      reason: "completed_order_reload_failed",
+    });
+    return retryLater("Completed order could not be reloaded");
   }
 
   const redemptionSucceeded = await markDiscountRedemptionSucceeded(order.id);
@@ -458,10 +508,11 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    return NextResponse.json(
-        { status: "ok", message: "Failed to synchronize discount redemption" },
-        { status: 200 }
-    );
+    reportPaymentAlert("paid_without_voucher", {
+      orderId: order.id,
+      reason: "discount_redemption_sync_failed",
+    });
+    return retryLater("Failed to synchronize discount redemption");
   }
 
   let processingStatus: "processed" | "failed" = "processed";
@@ -473,8 +524,7 @@ export async function POST(request: NextRequest) {
       processingStatus = "failed";
       processingMessage = result.error || "Payment completed, but voucher creation failed";
     }
-  } catch (error) {
-    console.error("[Scalev Webhook] Voucher creation failed:", error);
+  } catch {
     processingStatus = "failed";
     processingMessage = "Payment completed, but voucher creation failed";
   }
@@ -486,6 +536,16 @@ export async function POST(request: NextRequest) {
       processing_message: processingMessage,
       processed_at: new Date().toISOString(),
     });
+  }
+
+  if (processingStatus === "failed") {
+    // Voucher issuance is idempotent (source_order_id / source_order_item_id
+    // links), so asking Scalev to retry can never double-issue.
+    reportPaymentAlert("paid_without_voucher", {
+      orderId: order.id,
+      reason: "voucher_issuance_failed",
+    });
+    return retryLater("Voucher issuance failed");
   }
 
   return NextResponse.json({ status: "ok", message: "Webhook processed" });
