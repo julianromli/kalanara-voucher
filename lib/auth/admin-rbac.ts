@@ -1,5 +1,3 @@
-import type { AdminRole } from "@/lib/database.types";
-
 export const CANONICAL_ADMIN_ROLES = ["SUPER_ADMIN", "MANAGER", "STAFF"] as const;
 
 export type CanonicalAdminRole = (typeof CANONICAL_ADMIN_ROLES)[number];
@@ -122,8 +120,4 @@ export function canAccessAdminRoute(
   return requiredPermission
     ? hasPermissionForRole(role, requiredPermission)
     : false;
-}
-
-export function isCanonicalAdminRole(role: string): role is AdminRole {
-  return CANONICAL_ADMIN_ROLES.includes(role as CanonicalAdminRole);
 }
