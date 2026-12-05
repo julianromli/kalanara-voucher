@@ -286,6 +286,8 @@ export interface ScalevOrderRecord {
   unpaid_time?: string | null;
   last_updated_at?: string | null;
   metadata?: Record<string, unknown> | null;
+  gross_revenue?: string | number | null;
+  store?: { unique_id?: string | null } | null;
 }
 
 export interface ScalevPaymentIntentResponse {
