@@ -6,10 +6,19 @@ import {
   scheduleExpiredOrderStatusSessionCleanup,
 } from "@/lib/payment/order-status-sessions";
 import type { ScalevCreatePaymentResponse } from "@/lib/scalev/types";
+import {
+  publicRateLimiters,
+  rejectIfRateLimited,
+} from "@/lib/public-rate-limits";
 
 export async function POST(
   request: NextRequest
 ): Promise<NextResponse<ScalevCreatePaymentResponse>> {
+  const limited = rejectIfRateLimited(publicRateLimiters.createPayment, request);
+  if (limited) {
+    return limited as NextResponse<ScalevCreatePaymentResponse>;
+  }
+
   const body = await request.json().catch(() => null);
   const result = await createScalevCheckout(body);
 

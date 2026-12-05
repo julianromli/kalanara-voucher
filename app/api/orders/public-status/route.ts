@@ -6,6 +6,10 @@ import {
   resolveActiveOrderStatusSession,
 } from "@/lib/payment/order-status-sessions";
 import { withVoucherDeliveryState } from "@/lib/payment/whatsapp-handoff";
+import {
+  publicRateLimiters,
+  rejectIfRateLimited,
+} from "@/lib/public-rate-limits";
 
 interface PublicStatusRequest {
   orderId?: string;
@@ -16,6 +20,11 @@ const PRIVATE_NO_STORE_HEADERS = {
   "Cache-Control": "private, no-store",
 };
 export async function POST(request: NextRequest) {
+  const limited = rejectIfRateLimited(publicRateLimiters.orderStatus, request);
+  if (limited) {
+    return limited;
+  }
+
   const body = (await request.json().catch(() => null)) as PublicStatusRequest | null;
   const orderId = body?.orderId;
   const statusSessionId = body?.statusSessionId;
