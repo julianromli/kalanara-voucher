@@ -7,13 +7,7 @@ import { isScalevHostedPublicOrderUrl } from "@/lib/scalev/urls";
 export const POPUP_BLOCKED_MESSAGE =
   "Popup pembayaran diblokir browser. Buka halaman pembayaran dari halaman status pembayaran.";
 
-export function writePaymentLoadingShell(paymentWindow: Window | null) {
-  const popupDocument = paymentWindow?.document;
-  if (!popupDocument) return;
-  popupDocument.open();
-  popupDocument.write(`<!doctype html><html lang="id"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Menyiapkan pembayaran...</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f6f1ea;color:#2f241d;font-family:ui-sans-serif,system-ui,sans-serif}.card{width:min(100%,420px);border-radius:24px;padding:32px;background:#fffaf4;border:1px solid rgba(124,92,67,.14);box-shadow:0 18px 50px rgba(47,36,29,.08)}.spinner{display:inline-block;width:18px;height:18px;border-radius:999px;border:2px solid rgba(124,92,67,.12);border-top-color:#7c5c43;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}</style></head><body><main class="card"><p><span class="spinner"></span> Kalanara Spa</p><h1>Menyiapkan halaman pembayaran...</h1><p>Jangan tutup tab ini. Kami sedang mengarahkan kamu ke pembayaran.</p></main></body></html>`);
-  popupDocument.close();
-}
+export const PAYMENT_REDIRECTING_PATH = "/checkout/redirecting";
 
 export interface CompletedPayment {
   paymentOrderId: string;
@@ -29,8 +23,7 @@ export async function submitCheckoutPayment({
   request,
   onPopupBlocked,
 }: SubmitCheckoutPaymentOptions): Promise<CompletedPayment> {
-  const paymentWindow = window.open("", "_blank");
-  writePaymentLoadingShell(paymentWindow);
+  const paymentWindow = window.open(PAYMENT_REDIRECTING_PATH, "_blank");
 
   try {
     const response = await fetch("/api/scalev/create-payment", {

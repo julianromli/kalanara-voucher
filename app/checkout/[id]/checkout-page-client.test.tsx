@@ -321,7 +321,7 @@ describe("CheckoutPageClient", () => {
     expect(recipientName).toHaveFocus();
   });
 
-  test("submits purchaser email checkout without recipient contact and writes popup shell", async () => {
+  test("submits purchaser email checkout without recipient contact and opens the redirecting page", async () => {
     const popup = {
       close: vi.fn(),
       location: { href: "" },
@@ -388,7 +388,7 @@ describe("CheckoutPageClient", () => {
       );
     });
 
-    expect(popup.document.write).toHaveBeenCalled();
+    expect(window.open).toHaveBeenCalledWith("/checkout/redirecting", "_blank");
     expect(popup.close).toHaveBeenCalled();
     expect(popup.location.href).toBe("");
   });
