@@ -262,6 +262,109 @@ describe("CheckoutSuccessPage", () => {
     expect(screen.queryByText(/sudah kedaluwarsa/)).not.toBeInTheDocument();
   });
 
+  test("switches to expired QR copy when the deadline passes while the page is open", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2027-12-05T22:28:55.000Z"));
+
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () =>
+            unpaidOrderDetailsResponse({
+              paymentInstructions: {
+                kind: "qris",
+                qrString: "00020101021226DURIANPAYQRIS6304ABCD",
+                amount: 10000,
+                expiresAt: "2027-12-05T22:29:00.000Z",
+              },
+            }),
+        })
+      );
+
+      render(
+        <ToastProvider>
+          <CheckoutSuccessPage />
+        </ToastProvider>
+      );
+
+      expect(
+        await screen.findByText("Bayar sebelum 05.29 WIB, 6 Desember 2027")
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Download QR Code" })).toBeInTheDocument();
+      expect(screen.getByText(/Powered by/)).toBeInTheDocument();
+
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(await screen.findByText("QR sudah kedaluwarsa")).toBeInTheDocument();
+      expect(screen.queryByText(/Bayar sebelum/)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Download QR Code" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Powered by/)).not.toBeInTheDocument();
+
+      const checkStatus = screen.getByRole("button", { name: "Cek Status Pembayaran" });
+      const openPayment = screen.getByRole("button", { name: "Buka Halaman Pembayaran" });
+      expect(checkStatus).toHaveClass("bg-primary");
+      expect(openPayment).toHaveClass("border");
+      expect(openPayment).not.toHaveClass("bg-primary");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("hides the QR and download action when the deadline is already past", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () =>
+          unpaidOrderDetailsResponse({
+            paymentInstructions: {
+              kind: "qris",
+              qrString: "00020101021226DURIANPAYQRIS6304ABCD",
+              amount: 10000,
+              expiresAt: "2020-01-01T00:00:00.000Z",
+            },
+          }),
+      })
+    );
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    expect(await screen.findByText("QR sudah kedaluwarsa")).toBeInTheDocument();
+    expect(screen.queryByText(/Bayar sebelum/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download QR Code" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Powered by/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cek Status Pembayaran" })).toHaveClass("bg-primary");
+    expect(screen.getByRole("button", { name: "Buka Halaman Pembayaran" })).not.toHaveClass("bg-primary");
+  });
+
+  test("styles the order history action with the design-system primary link treatment", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => unpaidOrderDetailsResponse(),
+      })
+    );
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    const history = await screen.findByRole("button", {
+      name: "Lihat Riwayat Status Pemesanan",
+    });
+    expect(history).toHaveClass("text-primary");
+    expect(history).not.toHaveClass("text-info");
+  });
+
   test("downloads a PNG of the QRIS named after the order", async () => {
     vi.stubGlobal(
       "fetch",

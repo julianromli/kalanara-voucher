@@ -15,6 +15,7 @@ import {
 import QRCode from "react-qr-code";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/context/ToastContext";
+import { useHasReached } from "@/hooks/use-has-reached";
 import {
   getQrisPngDataUrl,
   qrisDownloadFilename,
@@ -77,19 +78,31 @@ function hasQrisDownloadSource(
   );
 }
 
-function QrisPaymentDeadline({ expiresAt }: { expiresAt?: string | null }) {
+function QrisPaymentDeadline({
+  expiresAt,
+  expired,
+}: {
+  expiresAt?: string | null;
+  expired: boolean;
+}) {
   if (!expiresAt) {
     return null;
   }
 
   const stamp = formatJakartaPaymentDeadline(expiresAt);
-  if (!stamp) {
+  if (!expired && !stamp) {
     return null;
   }
 
   return (
-    <p className="mt-3 text-sm text-muted-foreground">
-      Bayar sebelum {stamp}
+    <p
+      className={
+        expired
+          ? "mt-3 text-sm font-medium text-destructive"
+          : "mt-3 text-sm text-muted-foreground"
+      }
+    >
+      {expired ? "QR sudah kedaluwarsa" : `Bayar sebelum ${stamp}`}
     </p>
   );
 }
@@ -139,6 +152,7 @@ function SuccessContent() {
 
   const paymentLink = payload?.paymentLink;
   const paymentInstructions = payload?.paymentInstructions;
+  const qrisExpired = useHasReached(paymentInstructions?.expiresAt);
   const vouchers = useMemo(() => {
     if (payload?.vouchers?.length) {
       return payload.vouchers;
@@ -386,9 +400,13 @@ function SuccessContent() {
                     {formatCurrency(payload.orderDetails.totalAmount)}
                   </p>
                 </div>
-                <p className="mt-1 text-xs font-medium text-info hover:underline cursor-pointer" onClick={() => window.location.reload()}>
+                <button
+                  type="button"
+                  className="mt-1 text-xs font-medium text-primary underline-offset-4 hover:underline"
+                  onClick={() => window.location.reload()}
+                >
                   Lihat Riwayat Status Pemesanan
-                </p>
+                </button>
               </div>
             </div>
 
@@ -450,14 +468,21 @@ function SuccessContent() {
 
               {paymentInstructions?.kind === "qris" ? (
                 <div className="text-center">
-                  <div className="mx-auto w-fit rounded-xl border border-border bg-card p-3">
-                    <QrisPaymentCode instructions={paymentInstructions} />
-                  </div>
-                  <p className="mt-3 text-xs font-medium text-muted-foreground">
-                    Powered by <span className="font-bold text-foreground">QRIS</span>
-                  </p>
-                  <QrisPaymentDeadline expiresAt={paymentInstructions.expiresAt} />
-                  {hasQrisDownloadSource(paymentInstructions) ? (
+                  {!qrisExpired ? (
+                    <>
+                      <div className="mx-auto w-fit rounded-xl border border-border bg-card p-3">
+                        <QrisPaymentCode instructions={paymentInstructions} />
+                      </div>
+                      <p className="mt-3 text-xs font-medium text-muted-foreground">
+                        Powered by <span className="font-bold text-foreground">QRIS</span>
+                      </p>
+                    </>
+                  ) : null}
+                  <QrisPaymentDeadline
+                    expiresAt={paymentInstructions.expiresAt}
+                    expired={qrisExpired}
+                  />
+                  {!qrisExpired && hasQrisDownloadSource(paymentInstructions) ? (
                     <Button
                       type="button"
                       variant="outline"
@@ -541,17 +566,24 @@ function SuccessContent() {
 
           {paymentInstructions?.kind === "qris" && !isCompleted && !isFailed ? (
             <div className="mt-8 rounded-2xl border border-border bg-background p-5 text-center">
-              <p className="text-sm font-medium text-foreground">Scan QRIS untuk membayar</p>
-              <div className="mx-auto mt-4 w-fit rounded-2xl bg-white p-4">
-                <QrisPaymentCode instructions={paymentInstructions} />
-              </div>
-              {paymentInstructions.amount ? (
-                <p className="mt-4 font-semibold text-foreground">
-                  {formatCurrency(paymentInstructions.amount)}
-                </p>
+              {!qrisExpired ? (
+                <>
+                  <p className="text-sm font-medium text-foreground">Scan QRIS untuk membayar</p>
+                  <div className="mx-auto mt-4 w-fit rounded-2xl bg-white p-4">
+                    <QrisPaymentCode instructions={paymentInstructions} />
+                  </div>
+                  {paymentInstructions.amount ? (
+                    <p className="mt-4 font-semibold text-foreground">
+                      {formatCurrency(paymentInstructions.amount)}
+                    </p>
+                  ) : null}
+                </>
               ) : null}
-              <QrisPaymentDeadline expiresAt={paymentInstructions.expiresAt} />
-              {hasQrisDownloadSource(paymentInstructions) ? (
+              <QrisPaymentDeadline
+                expiresAt={paymentInstructions.expiresAt}
+                expired={qrisExpired}
+              />
+              {!qrisExpired && hasQrisDownloadSource(paymentInstructions) ? (
                 <Button
                   type="button"
                   variant="outline"
