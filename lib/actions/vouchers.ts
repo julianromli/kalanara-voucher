@@ -292,7 +292,6 @@ export async function getPublicVoucherLookupByCode(
   }
 
   return {
-    id: voucher.id,
     code: voucher.code,
     recipientName: voucher.recipient_name,
     expiryDate: voucher.expiry_date,

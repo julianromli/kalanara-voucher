@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPublicVoucherLookupByCode } from "@/lib/actions/vouchers";
+import { VOUCHER_CODE_PATTERN } from "@/lib/payment/voucher-code";
 import {
   publicRateLimiters,
   rejectIfRateLimited,
@@ -11,13 +12,17 @@ export async function GET(request: NextRequest) {
     return limited;
   }
 
-  const code = request.nextUrl.searchParams.get("code");
+  const code = request.nextUrl.searchParams.get("code")?.trim().toUpperCase();
 
   if (!code) {
     return NextResponse.json(
       { error: "code is required" },
       { status: 400 }
     );
+  }
+
+  if (!VOUCHER_CODE_PATTERN.test(code)) {
+    return NextResponse.json({ found: false }, { status: 404 });
   }
 
   const voucher = await getPublicVoucherLookupByCode(code);

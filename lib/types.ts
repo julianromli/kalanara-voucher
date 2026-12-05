@@ -165,7 +165,6 @@ export interface Voucher {
 }
 
 export interface PublicVoucherLookup {
-  readonly id: string;
   readonly code: string;
   readonly recipientName: string;
   readonly expiryDate: string;

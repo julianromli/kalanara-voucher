@@ -1,6 +1,5 @@
 import "server-only";
 
-import crypto from "node:crypto";
 import { revalidateTag } from "next/cache";
 import { getAdminClient } from "@/lib/supabase/admin";
 import type {
@@ -13,16 +12,7 @@ import { updateOrderItemVoucherId, updateOrderVoucherId } from "@/lib/payment/or
 import { calculateExpiryDate } from "@/lib/payment/voucher-expiry";
 import { getVoucherDefaultExpirationDays } from "@/lib/payment/voucher-expiry-settings";
 import { voucherFaceValue } from "@/lib/payment/voucher-face-value";
-
-function generateVoucherCode(): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  const randomBytes = crypto.randomBytes(8);
-  const randomPart = Array.from(
-    { length: 8 },
-    (_, index) => chars[randomBytes[index] % chars.length]
-  ).join("");
-  return `KSP-${new Date().getFullYear()}-${randomPart}`;
-}
+import { generateVoucherCode } from "@/lib/payment/voucher-code";
 
 async function resolveVoucherExpiryDate(): Promise<string> {
   return calculateExpiryDate(
