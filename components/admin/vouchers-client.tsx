@@ -556,11 +556,7 @@ export function VouchersClient({
                         </td>
                         <td className="p-4">
                           <p className="text-muted-foreground">
-                            {new Date(voucher.expiry_date).toLocaleDateString("id-ID", {
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                            })}
+                            {formatVoucherExpiryDate(voucher.expiry_date)}
                             <span className="mt-1 block text-xs text-muted-foreground">
                               {(() => {
                                 const days = Math.ceil(

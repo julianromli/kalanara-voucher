@@ -412,7 +412,8 @@ function SuccessContent() {
                     Download QR Code
                   </Button>
                 </div>
-              ) : isHostedPaymentLink ? (
+              ) : null}
+              {paymentLink ? (
                 <div className="mt-6 text-center">
                   <Button className="w-full bg-info hover:bg-info/90 text-info-foreground" onClick={handleOpenPaymentPage}>
                     Buka Halaman Pembayaran
