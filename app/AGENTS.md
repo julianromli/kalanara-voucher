@@ -117,16 +117,11 @@ return NextResponse.json({ status: "ok", message: "Already processed" });
 Defined in `globals.css`:
 
 ### Keyframes
-- `fadeSlideUp` - Content reveals
-- `scaleIn` - Modal/card entrances
-- `slideInLeft` - Back button animations
 - `checkmarkPop` - Success indicator
 
 ### Utility Classes
 ```css
-.animate-fade-slide-up     /* Fade + slide up */
-.animate-scale-in          /* Scale entrance */
-.animate-stagger-1 to -6   /* Stagger delays 40-320ms */
+.animate-checkmark-pop     /* Success badge pop (review page) */
 .btn-hover-lift            /* Button hover effect */
 .card-hover-lift           /* Card hover effect */
 .img-hover-zoom            /* Image zoom on hover */
@@ -134,9 +129,9 @@ Defined in `globals.css`:
 
 ### Usage Pattern
 ```tsx
-// Use entrances for elements that appear after an action (dialogs, steps).
-// Never hide landing content behind a scroll trigger: it must render without JS.
-<div className="animate-fade-slide-up">Content</div>
+// No page-load entrances: pages render in place (no fade-up, no stagger).
+// Motion is for state changes the user causes (dialogs, toasts, hover, press).
+<div className="animate-checkmark-pop">Success</div>
 ```
 
 ## Common Gotchas

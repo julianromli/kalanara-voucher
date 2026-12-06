@@ -350,43 +350,10 @@
 }
 
 /* Animation Keyframes */
-@keyframes fadeSlideUp {
-    from {
-        opacity: 0;
-        transform: translateY(8px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
 /* Reduced-motion stand-in: keeps the fade, drops the travel */
 @keyframes fadeOnly {
     from {
         opacity: 0;
-    }
-}
-
-@keyframes scaleIn {
-    from {
-        opacity: 0;
-        transform: scale(0.95);
-    }
-    to {
-        opacity: 1;
-        transform: scale(1);
-    }
-}
-
-@keyframes slideInLeft {
-    from {
-        opacity: 0;
-        transform: translateX(-20px);
-    }
-    to {
-        opacity: 1;
-        transform: translateX(0);
     }
 }
 
@@ -412,29 +379,9 @@
 
 /* Animation Utility Classes */
 @layer utilities {
-    .animate-fade-slide-up {
-        animation: fadeSlideUp var(--duration-fast) var(--ease-out) both;
-    }
-
-    .animate-scale-in {
-        animation: scaleIn var(--duration-fast) var(--ease-out) both;
-    }
-
-    .animate-slide-in-left {
-        animation: slideInLeft var(--duration-fast) var(--ease-out) both;
-    }
-
     .animate-checkmark-pop {
         animation: checkmarkPop var(--duration-fast) var(--ease-out) both;
     }
-
-    /* Stagger delays (30-80ms between siblings; keep groups short) */
-    .animate-stagger-1 { animation-delay: 40ms; }
-    .animate-stagger-2 { animation-delay: 80ms; }
-    .animate-stagger-3 { animation-delay: 120ms; }
-    .animate-stagger-4 { animation-delay: 160ms; }
-    .animate-stagger-5 { animation-delay: 200ms; }
-    .animate-stagger-6 { animation-delay: 240ms; }
 
     .btn-hover-lift {
         transition: transform var(--duration-quick) var(--ease-out), box-shadow var(--duration-quick) var(--ease-out);
@@ -483,8 +430,6 @@
         }
     }
 
-    .animate-stagger-7 { animation-delay: 280ms; }
-    .animate-stagger-8 { animation-delay: 320ms; }
 
     /* Long text should not leave a lone word on its last line */
     .text-wrap-balance {
@@ -681,9 +626,6 @@
         scroll-behavior: auto;
     }
 
-    .animate-fade-slide-up,
-    .animate-scale-in,
-    .animate-slide-in-left,
     .animate-checkmark-pop {
         animation: fadeOnly var(--duration-quick) var(--ease-out) both;
     }
