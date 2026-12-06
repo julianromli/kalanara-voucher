@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getPaymentMethodDescription } from "@/lib/checkout/client";
+import { vaBankLabel } from "@/lib/scalev/payment-method-label";
 import type {
   ScalevCheckoutConfig,
   ScalevPaymentMethod,
@@ -176,7 +177,7 @@ export function PaymentSelector(props: PaymentSelectorProps) {
                       value={bank}
                       className="min-h-11 text-base"
                     >
-                      {bank}
+                      {vaBankLabel(bank)}
                     </SelectItem>
                   ))}
                 </SelectContent>

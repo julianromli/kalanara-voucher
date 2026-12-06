@@ -3,6 +3,10 @@ import "server-only";
 import { cache } from "react";
 import { getScalevConfig } from "@/lib/scalev/config";
 import { ensureScalevIpv4First } from "@/lib/scalev/network";
+import {
+  scalevOrderPaymentMethod,
+  splitScalevPaymentCodes,
+} from "@/lib/scalev/payment-codes";
 import type {
   ScalevApiEnvelope,
   ScalevCatalogProductInput,
@@ -16,10 +20,7 @@ import type {
   ScalevPaymentMethod,
   ScalevVABankCode,
 } from "@/lib/scalev/types";
-import {
-  isScalevPaymentMethod,
-  isScalevVABankCode,
-} from "@/lib/scalev/types";
+import { isScalevVABankCode } from "@/lib/scalev/types";
 
 class ScalevApiError extends Error {
   status: number;
@@ -194,10 +195,6 @@ export interface ScalevCheckoutAvailability {
   subPaymentMethods: ScalevVABankCode[];
 }
 
-function uniqueKnownPaymentMethods(methods: string[]) {
-  return [...new Set(methods.filter(isScalevPaymentMethod))];
-}
-
 function uniqueKnownVABanks(bankCodes: string[]) {
   return [...new Set(bankCodes.filter(isScalevVABankCode))];
 }
@@ -217,9 +214,9 @@ export async function getScalevCheckoutAvailability(
       `/stores/${store.id}/payment-methods`,
       { signal }
     );
-    const allowedRuntimeMethods = filterDisabledMethods(uniqueKnownPaymentMethods(
-      Array.isArray(paymentMethods) ? paymentMethods : []
-    ));
+    const { paymentMethods: listedMethods, vaBanks: listedVABanks } =
+      splitScalevPaymentCodes(paymentMethods);
+    const allowedRuntimeMethods = filterDisabledMethods(listedMethods);
     const fallbackEnabledMethods = config.fallbackPaymentMethods.filter(
       (method) => !config.disabledPaymentMethods.includes(method)
     );
@@ -227,9 +224,16 @@ export async function getScalevCheckoutAvailability(
       allowedRuntimeMethods.length > 0
         ? allowedRuntimeMethods
         : fallbackEnabledMethods;
-    const runtimeVABanks = uniqueKnownVABanks(
-      Array.isArray(store.sub_payment_methods) ? store.sub_payment_methods : []
-    );
+    const runtimeVABanks = [
+      ...new Set([
+        ...listedVABanks,
+        ...uniqueKnownVABanks(
+          Array.isArray(store.sub_payment_methods)
+            ? store.sub_payment_methods
+            : []
+        ),
+      ]),
+    ];
     const requiresVABankFallback =
       effectivePaymentMethods.includes("va") && runtimeVABanks.length === 0;
     const usedFallback =
@@ -379,8 +383,9 @@ export async function createScalevOrder(input: ScalevOrderCreateInput) {
       store_unique_id: input.store_unique_id,
       ordervariants: input.ordervariants,
       product_discount: input.productDiscount,
-      payment_method: input.paymentMethod,
-      sub_payment_method: input.subPaymentMethod,
+      // Virtual accounts go out as the flat va_<bank> code the store lists,
+      // so there is no separate sub_payment_method.
+      payment_method: scalevOrderPaymentMethod(input),
       metadata: input.metadata,
       notes: input.notes,
     }),

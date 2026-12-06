@@ -29,6 +29,8 @@ describe("mapScalevPaymentMethodToLocal", () => {
   it("maps va and invoice to BANK_TRANSFER", () => {
     expect(mapScalevPaymentMethodToLocal("va")).toBe("BANK_TRANSFER");
     expect(mapScalevPaymentMethodToLocal("invoice")).toBe("BANK_TRANSFER");
+    expect(mapScalevPaymentMethodToLocal("va_bca")).toBe("BANK_TRANSFER");
+    expect(mapScalevPaymentMethodToLocal("va_cimb")).toBe("BANK_TRANSFER");
   });
 
   it("maps qris and wallets to E_WALLET", () => {
@@ -230,6 +232,63 @@ describe("buildPaymentSnapshot", () => {
       expiresAt: "2026-12-05T22:02:25.970968784Z",
       qrString: "00020101021226DURIANPAYQRIS6304ABCD",
     });
+  });
+
+  it("extracts virtual account instructions from the flat pg_payment_info shape", () => {
+    const snapshot = buildPaymentSnapshot(
+      {
+        payment_status: "unpaid",
+        status: "pending",
+        payment_method: "va_bca",
+        pg_payment_info: {
+          payment_gateway: "durianpay",
+          bank_code: "BCA",
+          va_number: "8277012345678901",
+          va_name: "Kalanara Spa",
+          expired_at: "2026-12-07T02:00:00Z",
+          qr_string: null,
+          qr_image_url: null,
+          amount: 450000,
+        },
+      },
+      null
+    );
+
+    expect(snapshot.paymentInstructions).toEqual({
+      kind: "va",
+      vaNumber: "8277012345678901",
+      bankCode: "BCA",
+      vaName: "Kalanara Spa",
+      amount: 450000,
+      expiresAt: "2026-12-07T02:00:00Z",
+    });
+  });
+
+  it("prefers the QR when a payload carries both a QR and a va_number key", () => {
+    const snapshot = buildPaymentSnapshot(
+      {
+        payment_status: "unpaid",
+        pg_payment_info: {
+          qr_string: "00020101021226DURIANPAYQRIS6304ABCD",
+          va_number: "",
+        },
+      },
+      null
+    );
+
+    expect(snapshot.paymentInstructions).toMatchObject({ kind: "qris" });
+  });
+
+  it("has no instructions when a virtual account payload has no number yet", () => {
+    const snapshot = buildPaymentSnapshot(
+      {
+        payment_status: "unpaid",
+        pg_payment_info: { payment_gateway: "durianpay", va_number: null },
+      },
+      null
+    );
+
+    expect(snapshot.paymentInstructions).toBeUndefined();
   });
 
   it("falls back to a DurianPay QR image when no EMV payload is present", () => {

@@ -751,3 +751,108 @@ describe("CheckoutSuccessPage", () => {
     });
   });
 });
+
+describe("CheckoutSuccessPage virtual account", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    push.mockReset();
+    localStorage.clear();
+    useCartStore.setState({ items: [], pendingCheckout: null });
+  });
+
+  const vaPayload = {
+    status: "pending",
+    orderId: "KSP-123",
+    paymentStatus: "PENDING",
+    paymentMethod: "va_bca",
+    paymentLink: "https://pay.kalanaraspa.com/o/secret-token",
+    paymentInstructions: {
+      kind: "va",
+      vaNumber: "8277012345678901",
+      bankCode: "BCA",
+      vaName: "NAIM RAGA NUSANTARA",
+      amount: 450000,
+      expiresAt: "2027-03-12T04:05:55.854402Z",
+    },
+    orderDetails: {
+      customerName: "QA Test",
+      customerEmail: "qa@example.com",
+      customerPhone: "081234567890",
+      subtotalAmount: 450000,
+      discountAmount: 0,
+      totalAmount: 450000,
+      createdAt: "2026-12-05T21:32:20.000Z",
+      items: [{ serviceName: "Reflexology", quantity: 1, price: 450000 }],
+    },
+  };
+
+  test("shows the bank, the virtual account number and a copy action", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: async () => vaPayload })
+    );
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    expect(await screen.findByText("Nomor Virtual Account")).toBeInTheDocument();
+    expect(screen.getByText("Bank BCA")).toBeInTheDocument();
+    expect(screen.getByText("8277012345678901")).toBeInTheDocument();
+    expect(screen.getByText("NAIM RAGA NUSANTARA")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Salin nomor virtual account" })
+    );
+    expect(writeText).toHaveBeenCalledWith("8277012345678901");
+    expect(screen.queryByText("Scan QRIS untuk membayar")).not.toBeInTheDocument();
+  });
+
+  test("keeps the Scalev payment link next to the virtual account", async () => {
+    const open = vi.fn();
+    vi.stubGlobal("open", open);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: async () => vaPayload })
+    );
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Buka Halaman Pembayaran" })
+    );
+    expect(open).toHaveBeenCalledWith(
+      "https://pay.kalanaraspa.com/o/secret-token",
+      "_blank"
+    );
+  });
+
+  test("without a number yet it keeps only the payment link", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ ...vaPayload, paymentInstructions: undefined }),
+      })
+    );
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Buka Halaman Pembayaran" })
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Nomor Virtual Account")).not.toBeInTheDocument();
+  });
+});

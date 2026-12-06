@@ -75,7 +75,9 @@ export function mapScalevPaymentMethodToLocal(
 
   if (method === "card") return "CREDIT_CARD";
 
-  if (method === "va" || method === "invoice") return "BANK_TRANSFER";
+  if (method === "va" || method.startsWith("va_") || method === "invoice") {
+    return "BANK_TRANSFER";
+  }
 
   return "E_WALLET";
 }
@@ -143,7 +145,19 @@ function extractScalevPaymentInstructions(
         .find((candidate): candidate is string => Boolean(candidate));
 
   if (!qrString && !qrImageUrl) {
-    return undefined;
+    const vaNumber = asTrimmedString(info.va_number);
+    if (!vaNumber) {
+      return undefined;
+    }
+
+    return {
+      kind: "va",
+      vaNumber,
+      bankCode: asTrimmedString(info.bank_code) ?? null,
+      vaName: asTrimmedString(info.va_name) ?? null,
+      amount: typeof info.amount === "number" ? info.amount : null,
+      expiresAt: info.expired_at ?? null,
+    };
   }
 
   return {

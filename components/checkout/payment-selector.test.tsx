@@ -75,3 +75,30 @@ describe("PaymentSelector selected state", () => {
     expect(va).toBeChecked();
   });
 });
+
+describe("PaymentSelector virtual account banks", () => {
+  it("shows the bank name buyers know, not the internal code", () => {
+    const vaOption: ScalevPaymentOption = {
+      code: "va",
+      label: "Virtual Account",
+      subMethods: ["BCA", "CIMB"],
+    };
+    render(
+      <PaymentSelector
+        idPrefix="va"
+        paymentConfig={config}
+        paymentError={null}
+        paymentMethod="va"
+        subPaymentMethod="CIMB"
+        paymentOptions={[vaOption]}
+        selectedPaymentOption={vaOption}
+        isLoading={false}
+        onPaymentMethodChange={() => {}}
+        onSubPaymentMethodChange={() => {}}
+        onRetry={async () => {}}
+      />
+    );
+
+    expect(screen.getByRole("combobox")).toHaveTextContent("CIMB Niaga");
+  });
+});
