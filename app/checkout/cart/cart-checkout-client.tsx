@@ -559,7 +559,7 @@ export function CartCheckoutClient({ initialPaymentConfig }: CartCheckoutClientP
               isSubmitDisabled={submitDisabled}
             >
               <h2 className="text-lg font-semibold text-foreground">Ringkasan Pesanan</h2>
-              <p className="mt-2 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
+              <p className="mt-2 text-xs font-medium uppercase leading-relaxed tracking-[0.06em] text-muted-foreground">
                 {items.length} voucher terpisah
               </p>
               <div className="my-6 space-y-4">

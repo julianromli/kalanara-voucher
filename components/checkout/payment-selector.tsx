@@ -63,7 +63,7 @@ export function PaymentSelector(props: PaymentSelectorProps) {
         <CreditCard size={20} aria-hidden="true" /> Metode pembayaran
       </h2>
       {paymentConfig?.paymentNotice ? (
-        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <div className="mb-4 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-foreground">
           {paymentConfig.paymentNotice}
         </div>
       ) : null}
@@ -114,7 +114,7 @@ export function PaymentSelector(props: PaymentSelectorProps) {
                   key={option.code}
                   htmlFor={radioId}
                   data-selected={selected ? "true" : "false"}
-                  className="payment-option focus-within:outline-none"
+                  className="choice-option focus-within:outline-none"
                 >
                   <input
                     id={radioId}
@@ -125,7 +125,7 @@ export function PaymentSelector(props: PaymentSelectorProps) {
                     onChange={() => onPaymentMethodChange(option.code)}
                     className="sr-only"
                   />
-                  <span className="payment-option-dot" aria-hidden="true" />
+                  <span className="choice-option-dot" aria-hidden="true" />
                   <PaymentMethodMark code={option.code} />
                   <span
                     className={
@@ -137,7 +137,7 @@ export function PaymentSelector(props: PaymentSelectorProps) {
                     {option.label}
                   </span>
                   {option.code === "qris" ? (
-                    <span className="payment-option-badge">Paling mudah</span>
+                    <span className="choice-option-badge">Paling mudah</span>
                   ) : null}
                 </label>
               );

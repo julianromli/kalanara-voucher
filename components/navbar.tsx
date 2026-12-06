@@ -125,7 +125,7 @@ export default function Navbar({
                 href="/#services"
                 className={`btn-hover-lift flex min-h-11 items-center gap-2 rounded-lg px-5 font-medium transition-[background-color,color,transform] duration-150 ${isScrolled
                     ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                    : "bg-gold text-gold-foreground hover:bg-gold/90"
+                    : "bg-gold text-gold-foreground hover:bg-gold-hover"
                   }`}
               >
                 <HugeiconsIcon icon={Ticket01Icon} size={18} aria-hidden />

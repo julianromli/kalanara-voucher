@@ -211,7 +211,7 @@ export const DEFAULT_LANDING_COPY: LandingCopy = {
     emptyState: "Belum ada paket tersedia saat ini.",
   },
   testimonials: {
-    titleBefore: "500+ Perempuan sudah merasakannya.",
+    titleBefore: "1100+ Pelanggan sudah merasakannya.",
     titleEmphasis: "Kamu bisa juga.",
     description:
       "Hadiah yang paling diingat adalah yang terasa paling personal, bukan yang paling mahal.",

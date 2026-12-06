@@ -99,13 +99,32 @@
     --color-shadow-color: var(--shadow-color);
     --color-destructive-foreground: var(--destructive-foreground);
 
-    /* Brand gold, sampled from the Kalanara logomark (#e1bf99) */
+    /* Brand gold semantic aliases (ramp lives in the static block below) */
     --color-gold: var(--gold);
     --color-gold-foreground: var(--gold-foreground);
     --color-gold-text: var(--gold-text);
     --color-gold-ink: var(--gold-text); /* alias of gold-text */
     --color-gold-hover: var(--gold-hover);
     --color-gold-muted: var(--gold-muted);
+}
+
+/* Gold ramp, one hue (H 78) from the Kalanara logomark.
+ * The logo's own fill (#e1bf99, oklch 0.825 0.064 70) is light and low chroma,
+ * so on screen it reads cream. This ramp keeps the logo's warm family but lifts
+ * chroma to 78-91% of the sRGB ceiling per step and sits ~8 deg toward yellow,
+ * which is where "gold" lives perceptually. Spread across the ramp: 0 deg. */
+@theme static {
+    --color-gold-50: oklch(0.975 0.02 78); /* #fef5e8 */
+    --color-gold-100: oklch(0.945 0.04 78); /* #fcead0 */
+    --color-gold-200: oklch(0.905 0.075 78); /* #fcdaa8 */
+    --color-gold-300: oklch(0.855 0.115 78); /* #f9c675 hover, 7.75:1 under #23393d ink */
+    --color-gold-400: oklch(0.8 0.13 78); /* #ebb353 fill, 6.44:1 under #23393d ink */
+    --color-gold-500: oklch(0.74 0.135 78); /* #d99f36 gold on dark surfaces */
+    --color-gold-600: oklch(0.64 0.12 78); /* #b48226 large decorative type, underlines */
+    --color-gold-700: oklch(0.5 0.095 78); /* #815b16 text on light, AA */
+    --color-gold-800: oklch(0.42 0.075 78); /* #634716 */
+    --color-gold-900: oklch(0.33 0.052 78); /* #443213 */
+    --color-gold-950: oklch(0.25 0.036 78); /* #2b1f0c */
 }
 
 :root {
@@ -137,13 +156,13 @@
     --input: oklch(0.9731 0 0); /* neutral #f6f6f6 */
     --ring: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
 
-    /* Brand gold: exact fill from public/logo-kalanara-light.png (navbar logo). */
-    --gold: oklch(0.8247 0.0639 69.88); /* #e1bf99 */
-    --gold-foreground: var(--primary); /* #23393d, 7.03:1 on the gold fill */
-    --gold-text: oklch(0.54 0.0639 69.88); /* #876845, same hue, AA on light */
+    /* Brand gold roles, mapped onto the ramp above */
+    --gold: var(--color-gold-400); /* fills, buttons, gold on brand green (6.44:1 / 6.44:1) */
+    --gold-foreground: var(--primary); /* #23393d ink on the gold fill */
+    --gold-text: var(--color-gold-700); /* #815b16, 5.95:1 on #fcfcfc, 5.76:1 on sand-50 */
     --gold-ink: var(--gold-text);
-    --gold-hover: color-mix(in oklch, var(--gold) 88%, white);
-    --gold-muted: color-mix(in oklch, var(--gold) 16%, var(--background));
+    --gold-hover: var(--color-gold-300);
+    --gold-muted: color-mix(in oklch, var(--color-gold-200) 30%, var(--background));
 
     /* Strong ease-out for anything the user causes */
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -223,12 +242,12 @@
     --input: oklch(0.2603 0 0); /* neutral #242424 */
     --ring: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
 
-    --gold: oklch(0.8247 0.0639 69.88); /* #e1bf99, 10.8:1 on #121212 */
+    --gold: var(--color-gold-400); /* 9.91:1 on #121212 */
     --gold-foreground: var(--primary);
-    --gold-text: var(--gold);
+    --gold-text: var(--color-gold-500); /* #d99f36, 8.0:1 on #121212, keeps chroma */
     --gold-ink: var(--gold-text);
-    --gold-hover: color-mix(in oklch, var(--gold) 88%, white);
-    --gold-muted: color-mix(in oklch, var(--gold) 18%, var(--background));
+    --gold-hover: var(--color-gold-300);
+    --gold-muted: var(--color-gold-950);
 
     /* Chart colors - spa-inspired dark */
     --chart-1: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
@@ -635,7 +654,7 @@
     text-wrap: pretty;
 }
 
-/* Accent primary: the one gold action per surface (logo gold, green text, 7.0:1) */
+/* Accent primary: the one gold action per surface (gold-400 fill, green ink, 6.4:1) */
 .btn-gold {
     display: inline-flex;
     min-height: 2.75rem;
@@ -658,8 +677,11 @@
 }
 
 .btn-gold:focus-visible {
-    outline: 2px solid var(--gold);
+    /* Neutral two-tone ring: dark outline plus a background-colored gap, so it
+     * reads on the light page and on brand-green panels. Never gold. */
+    outline: 2px solid var(--foreground);
     outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--background);
 }
 
 .btn-gold:active {
@@ -704,8 +726,8 @@
     }
 }
 
-/* Checkout payment method row */
-.payment-option {
+/* Selectable choice row: payment method and voucher recipient (checkout) */
+.choice-option {
     display: flex;
     min-height: 3.5rem;
     cursor: pointer;
@@ -721,25 +743,25 @@
         border-color 150ms var(--ease-out);
 }
 
-.payment-option:has(:focus-visible) {
+.choice-option:has(:focus-visible) {
     outline: 2px solid var(--foreground);
     outline-offset: 2px;
 }
 
-.payment-option[data-selected="true"] {
+.choice-option[data-selected="true"] {
     border-color: var(--primary);
     background-color: color-mix(in oklch, var(--primary) 12%, var(--card));
 }
 
-.payment-option:active {
+.choice-option:active {
     background-color: color-mix(in oklch, var(--primary) 6%, var(--card));
 }
 
-.payment-option[data-selected="true"]:active {
+.choice-option[data-selected="true"]:active {
     background-color: color-mix(in oklch, var(--primary) 16%, var(--card));
 }
 
-.payment-option-dot {
+.choice-option-dot {
     display: grid;
     flex-shrink: 0;
     place-items: center;
@@ -750,11 +772,11 @@
     transition: border-color 150ms var(--ease-out);
 }
 
-.payment-option[data-selected="true"] .payment-option-dot {
+.choice-option[data-selected="true"] .choice-option-dot {
     border-color: var(--primary);
 }
 
-.payment-option[data-selected="true"] .payment-option-dot::after {
+.choice-option[data-selected="true"] .choice-option-dot::after {
     content: "";
     width: 0.625rem;
     height: 0.625rem;
@@ -762,7 +784,7 @@
     background-color: var(--primary);
 }
 
-.payment-option-badge {
+.choice-option-badge {
     margin-inline-start: auto;
     border-radius: 999px;
     background-color: color-mix(in oklch, var(--primary) 10%, var(--card));
@@ -772,13 +794,13 @@
     color: var(--primary);
 }
 
-.payment-option[data-selected="true"] .payment-option-badge {
+.choice-option[data-selected="true"] .choice-option-badge {
     background-color: var(--card);
     box-shadow: 0 0 0 1px color-mix(in oklch, var(--primary) 20%, transparent);
 }
 
 @media (hover: hover) and (pointer: fine) {
-    .payment-option:not([data-selected="true"]):hover {
+    .choice-option:not([data-selected="true"]):hover {
         border-color: color-mix(in oklch, var(--primary) 40%, var(--border));
     }
 }
