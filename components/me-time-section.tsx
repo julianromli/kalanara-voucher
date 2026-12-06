@@ -12,12 +12,12 @@ export function MeTimeSection({ copy }: MeTimeSectionProps) {
     <section
       id="me-time-gift"
       aria-labelledby="me-time-title"
-      className="scroll-mt-36 bg-background py-20 md:py-28"
+      className="scroll-mt-36 bg-sand-50 py-20 dark:bg-card md:py-28"
     >
       <SiteContainer>
         <div className="grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
           <div className="flex max-w-prose flex-col lg:sticky lg:top-36 lg:self-start">
-            <p className="t-kicker mb-2 text-gold-ink">
+            <p className="t-kicker mb-2 text-gold-text">
               {copy.eyebrow}
             </p>
             <h2
@@ -25,7 +25,7 @@ export function MeTimeSection({ copy }: MeTimeSectionProps) {
               className="t-title mb-4 text-3xl text-foreground sm:text-4xl"
             >
               {copy.titleBefore}{" "}
-              <em className="not-italic font-semibold text-gold-ink">
+              <em className="not-italic font-semibold text-gold-text">
                 {copy.titleEmphasis}
               </em>
             </h2>

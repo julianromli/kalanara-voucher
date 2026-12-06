@@ -101,8 +101,8 @@ export default async function LandingPage() {
         </div>
       </section>
 
-      <MeTimeSection copy={landingCopy.meTime} />
       <ServicesSection services={services} copy={landingCopy.services} />
+      <MeTimeSection copy={landingCopy.meTime} />
       <FlashSaleTestimonials
         testimonials={activeTestimonials}
         copy={landingCopy.testimonials}

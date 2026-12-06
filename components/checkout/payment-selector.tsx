@@ -56,7 +56,10 @@ export function PaymentSelector(props: PaymentSelectorProps) {
     <section
       className={`${className} rounded-2xl border border-border bg-card p-4 sm:p-6`}
     >
-      <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-foreground">
+      <h2
+        id={`${idPrefix}-payment-heading`}
+        className="mb-4 flex items-center gap-2 text-lg font-semibold text-foreground"
+      >
         <CreditCard size={20} aria-hidden="true" /> Metode pembayaran
       </h2>
       {paymentConfig?.paymentNotice ? (
@@ -97,7 +100,11 @@ export function PaymentSelector(props: PaymentSelectorProps) {
         </div>
       ) : (
         <>
-          <div className="space-y-3">
+          <div
+            role="radiogroup"
+            aria-labelledby={`${idPrefix}-payment-heading`}
+            className="space-y-3"
+          >
             {paymentOptions.map((option) => {
               const radioId = `${idPrefix}-payment-${option.code}`;
               const selected = paymentMethod === option.code;
@@ -106,21 +113,19 @@ export function PaymentSelector(props: PaymentSelectorProps) {
                 <label
                   key={option.code}
                   htmlFor={radioId}
-                  className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 transition-[background-color,border-color] focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 ${
-                    selected
-                      ? "border-primary bg-muted"
-                      : "border-border hover:border-muted-foreground"
-                  }`}
+                  data-selected={selected ? "true" : "false"}
+                  className="payment-option focus-within:outline-none"
                 >
                   <input
                     id={radioId}
                     type="radio"
-                    name="paymentMethod"
+                    name={`${idPrefix}-paymentMethod`}
                     value={option.code}
                     checked={selected}
                     onChange={() => onPaymentMethodChange(option.code)}
                     className="sr-only"
                   />
+                  <span className="payment-option-dot" aria-hidden="true" />
                   <PaymentMethodMark code={option.code} />
                   <span
                     className={
@@ -132,9 +137,7 @@ export function PaymentSelector(props: PaymentSelectorProps) {
                     {option.label}
                   </span>
                   {option.code === "qris" ? (
-                    <span className="ml-auto rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
-                      Paling mudah
-                    </span>
+                    <span className="payment-option-badge">Paling mudah</span>
                   ) : null}
                 </label>
               );

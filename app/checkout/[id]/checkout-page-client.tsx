@@ -333,7 +333,7 @@ export function CheckoutPageClient({
               <h2 className="text-lg font-semibold text-foreground">
                 Ringkasan Pesanan
               </h2>
-              <p className="mt-2 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
+              <p className="mt-2 text-xs font-medium uppercase tracking-[0.06em] leading-relaxed text-muted-foreground text-pretty">
                 1. Isi data 2. Bayar 3. Voucher dikirim
               </p>
               <div className="my-6 flex gap-4">

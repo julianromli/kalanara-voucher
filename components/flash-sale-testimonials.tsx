@@ -22,7 +22,7 @@ export function FlashSaleTestimonials({
     <section
       id="testimonials"
       aria-labelledby="testimonials-title"
-      className="scroll-mt-36 bg-sand-50 py-20 dark:bg-card md:py-28"
+      className="scroll-mt-36 bg-background py-20 md:py-28"
     >
       <SiteContainer>
         <div className="mb-10 flex max-w-prose flex-col md:mb-14">
@@ -31,7 +31,7 @@ export function FlashSaleTestimonials({
             className="t-title text-3xl text-foreground sm:text-4xl"
           >
             {copy.titleBefore}{" "}
-            <em className="not-italic font-semibold text-gold-ink">{copy.titleEmphasis}</em>
+            <em className="not-italic font-semibold text-gold-text">{copy.titleEmphasis}</em>
           </h2>
           <p className="t-lede mt-4 text-lg text-foreground/70">
             {copy.description}

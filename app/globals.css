@@ -102,7 +102,10 @@
     /* Brand gold, sampled from the Kalanara logomark (#e1bf99) */
     --color-gold: var(--gold);
     --color-gold-foreground: var(--gold-foreground);
-    --color-gold-ink: var(--gold-ink);
+    --color-gold-text: var(--gold-text);
+    --color-gold-ink: var(--gold-text); /* alias of gold-text */
+    --color-gold-hover: var(--gold-hover);
+    --color-gold-muted: var(--gold-muted);
 }
 
 :root {
@@ -134,11 +137,13 @@
     --input: oklch(0.9731 0 0); /* neutral #f6f6f6 */
     --ring: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
 
-    /* Brand gold from the logo. Fill: 7.0:1 with brand green text.
-       Ink: the readable gold for text on light grounds (4.8:1 on #fcfcfc). */
-    --gold: #e1bf99;
-    --gold-foreground: #23393d;
-    --gold-ink: #8a6a51;
+    /* Brand gold: exact fill from public/logo-kalanara-light.png (navbar logo). */
+    --gold: oklch(0.8247 0.0639 69.88); /* #e1bf99 */
+    --gold-foreground: var(--primary); /* #23393d, 7.03:1 on the gold fill */
+    --gold-text: oklch(0.54 0.0639 69.88); /* #876845, same hue, AA on light */
+    --gold-ink: var(--gold-text);
+    --gold-hover: color-mix(in oklch, var(--gold) 88%, white);
+    --gold-muted: color-mix(in oklch, var(--gold) 16%, var(--background));
 
     /* Strong ease-out for anything the user causes */
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -218,9 +223,12 @@
     --input: oklch(0.2603 0 0); /* neutral #242424 */
     --ring: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
 
-    --gold: #e1bf99;
-    --gold-foreground: #23393d;
-    --gold-ink: #e1bf99; /* 10.8:1 on #121212 */
+    --gold: oklch(0.8247 0.0639 69.88); /* #e1bf99, 10.8:1 on #121212 */
+    --gold-foreground: var(--primary);
+    --gold-text: var(--gold);
+    --gold-ink: var(--gold-text);
+    --gold-hover: color-mix(in oklch, var(--gold) 88%, white);
+    --gold-muted: color-mix(in oklch, var(--gold) 18%, var(--background));
 
     /* Chart colors - spa-inspired dark */
     --chart-1: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
@@ -290,8 +298,8 @@
 
     /* Elegant selection color */
     ::selection {
-        background-color: #b3c0a1; /* sage-300 */
-        color: #1a2115; /* sage-950 */
+        background-color: var(--color-sage-300);
+        color: var(--color-sage-950);
     }
 }
 
@@ -300,18 +308,18 @@
     .bg-spa-gradient {
         background: linear-gradient(
             135deg,
-            #f6f7f4 0%,
-            #faf8f5 50%,
-            #f3efe8 100%
+            var(--color-sage-50) 0%,
+            var(--color-sand-50) 50%,
+            var(--color-sand-100) 100%
         );
     }
 
     .bg-spa-gradient-dark {
         background: linear-gradient(
             135deg,
-            #1a2115 0%,
-            #343f2c 50%,
-            #31261e 100%
+            var(--color-sage-950) 0%,
+            var(--color-sage-900) 50%,
+            var(--color-sand-950) 100%
         );
     }
 
@@ -319,9 +327,9 @@
     .text-spa-gradient {
         background: linear-gradient(
             135deg,
-            #5d7048 0%,
-            #778c5d 50%,
-            #8a6a51 100%
+            var(--color-sage-600) 0%,
+            var(--color-sage-500) 50%,
+            var(--gold-text) 100%
         );
         -webkit-background-clip: text;
         -webkit-text-fill-color: transparent;
@@ -642,7 +650,7 @@
     font-weight: 500;
     letter-spacing: -0.01em;
     color: var(--gold-foreground);
-    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 1px 2px 0 rgb(0 0 0 / 0.12);
+    box-shadow: 0 0 0 1px oklch(0 0 0 / 0.08), 0 1px 2px 0 oklch(0 0 0 / 0.12);
     touch-action: manipulation;
     transition:
         background-color 150ms var(--ease-out),
@@ -660,24 +668,24 @@
 
 @media (hover: hover) and (pointer: fine) {
     .btn-gold:hover {
-        background-color: color-mix(in oklch, var(--gold) 88%, white);
+        background-color: var(--gold-hover);
     }
 }
 
 /* Raised card on a tinted ground: ring + crisp drop, no big blur */
 .surface-raised {
-    background-color: #ffffff;
+    background-color: var(--card);
     box-shadow:
-        0 0 0 1px rgb(0 0 0 / 0.07),
-        0 1px 2px 0 rgb(0 0 0 / 0.12),
-        0 3px 4px -2px rgb(0 0 0 / 0.06);
+        0 0 0 1px oklch(0 0 0 / 0.07),
+        0 1px 2px 0 oklch(0 0 0 / 0.12),
+        0 3px 4px -2px oklch(0 0 0 / 0.06);
 }
 
 .dark .surface-raised {
     background-color: var(--popover);
     box-shadow:
         0 0 0 0.5px var(--border),
-        0 1px 2px 0 rgb(0 0 0 / 0.5);
+        0 1px 2px 0 oklch(0 0 0 / 0.5);
 }
 
 /* Footer text links: full 44px row, colour-only hover */
@@ -692,7 +700,86 @@
 
 @media (hover: hover) and (pointer: fine) {
     .footer-link:hover {
-        color: var(--gold-ink);
+        color: var(--gold-text);
+    }
+}
+
+/* Checkout payment method row */
+.payment-option {
+    display: flex;
+    min-height: 3.5rem;
+    cursor: pointer;
+    align-items: center;
+    gap: 0.75rem;
+    border-radius: var(--radius-lg);
+    border: 2px solid var(--border);
+    background-color: var(--card);
+    padding: 0.75rem 1rem;
+    touch-action: manipulation;
+    transition:
+        background-color 150ms var(--ease-out),
+        border-color 150ms var(--ease-out);
+}
+
+.payment-option:has(:focus-visible) {
+    outline: 2px solid var(--foreground);
+    outline-offset: 2px;
+}
+
+.payment-option[data-selected="true"] {
+    border-color: var(--primary);
+    background-color: color-mix(in oklch, var(--primary) 12%, var(--card));
+}
+
+.payment-option:active {
+    background-color: color-mix(in oklch, var(--primary) 6%, var(--card));
+}
+
+.payment-option[data-selected="true"]:active {
+    background-color: color-mix(in oklch, var(--primary) 16%, var(--card));
+}
+
+.payment-option-dot {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    border: 2px solid var(--border);
+    border-radius: 999px;
+    transition: border-color 150ms var(--ease-out);
+}
+
+.payment-option[data-selected="true"] .payment-option-dot {
+    border-color: var(--primary);
+}
+
+.payment-option[data-selected="true"] .payment-option-dot::after {
+    content: "";
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 999px;
+    background-color: var(--primary);
+}
+
+.payment-option-badge {
+    margin-inline-start: auto;
+    border-radius: 999px;
+    background-color: color-mix(in oklch, var(--primary) 10%, var(--card));
+    padding: 0.25rem 0.625rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--primary);
+}
+
+.payment-option[data-selected="true"] .payment-option-badge {
+    background-color: var(--card);
+    box-shadow: 0 0 0 1px color-mix(in oklch, var(--primary) 20%, transparent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .payment-option:not([data-selected="true"]):hover {
+        border-color: color-mix(in oklch, var(--primary) 40%, var(--border));
     }
 }
 
