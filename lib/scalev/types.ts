@@ -328,6 +328,10 @@ export interface ScalevGatewayPaymentInfo {
   qr_code?: string | null;
   expired_at?: string | null;
   payment_gateway?: string | null;
+  /** Virtual account fields (same flat payload as the QR fields). */
+  va_number?: string | null;
+  va_name?: string | null;
+  bank_code?: string | null;
 }
 
 export interface ScalevPaymentStatusResponse {
@@ -387,7 +391,18 @@ export interface PublicOrderQrisInstructions {
   channelCode?: string | null;
 }
 
-export type PublicOrderPaymentInstructions = PublicOrderQrisInstructions;
+export interface PublicOrderVaInstructions {
+  kind: "va";
+  vaNumber: string;
+  bankCode?: string | null;
+  vaName?: string | null;
+  amount?: number | null;
+  expiresAt?: string | null;
+}
+
+export type PublicOrderPaymentInstructions =
+  | PublicOrderQrisInstructions
+  | PublicOrderVaInstructions;
 
 export interface PublicOrderVoucherPayload {
   voucherCode: string;

@@ -27,11 +27,17 @@ import {
 } from "@/lib/checkout/initial-status";
 import { formatCurrency } from "@/lib/constants";
 import { formatJakartaPaymentDeadline, formatVoucherExpiryDate } from "@/lib/format-date";
-import { paymentMethodLabel } from "@/lib/scalev/payment-method-label";
+import {
+  paymentMethodLabel,
+  vaBankLabel,
+} from "@/lib/scalev/payment-method-label";
 import type {
   PublicOrderPaymentInstructions,
+  PublicOrderQrisInstructions,
+  PublicOrderVaInstructions,
   PublicOrderStatusPayload,
 } from "@/lib/scalev/types";
+import { isScalevVABankCode } from "@/lib/scalev/types";
 import { isScalevHostedPublicOrderUrl } from "@/lib/scalev/urls";
 import {
   getSuccessDeliveryCopy,
@@ -74,10 +80,66 @@ function QrisPaymentCode({
 
 function hasQrisDownloadSource(
   instructions?: PublicOrderPaymentInstructions | null
-): instructions is PublicOrderPaymentInstructions {
+): instructions is PublicOrderQrisInstructions {
   return (
     instructions?.kind === "qris" &&
     Boolean(instructions.qrString || instructions.qrImageUrl)
+  );
+}
+
+function VaPaymentDetails({
+  instructions,
+  expired,
+  onCopy,
+}: {
+  instructions: PublicOrderVaInstructions;
+  expired: boolean;
+  onCopy: (vaNumber: string) => void;
+}) {
+  const bankCode = instructions.bankCode?.trim().toUpperCase();
+  const bankName = bankCode
+    ? isScalevVABankCode(bankCode)
+      ? vaBankLabel(bankCode)
+      : bankCode
+    : null;
+
+  return (
+    <div className="text-center">
+      {!expired ? (
+        <>
+          <p className="text-xs font-medium text-muted-foreground">
+            Nomor Virtual Account
+          </p>
+          {bankName ? (
+            <p className="mt-1 text-sm text-muted-foreground">Bank {bankName}</p>
+          ) : null}
+          <div className="mx-auto mt-3 flex w-fit items-center gap-2 rounded-xl border border-border bg-card px-4 py-3">
+            <span className="font-mono text-lg font-semibold tracking-wide text-foreground">
+              {instructions.vaNumber}
+            </span>
+            <button
+              type="button"
+              aria-label="Salin nomor virtual account"
+              className="inline-flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+              onClick={() => onCopy(instructions.vaNumber)}
+            >
+              <Copy className="size-4" aria-hidden="true" />
+            </button>
+          </div>
+          {instructions.vaName ? (
+            <p className="mt-3 text-sm text-muted-foreground">
+              {instructions.vaName}
+            </p>
+          ) : null}
+          {instructions.amount ? (
+            <p className="mt-2 font-semibold text-foreground">
+              {formatCurrency(instructions.amount)}
+            </p>
+          ) : null}
+        </>
+      ) : null}
+      <QrisPaymentDeadline expiresAt={instructions.expiresAt} expired={expired} />
+    </div>
   );
 }
 
@@ -164,7 +226,7 @@ function SuccessContent() {
 
   const paymentLink = payload?.paymentLink;
   const paymentInstructions = payload?.paymentInstructions;
-  const qrisExpired = useHasReached(paymentInstructions?.expiresAt);
+  const paymentExpired = useHasReached(paymentInstructions?.expiresAt);
   const vouchers = useMemo(() => {
     if (payload?.vouchers?.length) {
       return payload.vouchers;
@@ -291,6 +353,16 @@ function SuccessContent() {
     } catch (downloadError) {
       console.error("Failed to generate PDF:", downloadError);
       showToast("Gagal membuat PDF. Silakan coba lagi.", "error");
+    }
+  };
+
+  const handleCopyVaNumber = async (vaNumber: string) => {
+    try {
+      await navigator.clipboard.writeText(vaNumber);
+      showToast("Nomor virtual account disalin.", "success");
+    } catch (copyError) {
+      console.error("Failed to copy virtual account number:", copyError);
+      showToast("Gagal menyalin nomor virtual account.", "error");
     }
   };
 
@@ -483,7 +555,7 @@ function SuccessContent() {
 
               {paymentInstructions?.kind === "qris" ? (
                 <div className="text-center">
-                  {!qrisExpired ? (
+                  {!paymentExpired ? (
                     <>
                       <div className="mx-auto w-fit rounded-xl border border-border bg-card p-3">
                         <QrisPaymentCode instructions={paymentInstructions} />
@@ -495,9 +567,9 @@ function SuccessContent() {
                   ) : null}
                   <QrisPaymentDeadline
                     expiresAt={paymentInstructions.expiresAt}
-                    expired={qrisExpired}
+                    expired={paymentExpired}
                   />
-                  {!qrisExpired && hasQrisDownloadSource(paymentInstructions) ? (
+                  {!paymentExpired && hasQrisDownloadSource(paymentInstructions) ? (
                     <Button
                       type="button"
                       variant="outline"
@@ -510,8 +582,15 @@ function SuccessContent() {
                   ) : null}
                 </div>
               ) : null}
+              {paymentInstructions?.kind === "va" ? (
+                <VaPaymentDetails
+                  instructions={paymentInstructions}
+                  expired={paymentExpired}
+                  onCopy={handleCopyVaNumber}
+                />
+              ) : null}
               {paymentLink ? (
-                <div className={paymentInstructions?.kind === "qris" ? "mt-3 text-center" : "mt-6 text-center"}>
+                <div className={paymentInstructions ? "mt-3 text-center" : "mt-6 text-center"}>
                   <Button
                     type="button"
                     variant="outline"
@@ -581,7 +660,7 @@ function SuccessContent() {
 
           {paymentInstructions?.kind === "qris" && !isCompleted && !isFailed ? (
             <div className="mt-8 rounded-2xl border border-border bg-background p-5 text-center">
-              {!qrisExpired ? (
+              {!paymentExpired ? (
                 <>
                   <p className="text-sm font-medium text-foreground">Scan QRIS untuk membayar</p>
                   <div className="mx-auto mt-4 w-fit rounded-2xl bg-white p-4">
@@ -596,9 +675,9 @@ function SuccessContent() {
               ) : null}
               <QrisPaymentDeadline
                 expiresAt={paymentInstructions.expiresAt}
-                expired={qrisExpired}
+                expired={paymentExpired}
               />
-              {!qrisExpired && hasQrisDownloadSource(paymentInstructions) ? (
+              {!paymentExpired && hasQrisDownloadSource(paymentInstructions) ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -609,6 +688,16 @@ function SuccessContent() {
                   Download QR Code
                 </Button>
               ) : null}
+            </div>
+          ) : null}
+
+          {paymentInstructions?.kind === "va" && !isCompleted && !isFailed ? (
+            <div className="mt-8 rounded-2xl border border-border bg-background p-5">
+              <VaPaymentDetails
+                instructions={paymentInstructions}
+                expired={paymentExpired}
+                onCopy={handleCopyVaNumber}
+              />
             </div>
           ) : null}
 

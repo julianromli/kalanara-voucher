@@ -63,6 +63,58 @@ describe("getScalevCheckoutAvailability", () => {
     );
   });
 
+  test("offers QRIS and every virtual account bank from Scalev's flat va_* codes", async () => {
+    vi.stubEnv("SCALEV_DISABLED_PAYMENT_METHODS", "invoice");
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          text: async () =>
+            JSON.stringify({
+              data: {
+                results: [
+                  { id: 123, name: "Kalanara Spa", unique_id: "store-123" },
+                ],
+              },
+            }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          text: async () =>
+            JSON.stringify({
+              data: [
+                "invoice",
+                "qris",
+                "va_bca",
+                "va_bni",
+                "va_bri",
+                "va_cimb",
+                "va_mandiri",
+                "va_permata",
+              ],
+            }),
+        })
+    );
+    const { getScalevCheckoutAvailability } = await import(
+      "@/lib/scalev/client"
+    );
+
+    const availability = await getScalevCheckoutAvailability();
+
+    expect(availability.source).toBe("provider");
+    expect(availability.paymentMethods).toEqual(["qris", "va"]);
+    expect(availability.subPaymentMethods).toEqual([
+      "BCA",
+      "BNI",
+      "BRI",
+      "CIMB",
+      "MANDIRI",
+      "PERMATA",
+    ]);
+  });
+
   test("marks configured values as fallback when the provider request fails", async () => {
     vi.stubEnv("SCALEV_PAYMENT_METHODS", "qris,va");
     vi.stubEnv("SCALEV_VA_BANKS", "BCA,BNI");
@@ -232,5 +284,54 @@ describe("Scalev v3 catalog requests", () => {
     await expect(getScalevProduct(123)).rejects.toThrow(
       "Scalev request failed: 403 /products/123"
     );
+  });
+});
+
+describe("createScalevOrder payment method", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.stubEnv("SCALEV_API_BASE_URL", "https://api.scalev.id/v2");
+    vi.stubEnv("SCALEV_API_KEY", "test-api-key");
+    vi.stubEnv("SCALEV_STORE_UNIQUE_ID", "store-123");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  async function createOrderBody(paymentMethod: "qris" | "va", subPaymentMethod?: "CIMB") {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      text: async () => JSON.stringify({ data: { id: "scalev-pk-1" } }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { createScalevOrder } = await import("@/lib/scalev/client");
+
+    await createScalevOrder({
+      customer_name: "Faiz",
+      customer_email: "faiz@example.com",
+      customer_phone: "6281234567890",
+      store_unique_id: "store-123",
+      ordervariants: [{ variant_unique_id: "variant-1", quantity: 1 }],
+      paymentMethod,
+      subPaymentMethod,
+    });
+
+    return JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string);
+  }
+
+  test("sends the flat va_<bank> code for a virtual account and no sub method", async () => {
+    const body = await createOrderBody("va", "CIMB");
+
+    expect(body.payment_method).toBe("va_cimb");
+    expect(body.sub_payment_method).toBeUndefined();
+  });
+
+  test("sends QRIS exactly as before", async () => {
+    const body = await createOrderBody("qris");
+
+    expect(body.payment_method).toBe("qris");
+    expect(body.sub_payment_method).toBeUndefined();
   });
 });
