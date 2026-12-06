@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+// Motion: enter/exit animate via the shared ui/popover (data-[state] animate-in/out), so nothing extra is needed here.
 
 const DEFAULT_MIN_YEAR = 1900;
 const DEFAULT_FUTURE_YEARS = 10;

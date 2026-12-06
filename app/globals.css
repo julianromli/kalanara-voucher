@@ -489,6 +489,66 @@
     text-wrap: pretty;
 }
 
+/*
+ * Tooltip motion (Transitions "tooltip" recipe).
+ * Radix waits delayDuration (500ms) before mounting the first tooltip. The fade
+ * then starts after a further 80ms intent delay (--duration-micro), so a cursor
+ * that leaves right away never shows a flash. Siblings opened within the skip
+ * window (data-state="instant-open") appear at once, with no delay or fade.
+ * The close is a 50ms fade-out animation (Radix waits for animations, not for
+ * transitions) and carries no delay: a label should get out of the way.
+ */
+.tooltip-surface {
+    opacity: 1;
+    transform: scale(1);
+    transform-origin: var(--radix-tooltip-content-transform-origin);
+    transition:
+        opacity var(--duration-quick) var(--ease-out) var(--duration-micro),
+        transform var(--duration-quick) var(--ease-out) var(--duration-micro);
+}
+
+@starting-style {
+    .tooltip-surface {
+        opacity: 0;
+        transform: scale(0.97);
+    }
+}
+
+.tooltip-surface[data-state="instant-open"] {
+    transition: none;
+}
+
+.tooltip-surface[data-state="closed"] {
+    transition: none;
+    animation: tooltip-out 50ms var(--ease-out) forwards;
+}
+
+@keyframes tooltip-out {
+    to {
+        opacity: 0;
+        transform: scale(0.97);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tooltip-surface {
+        transition: opacity var(--duration-quick) var(--ease-out) var(--duration-micro);
+    }
+
+    @starting-style {
+        .tooltip-surface {
+            transform: none;
+        }
+    }
+
+    @keyframes tooltip-out {
+        to {
+            opacity: 0;
+            transform: none;
+        }
+    }
+}
+
 /* Raised card on a tinted ground: ring + crisp drop, no big blur */
 .surface-raised {
     background-color: var(--card);
@@ -660,5 +720,5 @@
  * the current globals.css (grep the live CSS for the value).
  */
 .css-build-sentinel {
-    --css-build-sentinel: 3;
+    --css-build-sentinel: 4;
 }
