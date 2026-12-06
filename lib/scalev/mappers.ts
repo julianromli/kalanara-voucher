@@ -3,12 +3,9 @@ import {
   type PublicOrderStatusPayload,
   type PublicOrderVoucherPayload,
   type ScalevNormalizedPaymentStatus,
-  type ScalevPaymentMethod,
   type ScalevPaymentSnapshot,
   type ScalevPaymentStatusResponse,
   type ScalevSettlementStatusResponse,
-  type ScalevStoreRecord,
-  type ScalevVABankCode,
 } from "@/lib/scalev/types";
 import type {
   OrderItemWithService,
@@ -81,16 +78,6 @@ export function mapScalevPaymentMethodToLocal(
   if (method === "va" || method === "invoice") return "BANK_TRANSFER";
 
   return "E_WALLET";
-}
-
-export function extractScalevPaymentMethods(store: ScalevStoreRecord): {
-  methods: ScalevPaymentMethod[];
-  subMethods: ScalevVABankCode[];
-} {
-  return {
-    methods: (store.payment_methods || []).filter(Boolean) as ScalevPaymentMethod[],
-    subMethods: (store.sub_payment_methods || []).filter(Boolean) as ScalevVABankCode[],
-  };
 }
 
 function asTrimmedString(value: unknown): string | undefined {

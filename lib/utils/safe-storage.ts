@@ -68,12 +68,3 @@ export const safeStorage = {
     memoryStorage.delete(key);
   },
 };
-
-/**
- * Custom storage adapter for Supabase that uses safe storage
- */
-export const safeStorageAdapter = {
-  getItem: (key: string) => safeStorage.getItem(key),
-  setItem: (key: string, value: string) => safeStorage.setItem(key, value),
-  removeItem: (key: string) => safeStorage.removeItem(key),
-};

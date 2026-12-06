@@ -1,7 +1,6 @@
 const SERVICE_IMAGE_BUCKET = "services";
 const MAX_SERVICE_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_SERVICE_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
-const ALLOWED_SERVICE_IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp"] as const;
 const UPLOADTHING_FILE_PATH_PREFIX = "/f/";
 const DEFAULT_SERVICE_IMAGE_URL =
   "https://images.unsplash.com/photo-1544161515-4ab6ce6db874?w=800&q=80";
@@ -18,10 +17,6 @@ export function getAllowedServiceImageTypes() {
   return [...ALLOWED_SERVICE_IMAGE_TYPES];
 }
 
-export function getAllowedServiceImageExtensions() {
-  return [...ALLOWED_SERVICE_IMAGE_EXTENSIONS];
-}
-
 export function getMaxServiceImageSizeBytes() {
   return MAX_SERVICE_IMAGE_SIZE_BYTES;
 }
@@ -36,12 +31,6 @@ export function resolveServiceImageUrl(imageUrl: string | null | undefined) {
   }
 
   return DEFAULT_SERVICE_IMAGE_URL;
-}
-
-export function isAllowedServiceImageType(contentType: string) {
-  return ALLOWED_SERVICE_IMAGE_TYPES.includes(
-    contentType as (typeof ALLOWED_SERVICE_IMAGE_TYPES)[number]
-  );
 }
 
 export function isUploadThingServiceImageUrl(imageUrl: string | null | undefined) {

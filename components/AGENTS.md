@@ -28,12 +28,10 @@ components/
 │   └── voucher-summary.tsx
 ├── navbar.tsx            # Public site navigation (scroll-aware)
 ├── footer13.tsx          # Premium footer (shadcnblocks)
-├── feature76.tsx         # Feature section (shadcnblocks)
 ├── trust-features.tsx    # Trust indicators section
 ├── qr-scanner.tsx        # QR code scanner (camera + file)
 ├── theme-provider.tsx    # next-themes provider
-├── theme-toggle.tsx      # Dark/light mode toggle
-└── icons.tsx             # Custom icon components
+└── theme-toggle.tsx      # Dark/light mode toggle
 ```
 
 ## shadcn/ui Components
