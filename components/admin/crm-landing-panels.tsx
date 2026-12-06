@@ -11,6 +11,12 @@ import type {
   TrustCopy,
 } from "@/lib/landingCopy";
 
+const SOCIAL_HINTS: Record<string, string> = {
+  Instagram: "Misalnya https://instagram.com/kalanaraspa.id",
+  WhatsApp: "Misalnya https://wa.me/6285117089696",
+  TikTok: "Misalnya https://www.tiktok.com/@namaakun. Kosongkan jika belum ada.",
+};
+
 interface CopyFieldsProps<T> {
   copy: T;
   onChange: (copy: T) => void;
@@ -141,29 +147,13 @@ export function MeTimeCopyFields({
       </div>
 
       <div className="grid gap-4">
-        <h3 className="text-sm font-semibold">Kartu cerita</h3>
+        <h3 className="text-sm font-semibold">Cerita pembeli</h3>
         {copy.personas.map((persona, index) => (
           <div
             key={index}
             className="grid gap-3 rounded-lg border p-4"
           >
             <p className="text-sm font-medium">Kartu {index + 1}</p>
-            <CrmCopyField
-              id={`metime-persona-${index}-emoji`}
-              label="Emoji"
-              hint="Tempel emoji, misalnya 💑"
-              value={persona.emoji}
-              onChange={(value) =>
-                onChange({
-                  ...copy,
-                  personas: copy.personas.map((item, itemIndex) =>
-                    itemIndex === index ? { ...item, emoji: value } : item
-                  ) as MeTimeCopy["personas"],
-                })
-              }
-              maxLength={LANDING_COPY_LIMITS.emoji}
-              disabled={disabled}
-            />
             <CrmCopyField
               id={`metime-persona-${index}-quote`}
               label="Kutipan"
@@ -412,7 +402,8 @@ export function FooterCopyFields({
         />
         <CrmCopyField
           id="footer-cta-emphasis"
-          label="Kata yang diberi garis"
+          label="Kata yang diberi warna emas"
+          hint="Tampil setelah judul, dengan warna emas logo."
           value={copy.ctaEmphasis}
           onChange={(value) => onChange({ ...copy, ctaEmphasis: value })}
           maxLength={LANDING_COPY_LIMITS.emphasis}
@@ -437,51 +428,11 @@ export function FooterCopyFields({
       </div>
 
       <div className="grid gap-4">
-        <h3 className="text-sm font-semibold">Langganan email</h3>
-        <CrmCopyField
-          id="footer-newsletter-title"
-          label="Judul"
-          value={copy.newsletterTitle}
-          onChange={(value) => onChange({ ...copy, newsletterTitle: value })}
-          maxLength={LANDING_COPY_LIMITS.title}
-          disabled={disabled}
-        />
-        <CrmCopyField
-          id="footer-newsletter-description"
-          label="Deskripsi"
-          value={copy.newsletterDescription}
-          onChange={(value) =>
-            onChange({ ...copy, newsletterDescription: value })
-          }
-          maxLength={LANDING_COPY_LIMITS.body}
-          multiline
-          disabled={disabled}
-        />
-        <CrmCopyField
-          id="footer-newsletter-placeholder"
-          label="Teks di dalam kotak email"
-          value={copy.newsletterPlaceholder}
-          onChange={(value) =>
-            onChange({ ...copy, newsletterPlaceholder: value })
-          }
-          maxLength={LANDING_COPY_LIMITS.label}
-          disabled={disabled}
-        />
-        <CrmCopyField
-          id="footer-newsletter-button"
-          label="Teks tombol langganan"
-          value={copy.newsletterButton}
-          onChange={(value) => onChange({ ...copy, newsletterButton: value })}
-          maxLength={LANDING_COPY_LIMITS.cta}
-          disabled={disabled}
-        />
-      </div>
-
-      <div className="grid gap-4">
         <h3 className="text-sm font-semibold">Kolom tautan</h3>
         <p className="text-xs text-pretty text-muted-foreground">
-          Tautan yang salah bisa membuka halaman yang tidak ada. Gunakan path
-          seperti /verify atau alamat lengkap yang dimulai dengan https://
+          Setiap tautan harus menuju halaman atau bagian yang ada. Gunakan path
+          seperti /verify atau /#services, atau alamat lengkap yang dimulai
+          dengan https:// (misalnya link wa.me untuk WhatsApp).
         </p>
         {copy.columns.map((column, columnIndex) => (
           <div key={columnIndex} className="grid gap-3 rounded-lg border p-4">
@@ -570,7 +521,7 @@ export function FooterCopyFields({
             key={item.label}
             id={`footer-social-${index}`}
             label={item.label}
-            hint="Alamat lengkap, misalnya https://instagram.com/kalanara"
+            hint={SOCIAL_HINTS[item.label] ?? "Alamat lengkap yang dimulai dengan https://"}
             value={item.href}
             onChange={(value) =>
               onChange({

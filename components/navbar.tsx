@@ -33,12 +33,8 @@ export default function Navbar({
 }: NavbarProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
-  const [isMounted, setIsMounted] = useState(false);
 
   useEffect(() => {
-    // Trigger mount animation after a small delay for smooth reveal
-    const mountTimer = setTimeout(() => setIsMounted(true), 100);
-
     const handleScroll = () => {
       setIsScrolled(window.scrollY > 20);
     };
@@ -49,11 +45,9 @@ export default function Navbar({
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => {
       window.removeEventListener("scroll", handleScroll);
-      clearTimeout(mountTimer);
     };
   }, []);
 
-  // Nav items for staggered animation
   const navItems: NavItem[] = [
     { href: "/", label: "Beranda" },
     { href: "/#services", label: "Paket Voucher" },
@@ -62,8 +56,7 @@ export default function Navbar({
 
   return (
     <header
-      className={`fixed top-0 z-50 w-full transition-all duration-500 ease-out flex flex-col ${isMounted ? "translate-y-0 opacity-100" : "-translate-y-full opacity-0"
-        }`}
+      className="fixed top-0 z-50 flex w-full flex-col"
     >
       <AnnouncementBar
         text={announcementText}
@@ -71,8 +64,8 @@ export default function Navbar({
         countdownEnabled={announcementCountdownEnabled}
       />
       <div
-        className={`w-full transition-all duration-500 ${isScrolled
-            ? "bg-background/80 backdrop-blur-md border-b border-border shadow-sm text-foreground"
+        className={`w-full transition-[background-color,border-color,color,box-shadow] duration-200 ease-[var(--ease-out)] ${isScrolled
+            ? "bg-background border-b border-border text-foreground"
             : "bg-transparent border-b border-transparent text-primary-foreground"
           }`}
       >
@@ -81,9 +74,7 @@ export default function Navbar({
             {/* Logo */}
             <Link
               href="/"
-              className={`flex items-center transition-all duration-500 ${isMounted ? "translate-x-0 opacity-100" : "-translate-x-4 opacity-0"
-                }`}
-              style={{ transitionDelay: isMounted ? "200ms" : "0ms" }}
+              className="flex min-h-11 items-center"
             >
               <div className="relative h-8 w-32">
                 <Image
@@ -91,7 +82,7 @@ export default function Navbar({
                   alt="Kalanara Spa"
                   fill
                   sizes="128px"
-                  className={`object-contain transition-opacity duration-500 ${
+                  className={`object-contain transition-opacity duration-200 ${
                     isScrolled ? "opacity-0" : "opacity-100"
                   }`}
                   priority
@@ -101,7 +92,7 @@ export default function Navbar({
                   alt="Kalanara Spa"
                   fill
                   sizes="128px"
-                  className={`object-contain transition-opacity duration-500 ${
+                  className={`object-contain transition-opacity duration-200 ${
                     isScrolled ? "opacity-100" : "opacity-0"
                   }`}
                   priority
@@ -114,16 +105,14 @@ export default function Navbar({
               aria-label="Menu utama"
               className="hidden lg:flex items-center space-x-8"
             >
-              {navItems.map((item, index) => (
+              {navItems.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`font-medium transition-all duration-500 flex items-center gap-1 ${isMounted ? "translate-y-0 opacity-100" : "-translate-y-2 opacity-0"
-                    } ${isScrolled
-                      ? "text-foreground hover:text-muted-foreground"
+                  className={`flex min-h-11 items-center gap-1 font-medium transition-colors duration-150 ${isScrolled
+                      ? "text-foreground hover:text-foreground/70"
                       : "text-primary-foreground/90 hover:text-primary-foreground"
                     }`}
-                  style={{ transitionDelay: isMounted ? `${300 + index * 75}ms` : "0ms" }}
                 >
                   {item.icon ? (
                     <HugeiconsIcon icon={item.icon} size={16} className="shrink-0" aria-hidden />
@@ -134,36 +123,28 @@ export default function Navbar({
 
               <Link
                 href="/#services"
-                className={`btn-hover-lift px-5 py-2 rounded-lg transition-all duration-500 flex items-center gap-2 ${isMounted ? "translate-y-0 opacity-100 scale-100" : "-translate-y-2 opacity-0 scale-95"
-                  } ${isScrolled
+                className={`btn-hover-lift flex min-h-11 items-center gap-2 rounded-lg px-5 font-medium transition-[background-color,color,transform] duration-150 ${isScrolled
                     ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                    : "bg-accent text-accent-foreground hover:bg-accent/90"
+                    : "bg-gold text-gold-foreground hover:bg-gold/90"
                   }`}
-                style={{ transitionDelay: isMounted ? "600ms" : "0ms" }}
               >
                 <HugeiconsIcon icon={Ticket01Icon} size={18} aria-hidden />
                 <span>Beli Voucher</span>
               </Link>
               <CartNavLink
-                className={`font-medium transition-all duration-500 ${isMounted ? "translate-y-0 opacity-100" : "-translate-y-2 opacity-0"
-                  } ${isScrolled
-                    ? "text-foreground hover:text-muted-foreground"
+                className={`font-medium transition-colors duration-150 ${isScrolled
+                    ? "text-foreground hover:text-foreground/70"
                     : "text-primary-foreground/90 hover:text-primary-foreground"
                   }`}
-                style={{ transitionDelay: isMounted ? "675ms" : "0ms" }}
               />
             </nav>
 
             {/* Mobile Menu Button */}
             <div
-              className={`lg:hidden flex items-center transition-all duration-500 ${isMounted ? "translate-x-0 opacity-100" : "translate-x-4 opacity-0"
-                }`}
-              style={{ transitionDelay: isMounted ? "300ms" : "0ms" }}
+              className="flex items-center lg:hidden"
             >
               <CartNavLink
-                className={`font-medium transition-all duration-500 mr-2 ${isMounted ? "translate-x-0 opacity-100" : "translate-x-4 opacity-0"
-                  } ${isScrolled ? "text-foreground" : "text-primary-foreground"}`}
-                style={{ transitionDelay: isMounted ? "350ms" : "0ms" }}
+                className={`mr-2 min-w-11 justify-center font-medium transition-colors duration-150 max-[359px]:[&>span:nth-child(2)]:sr-only ${isScrolled ? "text-foreground" : "text-primary-foreground"}`}
               />
               <button
                 type="button"
@@ -171,7 +152,7 @@ export default function Navbar({
                 aria-controls="primary-mobile-menu"
                 aria-label={isOpen ? "Tutup menu utama" : "Buka menu utama"}
                 onClick={() => setIsOpen(!isOpen)}
-                className={`inline-flex size-11 items-center justify-center transition-colors duration-500 ${isScrolled ? "text-foreground" : "text-primary-foreground"
+                className={`inline-flex size-11 touch-manipulation items-center justify-center transition-colors duration-150 ${isScrolled ? "text-foreground" : "text-primary-foreground"
                   }`}
               >
                 <HugeiconsIcon
@@ -189,21 +170,19 @@ export default function Navbar({
       <nav
         id="primary-mobile-menu"
         aria-label="Menu utama"
-        className={`lg:hidden absolute top-full left-0 w-full shadow-lg bg-background text-foreground overflow-hidden transition-all duration-300 ease-out ${isOpen
-          ? "visible max-h-96 opacity-100"
-          : "invisible pointer-events-none max-h-0 opacity-0"
+        className={`absolute left-0 top-full w-full origin-top bg-background text-foreground shadow-lg transition-[opacity,transform,visibility] ease-[var(--ease-out)] motion-reduce:transform-none lg:hidden ${isOpen
+          ? "visible translate-y-0 opacity-100 duration-200"
+          : "invisible pointer-events-none -translate-y-2 opacity-0 duration-150"
           }`}
-        aria-hidden={!isOpen}
+        inert={!isOpen}
       >
-        <div className="p-4 flex flex-col space-y-4">
-          {navItems.map((item, index) => (
+        <div className="flex flex-col p-2">
+          {navItems.map((item) => (
             <Link
               key={item.href}
               href={item.href}
               onClick={() => setIsOpen(false)}
-              className={`block py-2 flex items-center gap-2 transition-all duration-300 ${isOpen ? "translate-x-0 opacity-100" : "-translate-x-4 opacity-0"
-                }`}
-              style={{ transitionDelay: isOpen ? `${index * 50}ms` : "0ms" }}
+              className="flex min-h-12 items-center gap-2 rounded-lg px-3 font-medium touch-manipulation"
             >
               {item.icon ? (
                 <HugeiconsIcon icon={item.icon} size={16} className="shrink-0" aria-hidden />

@@ -99,6 +99,11 @@
     --shadow-opacity: var(--shadow-opacity);
     --color-shadow-color: var(--shadow-color);
     --color-destructive-foreground: var(--destructive-foreground);
+
+    /* Brand gold, sampled from the Kalanara logomark (#e1bf99) */
+    --color-gold: var(--gold);
+    --color-gold-foreground: var(--gold-foreground);
+    --color-gold-ink: var(--gold-ink);
 }
 
 :root {
@@ -129,6 +134,15 @@
     --border: oklch(0.9037 0 0); /* neutral #dfdfdf */
     --input: oklch(0.9731 0 0); /* neutral #f6f6f6 */
     --ring: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
+
+    /* Brand gold from the logo. Fill: 7.0:1 with brand green text.
+       Ink: the readable gold for text on light grounds (4.8:1 on #fcfcfc). */
+    --gold: #e1bf99;
+    --gold-foreground: #23393d;
+    --gold-ink: #8a6a51;
+
+    /* Strong ease-out for anything the user causes */
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
     /* Chart colors - spa-inspired */
     --chart-1: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
@@ -205,6 +219,10 @@
     --border: oklch(0.2809 0 0); /* neutral #292929 */
     --input: oklch(0.2603 0 0); /* neutral #242424 */
     --ring: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
+
+    --gold: #e1bf99;
+    --gold-foreground: #23393d;
+    --gold-ink: #e1bf99; /* 10.8:1 on #121212 */
 
     /* Chart colors - spa-inspired dark */
     --chart-1: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
@@ -348,27 +366,30 @@
 /* Animation Keyframes */
 @keyframes fadeSlideUp {
     from {
-        opacity: 0.01;
-        transform: translate3d(0, 20px, 0);
-        filter: blur(4px);
+        opacity: 0;
+        transform: translateY(8px);
     }
     to {
         opacity: 1;
-        transform: translate3d(0, 0, 0);
-        filter: blur(0);
+        transform: translateY(0);
     }
 }
 
 @keyframes fadeSlideDown {
     from {
-        opacity: 0.01;
-        transform: translateY(-20px);
-        filter: blur(4px);
+        opacity: 0;
+        transform: translateY(-8px);
     }
     to {
         opacity: 1;
         transform: translateY(0);
-        filter: blur(0);
+    }
+}
+
+/* Reduced-motion stand-in: keeps the fade, drops the travel */
+@keyframes fadeOnly {
+    from {
+        opacity: 0;
     }
 }
 
@@ -448,22 +469,19 @@
 /* Animation Utility Classes */
 @layer utilities {
     .animate-fade-slide-up {
-        animation: fadeSlideUp 0.6s ease-out both;
-        will-change: transform, opacity;
-        backface-visibility: hidden;
-        perspective: 1000px;
+        animation: fadeSlideUp 300ms var(--ease-out) both;
     }
 
     .animate-fade-slide-down {
-        animation: fadeSlideDown 0.6s ease-out both;
+        animation: fadeSlideDown 300ms var(--ease-out) both;
     }
 
     .animate-scale-in {
-        animation: scaleIn 0.5s ease-out both;
+        animation: scaleIn 250ms var(--ease-out) both;
     }
 
     .animate-slide-in-left {
-        animation: slideInLeft 0.5s ease-out both;
+        animation: slideInLeft 250ms var(--ease-out) both;
     }
 
     .animate-checkmark-pop {
@@ -474,60 +492,49 @@
         animation: pulse 0.6s ease-in-out;
     }
 
-    /* Stagger delays */
-    .animate-stagger-1 { animation-delay: 100ms; }
-    .animate-stagger-2 { animation-delay: 200ms; }
-    .animate-stagger-3 { animation-delay: 300ms; }
-    .animate-stagger-4 { animation-delay: 400ms; }
-    .animate-stagger-5 { animation-delay: 500ms; }
-    .animate-stagger-6 { animation-delay: 600ms; }
+    /* Stagger delays (30-80ms between siblings; keep groups short) */
+    .animate-stagger-1 { animation-delay: 40ms; }
+    .animate-stagger-2 { animation-delay: 80ms; }
+    .animate-stagger-3 { animation-delay: 120ms; }
+    .animate-stagger-4 { animation-delay: 160ms; }
+    .animate-stagger-5 { animation-delay: 200ms; }
+    .animate-stagger-6 { animation-delay: 240ms; }
 
     .btn-hover-lift {
-        transition: transform 0.2s ease-out, box-shadow 0.2s ease-out;
+        transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
     }
 
     .card-hover-lift {
-        transition: transform 0.3s ease-out, box-shadow 0.3s ease-out;
+        transition: box-shadow 160ms var(--ease-out);
     }
 
-    @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
         .btn-hover-lift:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.2);
+            transform: translateY(-1px);
         }
 
         .card-hover-lift:hover {
-            transform: translateY(-4px);
-            box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.15);
+            box-shadow: var(--shadow-md);
         }
     }
 
     .btn-hover-lift:active {
-        transform: translateY(0) scale(0.98);
+        transform: scale(0.97);
     }
 
-    /* Image zoom on hover */
+    /* Image zoom on hover (fine pointers only) */
     .img-hover-zoom {
         overflow: hidden;
     }
 
     .img-hover-zoom img {
-        transition: transform 0.7s ease;
+        transition: transform 200ms var(--ease-out);
     }
 
-    .img-hover-zoom:hover img {
-        transform: scale(1.1);
-    }
-
-    /* Initial state for animated elements (before animation runs) */
-    .animate-on-scroll {
-        opacity: 0.01;
-        transform: translateY(20px);
-        filter: blur(4px);
-    }
-
-    .animate-on-scroll.is-visible {
-        animation: fadeSlideUp 0.6s ease-out both;
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+        .img-hover-zoom:hover img {
+            transform: scale(1.03);
+        }
     }
 
     /* Smooth field visibility transitions */
@@ -554,12 +561,13 @@
         }
     }
 
-    .animate-stagger-7 { animation-delay: 700ms; }
-    .animate-stagger-8 { animation-delay: 800ms; }
-    .animate-stagger-950 { animation-delay: 950ms; }
-    .animate-stagger-1000 { animation-delay: 1000ms; }
-    .animate-stagger-1050 { animation-delay: 1050ms; }
-    .animate-stagger-1100 { animation-delay: 1100ms; }
+    .animate-stagger-7 { animation-delay: 280ms; }
+    .animate-stagger-8 { animation-delay: 320ms; }
+
+    /* Long text should not leave a lone word on its last line */
+    .text-wrap-balance {
+        text-wrap: balance;
+    }
 }
 
 /*
@@ -588,6 +596,85 @@
     background-color: var(--muted);
 }
 
+/*
+ * Landing page roles. Unlayered for the same reason as .admin-surface.
+ */
+
+/* Accent primary: the one gold action per surface (logo gold, green text, 7.0:1) */
+.btn-gold {
+    display: inline-flex;
+    min-height: 2.75rem;
+    max-width: 100%;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: var(--radius-lg);
+    background-color: var(--gold);
+    padding: 0.75rem 1.5rem;
+    font-size: 1rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: var(--gold-foreground);
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 1px 2px 0 rgb(0 0 0 / 0.12);
+    touch-action: manipulation;
+    transition:
+        background-color 150ms var(--ease-out),
+        transform 160ms var(--ease-out);
+}
+
+.btn-gold:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
+}
+
+.btn-gold:active {
+    transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .btn-gold:hover {
+        background-color: color-mix(in oklch, var(--gold) 88%, white);
+    }
+}
+
+/* Raised card on a tinted ground: ring + crisp drop, no big blur */
+.surface-raised {
+    background-color: #ffffff;
+    box-shadow:
+        0 0 0 1px rgb(0 0 0 / 0.07),
+        0 1px 2px 0 rgb(0 0 0 / 0.12),
+        0 3px 4px -2px rgb(0 0 0 / 0.06);
+}
+
+.dark .surface-raised {
+    background-color: var(--popover);
+    box-shadow:
+        0 0 0 0.5px var(--border),
+        0 1px 2px 0 rgb(0 0 0 / 0.5);
+}
+
+/* Footer text links: full 44px row, colour-only hover */
+.footer-link {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    color: var(--foreground);
+    touch-action: manipulation;
+    transition: color 150ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .footer-link:hover {
+        color: var(--gold-ink);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .btn-gold:active {
+        transform: none;
+    }
+}
+
 .skeleton-shimmer::after {
     content: "";
     position: absolute;
@@ -603,25 +690,35 @@
     pointer-events: none;
 }
 
-/* Accessibility - Respect reduced motion preference */
+/* Accessibility - Respect reduced motion preference.
+ * Gentler, not zero: entrances keep a short fade, movement and scale go.
+ * Colour transitions stay because they carry state, not travel. */
 @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
-        scroll-behavior: auto !important;
+    html {
+        scroll-behavior: auto;
     }
 
     .animate-fade-slide-up,
     .animate-fade-slide-down,
     .animate-scale-in,
     .animate-slide-in-left,
-    .animate-on-scroll {
-        opacity: 1 !important;
-        transform: none !important;
-        filter: none !important;
+    .animate-checkmark-pop,
+    .animate-pulse-once {
+        animation: fadeOnly 200ms ease both;
+    }
+
+    /* tw-animate-css (dialogs, sheets, menus): keep the fade, drop travel */
+    * {
+        --tw-enter-translate-x: 0 !important;
+        --tw-enter-translate-y: 0 !important;
+        --tw-enter-scale: 1 !important;
+        --tw-enter-rotate: 0 !important;
+        --tw-exit-translate-x: 0 !important;
+        --tw-exit-translate-y: 0 !important;
+        --tw-exit-scale: 1 !important;
+        --tw-exit-rotate: 0 !important;
+        --tw-enter-blur: 0 !important;
+        --tw-exit-blur: 0 !important;
     }
 
     .skeleton-shimmer::after {
@@ -632,28 +729,5 @@
     .btn-hover-lift:active,
     [data-slot="button"]:active {
         transform: none !important;
-    }
-
-    /* Hero headline optimization for zoom behavior */
-    .hero-headline {
-        line-height: 1.2;
-        text-wrap: balance;
-        overflow-wrap: break-word;
-        contain: layout style paint;
-        transform: translateZ(0); /* Force GPU acceleration */
-        max-width: 32rem; /* Consistent width for 2-line layout */
-    }
-
-    /* Container query support for better zoom behavior */
-    @container (min-width: 320px) {
-        .hero-headline {
-            font-size: clamp(2rem, 8vw, 4rem);
-            line-height: 1.2;
-        }
-    }
-
-    /* Additional text wrapping utilities for better readability */
-    .text-wrap-balance {
-        text-wrap: balance;
     }
 }

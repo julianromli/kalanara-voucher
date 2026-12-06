@@ -6,7 +6,6 @@ export const LANDING_COPY_LIMITS = {
   emphasis: 80,
   body: 600,
   cta: 80,
-  emoji: 16,
   quote: 280,
   label: 120,
   url: 500,
@@ -72,7 +71,6 @@ export interface HeroCopy {
 }
 
 export interface MeTimePersonaCopy {
-  emoji: string;
   quote: string;
   label: string;
 }
@@ -129,28 +127,25 @@ export interface FooterSocialCopy {
   href: string;
 }
 
+/**
+ * Bumped when the footer link layout changes shape. Stored footer JSON from
+ * an older layout keeps its text, but its columns fall back to the current
+ * defaults so retired links (like the old "/" placeholders) never come back.
+ */
+export const FOOTER_LAYOUT_VERSION = 2;
+
+export const FOOTER_SOCIAL_PLATFORMS = ["Instagram", "WhatsApp", "TikTok"] as const;
+export type FooterSocialPlatform = (typeof FOOTER_SOCIAL_PLATFORMS)[number];
+
 export interface FooterCopy {
+  layoutVersion: typeof FOOTER_LAYOUT_VERSION;
   ctaTitleBefore: string;
   ctaEmphasis: string;
   ctaDescription: string;
   ctaButton: string;
-  newsletterTitle: string;
-  newsletterDescription: string;
-  newsletterPlaceholder: string;
-  newsletterButton: string;
   copyright: string;
-  columns: [
-    FooterColumnCopy,
-    FooterColumnCopy,
-    FooterColumnCopy,
-    FooterColumnCopy,
-  ];
-  social: [
-    FooterSocialCopy,
-    FooterSocialCopy,
-    FooterSocialCopy,
-    FooterSocialCopy,
-  ];
+  columns: [FooterColumnCopy, FooterColumnCopy];
+  social: [FooterSocialCopy, FooterSocialCopy, FooterSocialCopy];
 }
 
 export interface LandingCopy {
@@ -181,25 +176,21 @@ export const DEFAULT_LANDING_COPY: LandingCopy = {
       "Kamu tahu ia sudah capek. Kamu ingin berterima kasih. Tapi bingung mau kasih apa yang terasa bermakna.",
     personas: [
       {
-        emoji: "👩‍👧",
         quote:
           "“Mama kerja keras tiap hari, kapan aku kasih dia waktu buat dirinya sendiri?”",
         label: "Hadiah yang lebih bermakna dari bunga atau kue",
       },
       {
-        emoji: "💑",
         quote:
           "“Dia selalu support aku. Pengen kasih sesuatu yang beda, bukan yang biasa-biasa.”",
         label: "Buat pasangan yang layak dipanjakan",
       },
       {
-        emoji: "👯‍♀️",
         quote:
           "“Ultahnya sebentar lagi, dan aku mau kasih hadiah yang dia ingat terus.”",
         label: "Hadiah yang terasa personal dan thoughtful",
       },
       {
-        emoji: "🌙",
         quote: "“Aku sendiri juga udah lama nggak punya me-time. Ini saatnya.”",
         label: "Karena merawat diri bukan kemewahan — itu kebutuhan",
       },
@@ -234,7 +225,7 @@ export const DEFAULT_LANDING_COPY: LandingCopy = {
           "Voucher otomatis terkirim via WhatsApp dan Email setelah pembayaran berhasil.",
       },
       {
-        title: "Berlaku 12 Bulan",
+        title: "Berlaku 3 Bulan",
         description: "Fleksibel digunakan kapan saja sesuai jadwal kamu.",
       },
       {
@@ -245,62 +236,51 @@ export const DEFAULT_LANDING_COPY: LandingCopy = {
     ],
   },
   footer: {
+    layoutVersion: FOOTER_LAYOUT_VERSION,
     ctaTitleBefore: "Hadiah Terbaik untuk",
     ctaEmphasis: "Relaksasi",
     ctaDescription: "Voucher spa premium untuk orang tersayang.",
-    ctaButton: "Buy Voucher Sekarang",
-    newsletterTitle: "Tips Wellness dan Promo Eksklusif",
-    newsletterDescription:
-      "Dapatkan info perawatan terbaru, promo spesial, dan akses awal ke paket treatment baru.",
-    newsletterPlaceholder: "Alamat email kamu",
-    newsletterButton: "Langganan",
+    ctaButton: "Beli Voucher Sekarang",
     copyright: "Kalanara Spa Galaxy, Bekasi. Khusus Wanita.",
     columns: [
       {
-        title: "Voucher Spa",
+        title: "Voucher",
         links: [
-          { name: "Semua Voucher", href: "/#services" },
-          { name: "Paket Massage", href: "/#services" },
-          { name: "Paket Body Treatment", href: "/#services" },
-          { name: "Paket Facial", href: "/#services" },
-        ],
-      },
-      {
-        title: "Kalanara Spa",
-        links: [
-          { name: "Tentang Kami", href: "/" },
-          { name: "Layanan Kami", href: "/#services" },
-          { name: "Hubungi Kami", href: "/#footer" },
+          { name: "Semua paket", href: "/#services" },
+          { name: "Keranjang", href: "/checkout/cart" },
+          { name: "Cek voucher", href: "/verify" },
         ],
       },
       {
         title: "Bantuan",
         links: [
-          { name: "Cara Pembelian", href: "/#services" },
-          { name: "FAQ", href: "/#trust" },
-          { name: "Tukar Voucher", href: "/verify" },
-        ],
-      },
-      {
-        title: "Legal",
-        links: [
-          { name: "Syarat & Ketentuan", href: "/" },
-          { name: "Kebijakan Privasi", href: "/" },
+          {
+            name: "Chat admin di WhatsApp",
+            href: "https://wa.me/6285117089696",
+          },
+          { name: "Kenapa Kalanara", href: "/#trust" },
+          { name: "Cerita pelanggan", href: "/#testimonials" },
         ],
       },
     ],
     social: [
-      { label: "Facebook", href: "https://facebook.com" },
-      { label: "Twitter", href: "https://twitter.com" },
-      { label: "LinkedIn", href: "https://linkedin.com" },
-      { label: "Instagram", href: "https://instagram.com" },
+      { label: "Instagram", href: "https://instagram.com/kalanaraspa.id" },
+      { label: "WhatsApp", href: "https://wa.me/6285117089696" },
+      { label: "TikTok", href: "" },
     ],
   },
 };
 
 const FOOTER_COLUMN_LINK_COUNTS = DEFAULT_LANDING_COPY.footer.columns.map(
   (column) => column.links.length
-) as [number, number, number, number];
+) as [number, number];
+
+/**
+ * Template defaults that shipped before this copy was reviewed. A stored value
+ * that still equals one of these was never edited by an admin, so the parser
+ * swaps in the current default instead of showing the old template text.
+ */
+const LEGACY_FOOTER_CTA_BUTTONS = new Set(["Buy Voucher Sekarang"]);
 
 export function isInternalSitePath(value: string): boolean {
   return (
@@ -323,6 +303,12 @@ export function isHttpUrl(value: string): boolean {
 export function isValidFooterHref(value: string): boolean {
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > LANDING_COPY_LIMITS.url) {
+    return false;
+  }
+
+  // A bare "/" was the old placeholder for pages that do not exist yet.
+  // Footer links must point at a real section, page, or external address.
+  if (trimmed === "/" || trimmed === "/#") {
     return false;
   }
 
@@ -367,7 +353,7 @@ const footerHrefSchema = requiredText(LANDING_COPY_LIMITS.url).refine(
   isValidFooterHref,
   {
     error:
-      "Masukkan path halaman seperti /verify, atau alamat website lengkap yang dimulai dengan https://.",
+      "Masukkan path halaman seperti /verify atau /#services, atau alamat website lengkap yang dimulai dengan https://.",
   }
 );
 
@@ -382,7 +368,6 @@ const heroCopySchema = z.object({
 });
 
 const meTimePersonaSchema = z.object({
-  emoji: requiredText(LANDING_COPY_LIMITS.emoji),
   quote: requiredText(LANDING_COPY_LIMITS.quote),
   label: requiredText(LANDING_COPY_LIMITS.label),
 });
@@ -447,39 +432,28 @@ function footerColumnSchema(linkCount: number) {
   });
 }
 
+function footerSocialSchema(platform: FooterSocialPlatform) {
+  return z.object({
+    label: z.literal(platform),
+    href: optionalUrlText(),
+  });
+}
+
 const footerCopySchema = z.object({
+  layoutVersion: z.literal(FOOTER_LAYOUT_VERSION),
   ctaTitleBefore: requiredText(LANDING_COPY_LIMITS.title),
   ctaEmphasis: requiredText(LANDING_COPY_LIMITS.emphasis),
   ctaDescription: requiredText(LANDING_COPY_LIMITS.body),
   ctaButton: requiredText(LANDING_COPY_LIMITS.cta),
-  newsletterTitle: requiredText(LANDING_COPY_LIMITS.title),
-  newsletterDescription: requiredText(LANDING_COPY_LIMITS.body),
-  newsletterPlaceholder: requiredText(LANDING_COPY_LIMITS.label),
-  newsletterButton: requiredText(LANDING_COPY_LIMITS.cta),
   copyright: requiredText(LANDING_COPY_LIMITS.body),
   columns: z.tuple([
     footerColumnSchema(FOOTER_COLUMN_LINK_COUNTS[0]),
     footerColumnSchema(FOOTER_COLUMN_LINK_COUNTS[1]),
-    footerColumnSchema(FOOTER_COLUMN_LINK_COUNTS[2]),
-    footerColumnSchema(FOOTER_COLUMN_LINK_COUNTS[3]),
   ]),
   social: z.tuple([
-    z.object({
-      label: requiredText(LANDING_COPY_LIMITS.label),
-      href: optionalUrlText(),
-    }),
-    z.object({
-      label: requiredText(LANDING_COPY_LIMITS.label),
-      href: optionalUrlText(),
-    }),
-    z.object({
-      label: requiredText(LANDING_COPY_LIMITS.label),
-      href: optionalUrlText(),
-    }),
-    z.object({
-      label: requiredText(LANDING_COPY_LIMITS.label),
-      href: optionalUrlText(),
-    }),
+    footerSocialSchema("Instagram"),
+    footerSocialSchema("WhatsApp"),
+    footerSocialSchema("TikTok"),
   ]),
 });
 
@@ -555,7 +529,6 @@ function mergePersona(
   const source = asRecord(value);
 
   return {
-    emoji: mergeString(source.emoji, fallback.emoji),
     quote: mergeString(source.quote, fallback.quote),
     label: mergeString(source.label, fallback.label),
   };
@@ -666,15 +639,32 @@ function mergeFooterColumn(
   };
 }
 
+function findSocialByPlatform(
+  social: unknown[],
+  platform: string
+): Record<string, unknown> | undefined {
+  const wanted = platform.toLowerCase();
+  return social
+    .map(asRecord)
+    .find(
+      (item) =>
+        typeof item.label === "string" &&
+        item.label.trim().toLowerCase() === wanted
+    );
+}
+
 function mergeFooterSocial(
-  value: unknown,
+  social: unknown[],
   fallback: FooterSocialCopy
 ): FooterSocialCopy {
-  const source = asRecord(value);
-  const href = typeof source.href === "string" ? source.href.trim() : undefined;
+  // Social slots are matched by platform, not by position, so a stored
+  // Instagram link survives when the list of platforms changes.
+  const source = findSocialByPlatform(social, fallback.label);
+  const href =
+    source && typeof source.href === "string" ? source.href.trim() : undefined;
 
   return {
-    label: mergeString(source.label, fallback.label),
+    label: fallback.label,
     href:
       href === undefined
         ? fallback.href
@@ -686,42 +676,30 @@ function mergeFooterSocial(
 
 function mergeFooter(value: unknown, fallback: FooterCopy): FooterCopy {
   const source = asRecord(value);
-  const columns = Array.isArray(source.columns) ? source.columns : [];
+  const isCurrentLayout = source.layoutVersion === FOOTER_LAYOUT_VERSION;
+  const columns =
+    isCurrentLayout && Array.isArray(source.columns) ? source.columns : [];
   const social = Array.isArray(source.social) ? source.social : [];
+  const ctaButton = asTrimmedString(source.ctaButton);
 
   return {
+    layoutVersion: FOOTER_LAYOUT_VERSION,
     ctaTitleBefore: mergeString(source.ctaTitleBefore, fallback.ctaTitleBefore),
     ctaEmphasis: mergeString(source.ctaEmphasis, fallback.ctaEmphasis),
     ctaDescription: mergeString(source.ctaDescription, fallback.ctaDescription),
-    ctaButton: mergeString(source.ctaButton, fallback.ctaButton),
-    newsletterTitle: mergeString(
-      source.newsletterTitle,
-      fallback.newsletterTitle
-    ),
-    newsletterDescription: mergeString(
-      source.newsletterDescription,
-      fallback.newsletterDescription
-    ),
-    newsletterPlaceholder: mergeString(
-      source.newsletterPlaceholder,
-      fallback.newsletterPlaceholder
-    ),
-    newsletterButton: mergeString(
-      source.newsletterButton,
-      fallback.newsletterButton
-    ),
+    ctaButton:
+      ctaButton && !LEGACY_FOOTER_CTA_BUTTONS.has(ctaButton)
+        ? ctaButton
+        : fallback.ctaButton,
     copyright: mergeString(source.copyright, fallback.copyright),
     columns: [
       mergeFooterColumn(columns[0], fallback.columns[0]),
       mergeFooterColumn(columns[1], fallback.columns[1]),
-      mergeFooterColumn(columns[2], fallback.columns[2]),
-      mergeFooterColumn(columns[3], fallback.columns[3]),
     ],
     social: [
-      mergeFooterSocial(social[0], fallback.social[0]),
-      mergeFooterSocial(social[1], fallback.social[1]),
-      mergeFooterSocial(social[2], fallback.social[2]),
-      mergeFooterSocial(social[3], fallback.social[3]),
+      mergeFooterSocial(social, fallback.social[0]),
+      mergeFooterSocial(social, fallback.social[1]),
+      mergeFooterSocial(social, fallback.social[2]),
     ],
   };
 }
