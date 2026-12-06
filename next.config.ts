@@ -13,6 +13,12 @@ const voucherPdfTraceFiles = VOUCHER_PDF_SERVER_ASSETS.map(
 const nextConfig: NextConfig = {
   cacheComponents: true,
   poweredByHeader: false,
+  experimental: {
+    // Vercel restores .next/cache between builds. With Turbopack's persistent
+    // build cache on, production shipped the PREVIOUS deploy's globals.css
+    // (the landing roles and .btn-light were one build late). Compile CSS fresh.
+    turbopackFileSystemCacheForBuild: false,
+  },
   async headers() {
     const noReferrer = [{ key: "Referrer-Policy", value: "no-referrer" }];
     // Later rules override earlier ones for the same header key, so the
