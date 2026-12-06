@@ -2,6 +2,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { SiteContainer } from "@/components/site-container";
 import type { MeTimeCopy } from "@/lib/landingCopy";
+import { btnLightClassName } from "@/lib/btn-light";
 
 interface MeTimeSectionProps {
   copy: MeTimeCopy;
@@ -68,9 +69,9 @@ export function MeTimeSection({ copy }: MeTimeSectionProps) {
                   {copy.ctaHighlight}
                 </p>
               </div>
-              <a href="#services" className="btn-light">
+              <a href="#services" className={btnLightClassName}>
                 {copy.ctaButton}
-                <HugeiconsIcon icon={ArrowRight01Icon} size={20} aria-hidden />
+                <HugeiconsIcon icon={ArrowRight01Icon} size={20} className="shrink-0" aria-hidden />
               </a>
             </div>
           </div>
