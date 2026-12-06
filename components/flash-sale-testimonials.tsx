@@ -1,85 +1,77 @@
-"use client";
-
-import { Quote } from "lucide-react";
-import { useInView } from "@/hooks/useInView";
 import { SiteContainer } from "@/components/site-container";
 import type { Testimonial } from "@/lib/database.types";
 import type { TestimonialsCopy } from "@/lib/landingCopy";
+import { initialsFromName } from "@/lib/utils/serviceDisplay";
 
 interface FlashSaleTestimonialsProps {
   testimonials: Testimonial[];
   copy: TestimonialsCopy;
 }
 
+function stripWrappingQuotes(quote: string) {
+  return quote.trim().replace(/^["“”]+|["“”]+$/g, "");
+}
+
 export function FlashSaleTestimonials({
   testimonials,
   copy,
 }: FlashSaleTestimonialsProps) {
-  const [sectionRef, isInView] = useInView<HTMLElement>({ threshold: 0.1 });
-
   if (!testimonials || testimonials.length === 0) return null;
 
   return (
     <section
       id="testimonials"
-      ref={sectionRef}
-      className="bg-card py-24 relative overflow-hidden scroll-mt-36"
+      aria-labelledby="testimonials-title"
+      className="scroll-mt-36 border-t border-border bg-background py-20 md:py-28"
     >
-      <SiteContainer className="relative z-10">
-        <div
-          className={`text-center mb-16 max-w-3xl mx-auto ${
-            isInView ? "animate-fade-slide-up" : "opacity-0"
-          }`}
-        >
-          <h2 className="font-sans font-semibold text-3xl sm:text-4xl text-foreground mb-4 sm:mb-6 leading-tight">
+      <SiteContainer>
+        <div className="mb-10 flex max-w-prose flex-col md:mb-14">
+          <h2
+            id="testimonials-title"
+            className="t-title text-3xl text-foreground sm:text-4xl"
+          >
             {copy.titleBefore}{" "}
-            <i className="font-normal text-primary">{copy.titleEmphasis}</i>
+            <em className="not-italic font-semibold text-primary">{copy.titleEmphasis}</em>
           </h2>
-          <div className="h-1 w-20 bg-accent mx-auto rounded-full mb-6"></div>
-          <p className="mt-4 text-muted-foreground text-lg leading-relaxed">
+          <p className="t-lede mt-4 text-lg text-foreground/70">
             {copy.description}
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8 mb-16">
-          {testimonials.map((t, index) => (
-            <div
-              key={t.id}
-                className={`bg-background p-6 sm:p-8 rounded-2xl border border-border/50 relative shadow-sm card-hover-lift ${
-                isInView ? "animate-fade-slide-up" : "opacity-0"
-              }`}
-              style={{
-                animationDelay: isInView ? `${(index + 1) * 150}ms` : "0ms",
-              }}
-            >
-              <Quote
-                className="absolute top-6 right-6 text-primary/10"
-                size={48}
-                aria-hidden="true"
-              />
-              <div className="inline-block px-3 py-1 bg-primary/10 text-primary rounded-full text-xs font-bold uppercase tracking-wider mb-6">
-                {t.for_text}
-              </div>
-              <p className="text-foreground text-lg italic mb-8 leading-relaxed relative z-10">
-                “{t.quote}”
-              </p>
-              <div className="flex items-center gap-4 mt-auto border-t border-border/50 pt-6">
-                <div className="w-12 h-12 rounded-full overflow-hidden bg-primary/10 flex-shrink-0">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={`https://api.dicebear.com/9.x/notionists/svg?seed=${t.name}`}
-                    alt={`${t.name} avatar`}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div>
-                  <p className="font-bold text-foreground text-base">{t.name}</p>
-                  <p className="text-sm text-muted-foreground">{t.location}</p>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+        <ul className="grid gap-4 md:grid-cols-2 lg:gap-6">
+          {testimonials.map((t) => {
+            const initials =
+              t.initials?.trim().slice(0, 2).toUpperCase() ||
+              initialsFromName(t.name);
+
+            return (
+              <li key={t.id}>
+                <figure className="surface-raised flex h-full flex-col gap-6 rounded-xl p-6 sm:p-8">
+                  {t.for_text ? (
+                    <span className="self-start rounded-full bg-primary/[0.08] px-3 py-1 text-xs font-medium text-primary dark:bg-primary-foreground/10 dark:text-primary-foreground">
+                      {t.for_text}
+                    </span>
+                  ) : null}
+                  <blockquote className="text-lg leading-[1.55] text-foreground text-pretty">
+                    <p>“{stripWrappingQuotes(t.quote)}”</p>
+                  </blockquote>
+                  <figcaption className="mt-auto flex items-center gap-3">
+                    <span
+                      aria-hidden="true"
+                      className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-medium tracking-wide text-primary-foreground"
+                    >
+                      {initials}
+                    </span>
+                    <span className="flex flex-col">
+                      <span className="font-medium text-foreground">{t.name}</span>
+                      <span className="text-sm text-foreground/65">{t.location}</span>
+                    </span>
+                  </figcaption>
+                </figure>
+              </li>
+            );
+          })}
+        </ul>
       </SiteContainer>
     </section>
   );

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import { Clock, ChevronLeft, Gift, Star, Calendar } from "lucide-react";
+import { Clock, ChevronLeft, Gift, Calendar } from "lucide-react";
 import { formatCurrency, APP_CONFIG } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { AddToCartButton } from "@/components/add-to-cart-button";
@@ -10,6 +10,7 @@ import { getServiceById } from "@/lib/actions/services";
 import type { Service } from "@/lib/types";
 import type { ServiceWithCategory } from "@/lib/actions/services";
 import { resolveServiceImageUrl } from "@/lib/utils/serviceImages";
+import { splitServiceDescription } from "@/lib/utils/serviceDisplay";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -53,12 +54,14 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     };
   }
 
+  const { body } = splitServiceDescription(service.description, service.price);
+
   return {
     title: `${service.name} | Voucher Kalanara Spa`,
-    description: service.description,
+    description: body,
     openGraph: {
       title: `${service.name} | Voucher Kalanara Spa`,
-      description: service.description,
+      description: body,
       images: service.image ? [service.image] : undefined,
     },
   };
@@ -71,6 +74,13 @@ export default async function VoucherDetailPage({ params }: PageProps) {
   if (!service) {
     notFound();
   }
+
+  // Admins type "Harga Normal : Rp ..." into the description; show it as a
+  // struck price (only when it is a real discount), never as raw text.
+  const { listPrice, body: description } = splitServiceDescription(
+    service.description,
+    service.price
+  );
 
   return (
     <div className="min-h-screen bg-background">
@@ -116,9 +126,11 @@ export default async function VoucherDetailPage({ params }: PageProps) {
             <h1 className="animate-fade-slide-up animate-stagger-1 font-sans font-semibold text-3xl sm:text-4xl lg:text-5xl text-foreground mb-6 text-balance break-words">
               {service.name}
             </h1>
-            <p className="animate-fade-slide-up animate-stagger-2 text-muted-foreground text-lg leading-relaxed mb-8">
-              {service.description}
-            </p>
+            {description ? (
+              <p className="animate-fade-slide-up animate-stagger-2 text-muted-foreground text-lg leading-relaxed mb-8 text-pretty">
+                {description}
+              </p>
+            ) : null}
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 mb-8">
               <div className="animate-scale-in animate-stagger-3 bg-card p-4 rounded-xl border border-border card-hover-lift">
@@ -155,14 +167,17 @@ export default async function VoucherDetailPage({ params }: PageProps) {
                   <p className="text-sm text-muted-foreground mb-1">
                     Harga Voucher
                   </p>
-                  <p className="font-sans font-semibold text-3xl tabular-nums text-foreground">
-                    {formatCurrency(service.price)}
+                  <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <span className="font-sans font-semibold text-3xl tabular-nums text-foreground">
+                      {formatCurrency(service.price)}
+                    </span>
+                    {listPrice ? (
+                      <s className="text-base tabular-nums text-muted-foreground">
+                        <span className="sr-only">Harga normal </span>
+                        {formatCurrency(listPrice)}
+                      </s>
+                    ) : null}
                   </p>
-                </div>
-                <div className="flex items-center gap-1 text-accent">
-                  {[...Array(5)].map((_, index) => (
-                    <Star key={index} size={16} className="fill-current" />
-                  ))}
                 </div>
               </div>
 

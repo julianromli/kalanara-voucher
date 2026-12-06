@@ -89,11 +89,8 @@ export function VoucherDeliveryFields({
               <label
                 key={option.value}
                 htmlFor={radioId}
-                className={`flex min-h-14 cursor-pointer items-center justify-center rounded-xl border px-3 text-center text-sm transition-[color,background-color,border-color] focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 sm:text-base ${
-                  sendTo === option.value
-                    ? "border-primary bg-muted font-medium text-foreground"
-                    : "border-border text-muted-foreground hover:border-muted-foreground"
-                }`}
+                data-selected={sendTo === option.value ? "true" : "false"}
+                className="choice-option focus-within:outline-none text-sm leading-tight sm:text-base"
               >
                 <input
                   id={radioId}
@@ -102,7 +99,8 @@ export function VoucherDeliveryFields({
                   {...registerSendTo()}
                   className="sr-only"
                 />
-                {option.label}
+                <span className="choice-option-dot" aria-hidden="true" />
+                <span className="font-medium text-foreground">{option.label}</span>
               </label>
             );
           })}

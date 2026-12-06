@@ -7,7 +7,6 @@
     --color-background: var(--background);
     --color-foreground: var(--foreground);
     --font-sans: var(--font-outfit), sans-serif;
-    --font-serif: var(--font-playfair), ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
     --font-mono: var(--font-geist-mono), monospace;
 
     /* Sage Color Palette - Organic spa greens */
@@ -99,6 +98,12 @@
     --shadow-opacity: var(--shadow-opacity);
     --color-shadow-color: var(--shadow-color);
     --color-destructive-foreground: var(--destructive-foreground);
+
+    /* On-brand light: the white buttons that sit on brand green (and on white, with a border) */
+    --color-light: var(--light);
+    --color-light-foreground: var(--light-foreground);
+    --color-light-hover: var(--light-hover);
+    --color-light-pressed: var(--light-pressed);
 }
 
 :root {
@@ -130,6 +135,16 @@
     --input: oklch(0.9731 0 0); /* neutral #f6f6f6 */
     --ring: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
 
+    /* Light button: near-white fill (same white as --background), green text.
+     * Constant in both themes because it sits on brand green. 11.87:1 text on fill. */
+    --light: oklch(0.9911 0 0); /* #fcfcfc */
+    --light-foreground: var(--primary); /* #23393d */
+    --light-hover: color-mix(in oklch, var(--primary) 8%, var(--light));
+    --light-pressed: color-mix(in oklch, var(--primary) 14%, var(--light));
+
+    /* Strong ease-out for anything the user causes */
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
     /* Chart colors - spa-inspired */
     --chart-1: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
     --chart-2: oklch(0.6231 0.188 259.8145); /* blue #3b82f6 */
@@ -148,7 +163,6 @@
     --sidebar-ring: oklch(0.8348 0.1302 160.908); /* teal #72e3ad */
     --destructive-foreground: oklch(0.9934 0.0032 17.2118); /* near-white #fffcfc */
     --font-sans: var(--font-outfit), sans-serif;
-    --font-serif: var(--font-playfair), ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
     --font-mono: var(--font-geist-mono), monospace;
     --shadow-color: #000000;
     --shadow-opacity: 0.17;
@@ -225,7 +239,6 @@
     --destructive-foreground: oklch(0.9368 0.0045 34.3092); /* near-white #ede9e8 */
     --radius: 0.5rem;
     --font-sans: var(--font-outfit), sans-serif;
-    --font-serif: var(--font-playfair), ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
     --font-mono: var(--font-geist-mono), monospace;
     --shadow-color: #000000;
     --shadow-opacity: 0.17;
@@ -262,6 +275,7 @@
 
     html {
         scroll-behavior: smooth;
+        font-synthesis: none;
     }
 
     body {
@@ -274,8 +288,8 @@
 
     /* Elegant selection color */
     ::selection {
-        background-color: #b3c0a1; /* sage-300 */
-        color: #1a2115; /* sage-950 */
+        background-color: var(--color-sage-300);
+        color: var(--color-sage-950);
     }
 }
 
@@ -284,18 +298,18 @@
     .bg-spa-gradient {
         background: linear-gradient(
             135deg,
-            #f6f7f4 0%,
-            #faf8f5 50%,
-            #f3efe8 100%
+            var(--color-sage-50) 0%,
+            var(--color-sand-50) 50%,
+            var(--color-sand-100) 100%
         );
     }
 
     .bg-spa-gradient-dark {
         background: linear-gradient(
             135deg,
-            #1a2115 0%,
-            #343f2c 50%,
-            #31261e 100%
+            var(--color-sage-950) 0%,
+            var(--color-sage-900) 50%,
+            var(--color-sand-950) 100%
         );
     }
 
@@ -303,9 +317,9 @@
     .text-spa-gradient {
         background: linear-gradient(
             135deg,
-            #5d7048 0%,
-            #778c5d 50%,
-            #8a6a51 100%
+            var(--color-sage-600) 0%,
+            var(--color-sage-500) 50%,
+            var(--color-sage-700) 100%
         );
         -webkit-background-clip: text;
         -webkit-text-fill-color: transparent;
@@ -348,27 +362,30 @@
 /* Animation Keyframes */
 @keyframes fadeSlideUp {
     from {
-        opacity: 0.01;
-        transform: translate3d(0, 20px, 0);
-        filter: blur(4px);
+        opacity: 0;
+        transform: translateY(8px);
     }
     to {
         opacity: 1;
-        transform: translate3d(0, 0, 0);
-        filter: blur(0);
+        transform: translateY(0);
     }
 }
 
 @keyframes fadeSlideDown {
     from {
-        opacity: 0.01;
-        transform: translateY(-20px);
-        filter: blur(4px);
+        opacity: 0;
+        transform: translateY(-8px);
     }
     to {
         opacity: 1;
         transform: translateY(0);
-        filter: blur(0);
+    }
+}
+
+/* Reduced-motion stand-in: keeps the fade, drops the travel */
+@keyframes fadeOnly {
+    from {
+        opacity: 0;
     }
 }
 
@@ -448,22 +465,19 @@
 /* Animation Utility Classes */
 @layer utilities {
     .animate-fade-slide-up {
-        animation: fadeSlideUp 0.6s ease-out both;
-        will-change: transform, opacity;
-        backface-visibility: hidden;
-        perspective: 1000px;
+        animation: fadeSlideUp 300ms var(--ease-out) both;
     }
 
     .animate-fade-slide-down {
-        animation: fadeSlideDown 0.6s ease-out both;
+        animation: fadeSlideDown 300ms var(--ease-out) both;
     }
 
     .animate-scale-in {
-        animation: scaleIn 0.5s ease-out both;
+        animation: scaleIn 250ms var(--ease-out) both;
     }
 
     .animate-slide-in-left {
-        animation: slideInLeft 0.5s ease-out both;
+        animation: slideInLeft 250ms var(--ease-out) both;
     }
 
     .animate-checkmark-pop {
@@ -474,60 +488,49 @@
         animation: pulse 0.6s ease-in-out;
     }
 
-    /* Stagger delays */
-    .animate-stagger-1 { animation-delay: 100ms; }
-    .animate-stagger-2 { animation-delay: 200ms; }
-    .animate-stagger-3 { animation-delay: 300ms; }
-    .animate-stagger-4 { animation-delay: 400ms; }
-    .animate-stagger-5 { animation-delay: 500ms; }
-    .animate-stagger-6 { animation-delay: 600ms; }
+    /* Stagger delays (30-80ms between siblings; keep groups short) */
+    .animate-stagger-1 { animation-delay: 40ms; }
+    .animate-stagger-2 { animation-delay: 80ms; }
+    .animate-stagger-3 { animation-delay: 120ms; }
+    .animate-stagger-4 { animation-delay: 160ms; }
+    .animate-stagger-5 { animation-delay: 200ms; }
+    .animate-stagger-6 { animation-delay: 240ms; }
 
     .btn-hover-lift {
-        transition: transform 0.2s ease-out, box-shadow 0.2s ease-out;
+        transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
     }
 
     .card-hover-lift {
-        transition: transform 0.3s ease-out, box-shadow 0.3s ease-out;
+        transition: box-shadow 160ms var(--ease-out);
     }
 
-    @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
         .btn-hover-lift:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.2);
+            transform: translateY(-1px);
         }
 
         .card-hover-lift:hover {
-            transform: translateY(-4px);
-            box-shadow: 0 20px 40px -12px rgba(0, 0, 0, 0.15);
+            box-shadow: var(--shadow-md);
         }
     }
 
     .btn-hover-lift:active {
-        transform: translateY(0) scale(0.98);
+        transform: scale(0.97);
     }
 
-    /* Image zoom on hover */
+    /* Image zoom on hover (fine pointers only) */
     .img-hover-zoom {
         overflow: hidden;
     }
 
     .img-hover-zoom img {
-        transition: transform 0.7s ease;
+        transition: transform 200ms var(--ease-out);
     }
 
-    .img-hover-zoom:hover img {
-        transform: scale(1.1);
-    }
-
-    /* Initial state for animated elements (before animation runs) */
-    .animate-on-scroll {
-        opacity: 0.01;
-        transform: translateY(20px);
-        filter: blur(4px);
-    }
-
-    .animate-on-scroll.is-visible {
-        animation: fadeSlideUp 0.6s ease-out both;
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+        .img-hover-zoom:hover img {
+            transform: scale(1.03);
+        }
     }
 
     /* Smooth field visibility transitions */
@@ -554,12 +557,13 @@
         }
     }
 
-    .animate-stagger-7 { animation-delay: 700ms; }
-    .animate-stagger-8 { animation-delay: 800ms; }
-    .animate-stagger-950 { animation-delay: 950ms; }
-    .animate-stagger-1000 { animation-delay: 1000ms; }
-    .animate-stagger-1050 { animation-delay: 1050ms; }
-    .animate-stagger-1100 { animation-delay: 1100ms; }
+    .animate-stagger-7 { animation-delay: 280ms; }
+    .animate-stagger-8 { animation-delay: 320ms; }
+
+    /* Long text should not leave a lone word on its last line */
+    .text-wrap-balance {
+        text-wrap: balance;
+    }
 }
 
 /*
@@ -588,6 +592,202 @@
     background-color: var(--muted);
 }
 
+/*
+ * Landing page roles. Unlayered for the same reason as .admin-surface.
+ */
+
+
+/* Outfit landing type roles. Values from emil-typography. */
+.t-kicker {
+    font-size: 0.75rem; /* 12px, below nearby sentence-case text */
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.t-display {
+    font-weight: 600;
+    line-height: 1.08; /* 48px and up */
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+}
+
+.t-title {
+    font-weight: 600;
+    line-height: 1.15; /* 28-40px page titles */
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+}
+
+.t-lede {
+    max-width: 65ch;
+    line-height: 1.55;
+    text-wrap: pretty;
+}
+
+/* Light button: white fill, green text. Sits on brand green panels and, with its
+ * 1px border, on white. The one light action per surface. */
+.btn-light {
+    display: inline-flex;
+    min-height: 2.75rem;
+    max-width: 100%;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: var(--radius-lg);
+    border: 1px solid color-mix(in oklch, var(--primary) 18%, var(--light));
+    background-color: var(--light);
+    padding: 0.75rem 1.5rem;
+    font-size: 1rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: var(--light-foreground);
+    box-shadow: 0 1px 2px 0 oklch(0 0 0 / 0.12);
+    touch-action: manipulation;
+    transition:
+        background-color 150ms var(--ease-out),
+        transform 160ms var(--ease-out);
+}
+
+.btn-light:focus-visible {
+    /* Neutral two-tone ring: dark outline plus a gap in the page white, so it
+     * reads on the light page and on brand-green panels. */
+    outline: 2px solid var(--foreground);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--background);
+}
+
+.btn-light:active {
+    background-color: var(--light-pressed);
+    transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .btn-light:hover {
+        background-color: var(--light-hover);
+    }
+}
+
+/* Raised card on a tinted ground: ring + crisp drop, no big blur */
+.surface-raised {
+    background-color: var(--card);
+    box-shadow:
+        0 0 0 1px oklch(0 0 0 / 0.07),
+        0 1px 2px 0 oklch(0 0 0 / 0.12),
+        0 3px 4px -2px oklch(0 0 0 / 0.06);
+}
+
+.dark .surface-raised {
+    background-color: var(--popover);
+    box-shadow:
+        0 0 0 0.5px var(--border),
+        0 1px 2px 0 oklch(0 0 0 / 0.5);
+}
+
+/* Footer text links: full 44px row, colour-only hover */
+.footer-link {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    color: var(--foreground);
+    touch-action: manipulation;
+    transition: color 150ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .footer-link:hover {
+        color: var(--primary);
+        text-decoration: underline;
+        text-decoration-thickness: 0.06em;
+        text-underline-offset: 0.2em;
+    }
+}
+
+/* Selectable choice row: payment method and voucher recipient (checkout) */
+.choice-option {
+    display: flex;
+    min-height: 3.5rem;
+    cursor: pointer;
+    align-items: center;
+    gap: 0.75rem;
+    border-radius: var(--radius-lg);
+    border: 2px solid var(--border);
+    background-color: var(--card);
+    padding: 0.75rem 1rem;
+    touch-action: manipulation;
+    transition:
+        background-color 150ms var(--ease-out),
+        border-color 150ms var(--ease-out);
+}
+
+.choice-option:has(:focus-visible) {
+    outline: 2px solid var(--foreground);
+    outline-offset: 2px;
+}
+
+.choice-option[data-selected="true"] {
+    border-color: var(--primary);
+    background-color: color-mix(in oklch, var(--primary) 12%, var(--card));
+}
+
+.choice-option:active {
+    background-color: color-mix(in oklch, var(--primary) 6%, var(--card));
+}
+
+.choice-option[data-selected="true"]:active {
+    background-color: color-mix(in oklch, var(--primary) 16%, var(--card));
+}
+
+.choice-option-dot {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    border: 2px solid var(--border);
+    border-radius: 999px;
+    transition: border-color 150ms var(--ease-out);
+}
+
+.choice-option[data-selected="true"] .choice-option-dot {
+    border-color: var(--primary);
+}
+
+.choice-option[data-selected="true"] .choice-option-dot::after {
+    content: "";
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 999px;
+    background-color: var(--primary);
+}
+
+.choice-option-badge {
+    margin-inline-start: auto;
+    border-radius: 999px;
+    background-color: color-mix(in oklch, var(--primary) 10%, var(--card));
+    padding: 0.25rem 0.625rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--primary);
+}
+
+.choice-option[data-selected="true"] .choice-option-badge {
+    background-color: var(--card);
+    box-shadow: 0 0 0 1px color-mix(in oklch, var(--primary) 20%, transparent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .choice-option:not([data-selected="true"]):hover {
+        border-color: color-mix(in oklch, var(--primary) 40%, var(--border));
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .btn-light:active {
+        transform: none;
+    }
+}
+
 .skeleton-shimmer::after {
     content: "";
     position: absolute;
@@ -603,25 +803,35 @@
     pointer-events: none;
 }
 
-/* Accessibility - Respect reduced motion preference */
+/* Accessibility - Respect reduced motion preference.
+ * Gentler, not zero: entrances keep a short fade, movement and scale go.
+ * Colour transitions stay because they carry state, not travel. */
 @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
-        scroll-behavior: auto !important;
+    html {
+        scroll-behavior: auto;
     }
 
     .animate-fade-slide-up,
     .animate-fade-slide-down,
     .animate-scale-in,
     .animate-slide-in-left,
-    .animate-on-scroll {
-        opacity: 1 !important;
-        transform: none !important;
-        filter: none !important;
+    .animate-checkmark-pop,
+    .animate-pulse-once {
+        animation: fadeOnly 200ms ease both;
+    }
+
+    /* tw-animate-css (dialogs, sheets, menus): keep the fade, drop travel */
+    * {
+        --tw-enter-translate-x: 0 !important;
+        --tw-enter-translate-y: 0 !important;
+        --tw-enter-scale: 1 !important;
+        --tw-enter-rotate: 0 !important;
+        --tw-exit-translate-x: 0 !important;
+        --tw-exit-translate-y: 0 !important;
+        --tw-exit-scale: 1 !important;
+        --tw-exit-rotate: 0 !important;
+        --tw-enter-blur: 0 !important;
+        --tw-exit-blur: 0 !important;
     }
 
     .skeleton-shimmer::after {
@@ -632,28 +842,5 @@
     .btn-hover-lift:active,
     [data-slot="button"]:active {
         transform: none !important;
-    }
-
-    /* Hero headline optimization for zoom behavior */
-    .hero-headline {
-        line-height: 1.2;
-        text-wrap: balance;
-        overflow-wrap: break-word;
-        contain: layout style paint;
-        transform: translateZ(0); /* Force GPU acceleration */
-        max-width: 32rem; /* Consistent width for 2-line layout */
-    }
-
-    /* Container query support for better zoom behavior */
-    @container (min-width: 320px) {
-        .hero-headline {
-            font-size: clamp(2rem, 8vw, 4rem);
-            line-height: 1.2;
-        }
-    }
-
-    /* Additional text wrapping utilities for better readability */
-    .text-wrap-balance {
-        text-wrap: balance;
     }
 }

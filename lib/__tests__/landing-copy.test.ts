@@ -49,7 +49,82 @@ describe("landing copy parsers", () => {
 
     expect(copy.services.title).toBe("Paket Spesial");
     expect(copy.hero).toEqual(DEFAULT_LANDING_COPY.hero);
-    expect(copy.footer.columns).toHaveLength(4);
+    expect(copy.footer.columns).toHaveLength(2);
+  });
+
+  it("drops retired fields (persona emoji, newsletter) from stored JSON", () => {
+    const meTime = parseLandingCopySection(
+      "meTime",
+      JSON.stringify({
+        ...DEFAULT_LANDING_COPY.meTime,
+        personas: DEFAULT_LANDING_COPY.meTime.personas.map((persona) => ({
+          ...persona,
+          emoji: "💑",
+        })),
+      })
+    );
+    const footer = parseLandingCopySection(
+      "footer",
+      JSON.stringify({ newsletterTitle: "Lama", newsletterButton: "Langganan" })
+    );
+
+    expect(meTime.personas[0]).not.toHaveProperty("emoji");
+    expect(footer).not.toHaveProperty("newsletterTitle");
+    expect(footer).not.toHaveProperty("newsletterButton");
+  });
+
+  it("migrates the old 4-column footer: keeps text and Instagram, resets dead links", () => {
+    const legacy = {
+      ctaTitleBefore: "Hadiah Terbaik untuk",
+      ctaEmphasis: "Relaksasi",
+      ctaDescription: "Voucher spa premium untuk orang tersayang.",
+      ctaButton: "Buy Voucher Sekarang",
+      copyright: "Kalanara Spa Galaxy, Bekasi. Khusus Wanita.",
+      columns: [
+        { title: "Voucher Spa", links: [{ name: "Semua Voucher", href: "/#services" }] },
+        { title: "Kalanara Spa", links: [{ name: "Tentang Kami", href: "/" }] },
+        { title: "Bantuan", links: [{ name: "FAQ", href: "/#trust" }] },
+        { title: "Legal", links: [{ name: "Syarat & Ketentuan", href: "/" }] },
+      ],
+      social: [
+        { label: "Facebook", href: "" },
+        { label: "Twitter", href: "" },
+        { label: "LinkedIn", href: "" },
+        { label: "Instagram", href: "https://instagram.com/kalanaraspa.id" },
+      ],
+    };
+
+    const parsed = parseLandingCopySection("footer", JSON.stringify(legacy));
+
+    expect(parsed.layoutVersion).toBe(2);
+    expect(parsed.ctaButton).toBe("Beli Voucher Sekarang");
+    expect(parsed.columns).toEqual(DEFAULT_LANDING_COPY.footer.columns);
+    expect(parsed.social.map((item) => item.label)).toEqual([
+      "Instagram",
+      "WhatsApp",
+      "TikTok",
+    ]);
+    expect(parsed.social[0].href).toBe("https://instagram.com/kalanaraspa.id");
+    for (const column of parsed.columns) {
+      for (const link of column.links) {
+        expect(link.href).not.toBe("/");
+      }
+    }
+  });
+
+  it("keeps admin edits to current-layout footer columns", () => {
+    const edited = {
+      ...DEFAULT_LANDING_COPY.footer,
+      ctaButton: "Pilih Voucher",
+      columns: DEFAULT_LANDING_COPY.footer.columns.map((column, index) =>
+        index === 0 ? { ...column, title: "Paket" } : column
+      ),
+    };
+
+    const parsed = parseLandingCopySection("footer", JSON.stringify(edited));
+
+    expect(parsed.columns[0].title).toBe("Paket");
+    expect(parsed.ctaButton).toBe("Pilih Voucher");
   });
 
   it("keeps empty social URLs so the public footer can hide those icons", () => {
@@ -76,6 +151,7 @@ describe("landing copy save validation", () => {
     expect(isValidFooterHref("/#services")).toBe(true);
     expect(isValidFooterHref("https://kalanara.com/promo")).toBe(true);
     expect(isValidFooterHref("")).toBe(false);
+    expect(isValidFooterHref("/")).toBe(false);
     expect(isValidFooterHref("javascript:alert(1)")).toBe(false);
     expect(isValidSocialHref("")).toBe(true);
     expect(isValidSocialHref("https://instagram.com/kalanara")).toBe(true);
@@ -91,6 +167,7 @@ describe("landing copy save validation", () => {
 
   it("uses implemented public routes in default footer links", () => {
     const unimplementedRoutes = [
+      "/",
       "/about",
       "/contact",
       "/how-it-works",

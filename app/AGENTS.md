@@ -126,7 +126,7 @@ Defined in `globals.css`:
 ```css
 .animate-fade-slide-up     /* Fade + slide up */
 .animate-scale-in          /* Scale entrance */
-.animate-stagger-1 to -6   /* Stagger delays 100-600ms */
+.animate-stagger-1 to -6   /* Stagger delays 40-320ms */
 .btn-hover-lift            /* Button hover effect */
 .card-hover-lift           /* Card hover effect */
 .img-hover-zoom            /* Image zoom on hover */
@@ -134,11 +134,9 @@ Defined in `globals.css`:
 
 ### Usage Pattern
 ```tsx
-const [ref, isInView] = useInView();
-
-<div ref={ref} className={isInView ? "animate-fade-slide-up" : "opacity-0"}>
-  Content
-</div>
+// Use entrances for elements that appear after an action (dialogs, steps).
+// Never hide landing content behind a scroll trigger: it must render without JS.
+<div className="animate-fade-slide-up">Content</div>
 ```
 
 ## Common Gotchas

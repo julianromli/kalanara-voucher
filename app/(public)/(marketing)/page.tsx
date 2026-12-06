@@ -1,7 +1,8 @@
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowRight } from "lucide-react";
-import { Footer13 } from "@/components/footer13";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { SiteFooter } from "@/components/site-footer";
 import { TrustFeatures } from "@/components/trust-features";
 import { ServicesSection } from "@/components/services-section";
 import { MeTimeSection } from "@/components/me-time-section";
@@ -70,32 +71,27 @@ export default async function LandingPage() {
 
         <div className="relative z-10 w-full pt-20">
           <SiteContainer>
-            <div className="max-w-3xl">
-              <span className="animate-fade-slide-up text-primary-foreground/60 tracking-[0.3em] text-xs md:text-sm uppercase mb-6 block">
+            <div className="flex max-w-3xl flex-col items-start">
+              <p className="t-kicker mb-2 text-primary-foreground/75">
                 {hero.eyebrow}
-              </span>
-              <h1 className="animate-fade-slide-up animate-stagger-1 font-sans font-semibold text-4xl sm:text-5xl md:text-6xl lg:text-6xl xl:text-7xl text-primary-foreground mb-8 leading-[1.2] text-wrap-balance max-w-2xl hero-headline">
+              </p>
+              <h1 className="t-display mb-4 max-w-2xl text-[2.625rem] leading-[1.15] tracking-[-0.02em] text-primary-foreground min-[400px]:text-5xl min-[400px]:leading-[1.08] min-[400px]:tracking-[-0.03em] sm:text-6xl xl:text-7xl">
                 {hero.titleLine1}
                 <br />
                 {hero.titleLine2Before}{" "}
-                <span className="italic font-normal text-primary-foreground/70">
-                  {hero.titleEmphasis}
-                </span>
+                <em className="not-italic font-semibold">{hero.titleEmphasis}</em>
               </h1>
-              <p className="animate-fade-slide-up animate-stagger-2 text-primary-foreground/80 text-base sm:text-lg md:text-xl mb-10 max-w-xl font-light leading-relaxed">
+              <p className="t-lede mb-10 text-base text-primary-foreground/85 sm:text-lg md:text-xl">
                 {hero.description}
               </p>
-              <div className="animate-fade-slide-up animate-stagger-3 flex flex-col sm:flex-row items-start gap-4">
-                <a
-                  href="#services"
-                  className="btn-hover-lift inline-flex items-center gap-3 bg-accent text-accent-foreground px-8 py-4 rounded-lg text-base sm:text-lg font-medium hover:bg-accent/90 transition-all shadow-xl"
-                >
+              <div className="flex w-full flex-col items-stretch gap-3 sm:w-auto sm:flex-row sm:items-center sm:gap-6">
+                <a href="#services" className="btn-light px-7 py-3.5 text-base sm:text-lg">
                   {hero.primaryCta}
-                  <ArrowRight size={20} aria-hidden="true" />
+                  <HugeiconsIcon icon={ArrowRight01Icon} size={20} aria-hidden />
                 </a>
                 <Link
                   href="/verify"
-                  className="inline-flex items-center gap-2 text-primary-foreground/70 hover:text-primary-foreground px-4 py-4 text-base font-medium transition-colors"
+                  className="inline-flex min-h-11 items-center justify-center text-base font-medium text-primary-foreground underline decoration-primary-foreground/40 decoration-[0.09em] underline-offset-[0.2em] [text-decoration-skip-ink:auto] transition-[text-decoration-color] duration-150 hover:decoration-primary-foreground"
                 >
                   {hero.secondaryCta}
                 </Link>
@@ -105,14 +101,14 @@ export default async function LandingPage() {
         </div>
       </section>
 
-      <MeTimeSection copy={landingCopy.meTime} />
       <ServicesSection services={services} copy={landingCopy.services} />
+      <MeTimeSection copy={landingCopy.meTime} />
       <FlashSaleTestimonials
         testimonials={activeTestimonials}
         copy={landingCopy.testimonials}
       />
       <TrustFeatures copy={landingCopy.trust} />
-      <Footer13 copy={landingCopy.footer} />
+      <SiteFooter copy={landingCopy.footer} />
     </div>
   );
 }

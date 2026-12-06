@@ -69,8 +69,8 @@ export function generateVoucherMessage(data: WhatsAppVoucherData): string {
 
 Halo ${data.recipientName}! 💕
 
-${data.senderName} memberikanmu pengalaman spa yang menenangkan di Kalanara Spa Galaxy, Bekasi — selamat ya!
-${data.senderMessage ? `\n💌 *"${data.senderMessage}"*\n— ${data.senderName} ✨\n` : ""}
+${data.senderName} memberikanmu pengalaman spa yang menenangkan di Kalanara Spa Galaxy, Bekasi. Selamat ya!
+${data.senderMessage ? `\n💌 *"${data.senderMessage}"*\nDari ${data.senderName} ✨\n` : ""}
 
 ━━━ ✨ Voucher Anda ✨ ━━━
 

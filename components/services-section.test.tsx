@@ -24,14 +24,6 @@ vi.mock("next/image", () => ({
   default: NextImageMock,
 }));
 
-// Mock the IntersectionObserver for useInView
-class MockIntersectionObserver {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-window.IntersectionObserver = MockIntersectionObserver as unknown as typeof IntersectionObserver;
-
 function renderServices(services: Service[]) {
   return render(
     <ToastProvider>
@@ -85,82 +77,93 @@ const mockServices: Service[] = [
 ];
 
 describe("ServicesSection", () => {
-  it("renders duration and category badge for valid service", () => {
+  it("renders duration, category, and name for a valid service", () => {
     renderServices([mockServices[0]]);
-    
-    // Duration
+
     expect(screen.getByText("60 menit")).toBeInTheDocument();
-    
-    // Category badge
     expect(screen.getByText("Massage")).toBeInTheDocument();
-    
-    // Service name
-    expect(screen.getByText("Balinese Massage")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Balinese Massage" })
+    ).toBeInTheDocument();
   });
 
   it("handles missing category data gracefully without crashing", () => {
     renderServices([mockServices[1]]);
-    
-    // Duration should still render
+
     expect(screen.getByText("90 menit")).toBeInTheDocument();
-    
-    // Service name should render
-    expect(screen.getByText("Missing Category Service")).toBeInTheDocument();
-    
-    // "Massage" badge should NOT be present (since it's null)
+    expect(
+      screen.getByRole("heading", { name: "Missing Category Service" })
+    ).toBeInTheDocument();
     expect(screen.queryByText("Massage")).not.toBeInTheDocument();
+    // No invented location when the category is missing
+    expect(screen.queryByText(/Kalanara Outlet/)).not.toBeInTheDocument();
   });
 
-  it("uses the shared fallback image when a service image is missing", () => {
-    renderServices([mockServices[2]]);
+  it("shows a branded tile instead of a stock photo when the image is missing", () => {
+    renderServices([
+      mockServices[2],
+      { ...mockServices[2], id: "stock", image: getDefaultServiceImageUrl() },
+    ]);
 
-    const image = screen.getByRole("img", { name: "Fallback Image Service" });
-
-    expect(image).toHaveAttribute("src", getDefaultServiceImageUrl());
+    expect(screen.getAllByTestId("service-photo-fallback")).toHaveLength(2);
+    expect(
+      screen.queryByRole("img", { name: "Fallback Image Service" })
+    ).not.toBeInTheDocument();
   });
 
   it("keeps a single-column catalog on small phones", () => {
     const { container } = renderServices(mockServices);
-    const grid = container.querySelector("#services .grid");
+    const grid = container.querySelector("#services ul");
 
     expect(grid?.className).toContain("grid-cols-1");
     expect(grid?.className).toContain("sm:grid-cols-2");
     expect(grid?.className).toContain("lg:grid-cols-3");
-    expect(grid?.className).not.toContain("min-[380px]");
     expect(container.querySelector("#services")?.className).toContain("scroll-mt-36");
+  });
+
+  it("renders fully without waiting for scroll (no hidden entrance state)", () => {
+    const { container } = renderServices(mockServices);
+
+    expect(container.querySelector(".opacity-0")).toBeNull();
+    expect(container.querySelector("[class*='animate-']")).toBeNull();
   });
 
   it("keeps price and the detail link visually separate", () => {
     renderServices([mockServices[0]]);
 
-    const detailLink = screen.getByRole("link", { name: /detail/i });
+    const detailLink = screen.getByRole("link", { name: /lihat detail/i });
     const priceRow = detailLink.parentElement;
 
     expect(detailLink).toHaveAttribute("href", "/voucher/test-id-1");
     expect(priceRow?.textContent).toMatch(/Rp/);
     expect(priceRow?.className).toContain("gap-x-3");
     expect(detailLink.className).toContain("shrink-0");
+    expect(detailLink.className).toContain("min-h-11");
   });
 
-  it("truncates category badges so they do not fight the duration pill", () => {
+  it("strips the leaked harga normal line and the duplicated duration", () => {
     renderServices([
       {
         ...mockServices[0],
-        category: {
-          id: "outlet",
-          slug: "lantai-outlet",
-          name: "Lantai 2 - Kalanara Outlet",
-          isActive: true,
-        },
+        name: "Me Time (60 menit)",
+        description: "Harga Normal : Rp 150.000,-\n\nFootbath, Body Massage",
       },
     ]);
 
-    const category = screen.getByText("Lantai 2 - Kalanara Outlet");
-    const overlay = category.parentElement;
+    expect(screen.getByRole("heading", { name: "Me Time" })).toBeInTheDocument();
+    expect(screen.getByText("Footbath, Body Massage")).toBeInTheDocument();
+    expect(screen.queryByText(/harga normal/i)).not.toBeInTheDocument();
+  });
 
-    expect(category.className).toContain("truncate");
-    expect(category.className).toContain("max-w-[calc(100%-7.5rem)]");
-    expect(overlay?.className).toContain("justify-between");
-    expect(screen.getByText("60 menit").className).toContain("whitespace-nowrap");
+  it("shows the list price struck through only when it is a discount", () => {
+    renderServices([
+      {
+        ...mockServices[0],
+        description: "Harga Normal : Rp 200.000,-\nFootbath",
+      },
+    ]);
+
+    const listPrice = screen.getByText(/200\.000/);
+    expect(listPrice.closest("s")).not.toBeNull();
   });
 });

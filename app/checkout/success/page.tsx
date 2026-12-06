@@ -553,7 +553,7 @@ function SuccessContent() {
           </div>
 
           {error && !isCompleted && !isFailed ? (
-            <div className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <div className="mt-6 rounded-2xl border border-border bg-muted px-4 py-3 text-sm text-foreground">
               {error}
             </div>
           ) : null}
@@ -625,7 +625,7 @@ function SuccessContent() {
                   >
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                       <div>
-                        <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
+                        <p className="text-xs font-medium uppercase leading-relaxed tracking-[0.06em] text-muted-foreground">
                           Voucher {index + 1}
                         </p>
                         <h2 className="mt-2 text-xl font-semibold text-foreground">

@@ -106,8 +106,9 @@ export function AnnouncementBar({
         </>
       ) : null}
       <button
+        type="button"
         onClick={() => setIsVisible(false)}
-        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 hover:bg-background/20 rounded-full transition-colors text-background"
+        className="absolute right-0 top-1/2 inline-flex size-11 -translate-y-1/2 touch-manipulation items-center justify-center text-background/80 transition-colors duration-150 hover:text-background"
         aria-label="Tutup pengumuman"
       >
         <X size={16} aria-hidden="true" />
