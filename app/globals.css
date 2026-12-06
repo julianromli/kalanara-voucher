@@ -783,3 +783,11 @@
         transform: none !important;
     }
 }
+
+/*
+ * Build sentinel: bump the number when you need to prove a deploy shipped
+ * the current globals.css (grep the live CSS for the value).
+ */
+.css-build-sentinel {
+    --css-build-sentinel: 2;
+}
