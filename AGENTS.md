@@ -41,10 +41,12 @@ bunx tsc --noEmit    # TypeScript check (use this, NOT bun run build)
 
 ### Animation Patterns
 - Use CSS keyframes defined in `globals.css` (fadeSlideUp, scaleIn, etc.)
-- Scroll-triggered: `useInView` hook from `hooks/useInView.ts`
-- Stagger delays: `animate-stagger-1` through `animate-stagger-6`
-- Hover effects: `btn-hover-lift`, `card-hover-lift`, `img-hover-zoom`
-- Always respect `prefers-reduced-motion`
+- No scroll-triggered entrances on the public landing: content must render fully without JS
+- Easing: `var(--ease-out)` (`cubic-bezier(0.23, 1, 0.32, 1)`); UI motion stays at or under 300ms
+- Stagger delays: `animate-stagger-1` through `animate-stagger-6` (40-320ms), use sparingly
+- Hover effects: `btn-hover-lift`, `card-hover-lift`, `img-hover-zoom` (gated to hover-capable, fine pointers)
+- Brand accent: `bg-gold` / `text-gold-ink` / `.btn-gold` (logo gold `#e1bf99`); don't repurpose `--accent`
+- Always respect `prefers-reduced-motion`: keep fades, drop movement
 
 ### Git & Commits
 - Branch: `feature/`, `fix/`, `chore/` prefixes

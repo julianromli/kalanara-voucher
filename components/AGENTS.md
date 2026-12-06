@@ -27,7 +27,7 @@ components/
 │   ├── recent-orders.tsx # Orders table
 │   └── voucher-summary.tsx
 ├── navbar.tsx            # Public site navigation (scroll-aware)
-├── footer13.tsx          # Premium footer (shadcnblocks)
+├── site-footer.tsx       # Public footer (CMS-driven CTA, 2 link columns, socials)
 ├── trust-features.tsx    # Trust indicators section
 ├── qr-scanner.tsx        # QR code scanner (camera + file)
 ├── theme-provider.tsx    # next-themes provider
@@ -76,20 +76,19 @@ bunx shadcn@latest add [name]
 ### Navbar (`navbar.tsx`)
 - Scroll-aware with transparent → solid transition (500ms)
 - Color system: `text-primary-foreground` over hero, `text-foreground` when scrolled
-- Staggered reveal animation on mount (75ms intervals)
-- Mobile menu with collapse/expand animation
+- No entrance animation; colour transitions only (150-200ms)
+- Mobile menu: opacity + 8px translate, `inert` while closed
 - Hidden on `/voucher` routes
 
-### Footer (`footer13.tsx`)
-- Premium footer from shadcnblocks registry
-- Scroll-triggered animations (useInView hook)
-- Newsletter subscription form
-- 4-column nav links with stagger animation
+### Footer (`site-footer.tsx`)
+- Copy comes from `landing_footer` (admin CRM > Landing > Footer)
+- 2 link columns (Voucher, Bantuan) + Instagram / WhatsApp / TikTok icons; empty URLs hide the icon
+- `layoutVersion: 2` in stored JSON; older 4-column JSON falls back to defaults
+- No newsletter form, no entrance animation
 
 ### Trust Features (`trust-features.tsx`)
-- Glass morphism cards with backdrop blur
-- Data-driven rendering from `features` array
-- Scroll-triggered fade-slide-up animation
+- Server component, flat brand-green band, hairline-divided `dl` of 3 points
+- Copy comes from `landing_trust`; no blur, glass or scroll animation
 - Icons: Zap, CalendarCheck, ShieldCheck
 
 ### QR Scanner (`qr-scanner.tsx`)
@@ -179,7 +178,7 @@ rg -n "from \"lucide-react\"" components/ app/
 rg -n "export" components/admin/
 
 # Find animation usage
-rg -n "animate-|useInView" components/
+rg -n "animate-" components/
 ```
 
 ## Common Gotchas
@@ -187,5 +186,5 @@ rg -n "animate-|useInView" components/
 - Always use `cn()` for conditional classes
 - Lucide icons: use `size-x` class, not `width`/`height` props
 - Animation classes: use utility classes from `globals.css` (animate-fade-slide-up, etc.)
-- Scroll animations: wrap with `useInView` hook from `@/hooks/useInView`
+- No scroll-triggered animations on the landing; content must render without JS
 - Navbar hidden on voucher routes - check pathname condition
