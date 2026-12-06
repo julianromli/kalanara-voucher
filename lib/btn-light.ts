@@ -1,11 +1,7 @@
 /**
  * White CTA on brand green (and on white, with a 1px green-tinted border).
- *
- * Built only from Tailwind utilities on tokens that already ship in the
- * production CSS (`--background`, `--primary`, `--foreground`). The previous
- * custom `.btn-light` class and `--light*` / `--color-light*` tokens were
- * dropped from the Vercel Tailwind v4 bundle even though they were present
- * in source and in a local `next build`.
+ * Shared class string so the hero, Me Time, footer, and un-scrolled navbar
+ * button stay in sync.
  */
 export const btnLightClassName = [
   "inline-flex min-h-11 max-w-full items-center justify-center gap-2",

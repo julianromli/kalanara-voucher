@@ -555,9 +555,7 @@
 }
 
 /*
- * Admin chrome must stay unlayered.
- * Tailwind v4 production CSS can drop custom rules from the utilities layer,
- * which made dashboard cards render flat after PR #22.
+ * Admin chrome. Lives outside @layer utilities with the landing roles below.
  */
 .admin-surface {
     border-radius: var(--radius-xl);
@@ -579,11 +577,6 @@
 .skeleton-shimmer {
     background-color: var(--muted);
 }
-
-/*
- * Landing page roles. Unlayered for the same reason as .admin-surface.
- */
-
 
 /* Outfit landing type roles. Values from emil-typography. */
 .t-kicker {

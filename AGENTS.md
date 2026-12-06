@@ -45,8 +45,16 @@ bunx tsc --noEmit    # TypeScript check (use this, NOT bun run build)
 - Easing: `var(--ease-out)` (`cubic-bezier(0.23, 1, 0.32, 1)`); UI motion stays at or under 300ms
 - Stagger delays: `animate-stagger-1` through `animate-stagger-6` (40-320ms), use sparingly
 - Hover effects: `btn-hover-lift`, `card-hover-lift`, `img-hover-zoom` (gated to hover-capable, fine pointers)
-- Palette: brand green (`--primary`), near-black text, white text on green, white backgrounds. No gold accent on the public site. Light action = `btnLightClassName` in `lib/btn-light.ts` (white fill, green text, 1px border, built from utilities on `--background`/`--primary` so production CSS cannot drop it); don't repurpose `--accent`
+- Palette: brand green (`--primary`), near-black text, white text on green, white backgrounds. No gold accent on the public site. Light action = `btnLightClassName` in `lib/btn-light.ts` (white fill, green text, 1px border); don't repurpose `--accent`
 - Always respect `prefers-reduced-motion`: keep fades, drop movement
+
+
+### CSS on production
+Custom classes in `app/globals.css` are fine to use. If production is missing rules that a local `next build` has, the CSS is stale, not dropped by Tailwind.
+
+Next 16.3 turns `experimental.turbopackFileSystemCacheForBuild` on by default. Combined with Vercel restoring `.next/cache`, a production deploy once served the previous deploy's `globals.css`. That flag is set to `false` in `next.config.ts` — leave it off.
+
+To confirm a deploy shipped the current CSS, bump `--css-build-sentinel` on `.css-build-sentinel` at the bottom of `app/globals.css`, then grep the live CSS on https://voucher.kalanaraspa.com for that number.
 
 ### Git & Commits
 - Branch: `feature/`, `fix/`, `chore/` prefixes
