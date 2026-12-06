@@ -109,6 +109,9 @@ function Toast({
   return (
     <div
       role="alert"
+      // Closing toasts must not take clicks or keyboard activation (a second
+      // Enter on "Batalkan" would run the action twice).
+      inert={toast.closing}
       className={`
         relative overflow-hidden rounded-xl border bg-background shadow-md
         ${styles.border} ${styles.text}
@@ -127,6 +130,7 @@ function Toast({
           <button
             type="button"
             onClick={() => {
+              if (toast.closing) return;
               toast.onAction?.();
               onDismiss(toast.id);
             }}
