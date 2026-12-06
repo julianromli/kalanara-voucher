@@ -211,7 +211,7 @@ export function CheckoutPageClient({
         aria-atomic="true"
         className="sr-only"
       />
-      <div className="mx-auto mb-6 max-w-6xl px-4 sm:px-6 lg:px-8 animate-slide-in-left">
+      <div className="mx-auto mb-6 max-w-6xl px-4 sm:px-6 lg:px-8">
         <button
           onClick={() => router.back()}
           className="group flex items-center gap-2 text-muted-foreground transition-colors hover:text-foreground"
@@ -226,7 +226,7 @@ export function CheckoutPageClient({
       </div>
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-2xl text-center">
-          <h1 className="animate-fade-slide-up font-sans text-2xl font-semibold text-foreground sm:text-3xl">
+          <h1 className="font-sans text-2xl font-semibold text-foreground sm:text-3xl">
             Selesaikan Pembelian
           </h1>
           <p className="mt-3 text-sm text-muted-foreground sm:text-base">
@@ -240,7 +240,7 @@ export function CheckoutPageClient({
         >
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px]">
             <div className="space-y-6">
-              <section className="animate-fade-slide-up animate-stagger-1 rounded-2xl border border-border bg-card p-4 sm:p-6">
+              <section className="rounded-2xl border border-border bg-card p-4 sm:p-6">
                 <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-foreground">
                   <Gift size={20} aria-hidden="true" /> Voucher
                 </h2>
@@ -284,7 +284,6 @@ export function CheckoutPageClient({
               </section>
               <CustomerFields
                 idPrefix="checkout"
-                className="animate-fade-slide-up animate-stagger-3"
                 description="Voucher atau salinannya dikirim ke email ini. Nomor WhatsApp untuk kabar soal pesanan ini."
                 nameRegistration={register("customerName", {
                   required: "Nama lengkap wajib diisi",
@@ -310,7 +309,6 @@ export function CheckoutPageClient({
               {isComplimentaryCheckout ? null : (
               <PaymentSelector
                 idPrefix="checkout"
-                className="animate-fade-slide-up animate-stagger-4"
                 paymentConfig={payment.paymentConfig}
                 paymentError={payment.paymentError}
                 paymentMethod={payment.paymentMethod}

@@ -25,6 +25,8 @@ interface ToastMessage {
   type: 'success' | 'error' | 'info';
   actionLabel?: string;
   onAction?: () => void;
+  /** True while the exit animation plays, before the toast unmounts. */
+  closing?: boolean;
 }
 
 interface ToastContextType {
@@ -44,6 +46,9 @@ interface ToastProviderProps {
 // ============================================================================
 
 const TOAST_DURATION = 3000;
+
+/* Exit is 150ms (duration-150 below, same as --duration-quick): quicker than the 250ms enter. */
+const TOAST_EXIT_MS = 150;
 
 const TOAST_STYLES: Record<
   ToastMessage['type'],
@@ -104,10 +109,17 @@ function Toast({
   return (
     <div
       role="alert"
+      // Closing toasts must not take clicks or keyboard activation (a second
+      // Enter on "Batalkan" would run the action twice).
+      inert={toast.closing}
       className={`
         relative overflow-hidden rounded-xl border bg-background shadow-md
         ${styles.border} ${styles.text}
-        animate-in fade-in-0 slide-in-from-bottom-2 duration-200 ease-out motion-reduce:animate-none
+        ${
+          toast.closing
+            ? 'pointer-events-none animate-out fade-out-0 slide-out-to-bottom-1 fill-mode-forwards duration-150 ease-out'
+            : 'animate-in fade-in-0 slide-in-from-bottom-2 duration-250 ease-out'
+        }
       `}
     >
       <div className={`absolute inset-0 pointer-events-none ${styles.bg}`} />
@@ -118,6 +130,7 @@ function Toast({
           <button
             type="button"
             onClick={() => {
+              if (toast.closing) return;
               toast.onAction?.();
               onDismiss(toast.id);
             }}
@@ -173,7 +186,16 @@ export function ToastProvider({ children }: ToastProviderProps) {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((toast) => toast.id !== id));
+    // Play the exit, then unmount. A second dismiss (timer after a manual
+    // close) is a no-op because the toast is already closing or gone.
+    setToasts((prev) =>
+      prev.map((toast) =>
+        toast.id === id && !toast.closing ? { ...toast, closing: true } : toast,
+      ),
+    );
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((toast) => toast.id !== id));
+    }, TOAST_EXIT_MS);
   }, []);
 
   const showToast = useCallback(

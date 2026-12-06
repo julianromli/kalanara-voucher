@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { MemberQr } from "@/components/member/member-qr";
 import { regenerateSignupQr } from "@/lib/actions/members";
 import { displayUrl, formatMemberDate, formatMemberTime, memberInitials } from "@/lib/membership/format";
+// Motion: enter/exit animate via the shared ui/dialog (data-[state] animate-in/out), so nothing extra is needed here.
 
 interface SignupQrPanelProps {
   url: string;

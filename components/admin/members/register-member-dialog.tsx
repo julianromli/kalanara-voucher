@@ -19,6 +19,7 @@ import { registerMember } from "@/lib/actions/members";
 import { displayUrl, jakartaDateISO } from "@/lib/membership/format";
 import { memberCardUrl } from "@/lib/membership/urls";
 import type { MemberSummary } from "@/lib/membership/summary";
+// Motion: enter/exit animate via the shared ui/dialog (data-[state] animate-in/out), so nothing extra is needed here.
 
 interface RegisterMemberDialogProps {
   open: boolean;

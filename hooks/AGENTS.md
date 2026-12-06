@@ -66,11 +66,7 @@ Defined in `app/globals.css`:
 
 | Class | Effect |
 |-------|--------|
-| `animate-fade-slide-up` | Fade in + slide up 8px, 300ms |
-| `animate-fade-slide-down` | Fade in + slide down 8px, 300ms |
-| `animate-scale-in` | Scale from 0.95 to 1 + fade |
-| `animate-slide-in-left` | Slide in from left 20px |
-| `animate-stagger-1` to `-6` | Delay 40-320ms |
+| `animate-checkmark-pop` | Success badge pop, 250ms |
 | `btn-hover-lift` | Button: 1px hover lift (fine pointers), `scale(0.97)` press |
 | `card-hover-lift` | Card hover: shadow only |
 | `img-hover-zoom` | Image hover: scale 1.03, 200ms |
@@ -81,7 +77,7 @@ Defined in `app/globals.css`:
 rg -n "useMobile|useMidtransSnap" app/ components/
 
 # Find animation classes
-rg -n "animate-fade|animate-scale|animate-stagger" app/ components/
+rg -n "animate-checkmark|btn-hover-lift|card-hover-lift" app/ components/
 ```
 
 ## Common Gotchas

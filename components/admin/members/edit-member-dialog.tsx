@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { updateMember } from "@/lib/actions/members";
 import { jakartaDateISO } from "@/lib/membership/format";
 import type { MemberSummary } from "@/lib/membership/summary";
+// Motion: enter/exit animate via the shared ui/dialog (data-[state] animate-in/out), so nothing extra is needed here.
 
 interface EditMemberDialogProps {
   open: boolean;

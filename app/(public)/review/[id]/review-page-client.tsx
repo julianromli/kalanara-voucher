@@ -78,7 +78,7 @@ export function ReviewPageClient({
   if (isSuccess) {
     return (
       <div className="min-h-screen bg-primary flex items-center justify-center px-4">
-        <div className="animate-scale-in bg-card rounded-3xl p-8 md:p-12 max-w-lg w-full text-center shadow-2xl">
+        <div className="bg-card rounded-3xl p-8 md:p-12 max-w-lg w-full text-center shadow-2xl">
           <div className="w-20 h-20 bg-muted rounded-full flex items-center justify-center mx-auto mb-6 animate-checkmark-pop">
             <CheckCircle size={40} className="text-muted-foreground" />
           </div>
@@ -102,7 +102,7 @@ export function ReviewPageClient({
   return (
     <div className="min-h-screen bg-gradient-to-b from-muted to-background pb-12 pt-40">
       <div className="max-w-xl mx-auto px-4">
-        <div className="animate-fade-slide-up text-center mb-8">
+        <div className="text-center mb-8">
           <h1 className="font-sans font-semibold text-4xl text-foreground mb-2">
             Share Your Experience
           </h1>
@@ -112,7 +112,7 @@ export function ReviewPageClient({
         </div>
 
         {voucher ? (
-          <div className="animate-scale-in animate-stagger-1 bg-card p-4 rounded-xl mb-8 flex gap-4 items-center border border-border">
+          <div className="bg-card p-4 rounded-xl mb-8 flex gap-4 items-center border border-border">
             <div className="relative size-16 overflow-hidden rounded-lg">
               <Image
                 src={
@@ -133,12 +133,12 @@ export function ReviewPageClient({
             </div>
           </div>
         ) : (
-          <div className="animate-scale-in bg-card rounded-2xl border border-border p-6 text-center text-muted-foreground">
+          <div className="bg-card rounded-2xl border border-border p-6 text-center text-muted-foreground">
             Voucher tidak ditemukan atau tidak dapat direview.
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="animate-fade-slide-up animate-stagger-2 bg-card p-8 rounded-2xl shadow-spa">
+        <form onSubmit={handleSubmit} className="bg-card p-8 rounded-2xl shadow-spa">
           <div className="mb-8">
             <label className="block text-foreground font-medium mb-4 text-center">
               How was your experience?
@@ -153,7 +153,7 @@ export function ReviewPageClient({
                   onClick={() => setRating(star)}
                   onMouseEnter={() => setHoverRating(star)}
                   onMouseLeave={() => setHoverRating(0)}
-                  className="p-1 transition-transform hover:scale-110"
+                  className="p-1 transition-transform duration-150 ease-out hover:scale-110 motion-reduce:transition-none motion-reduce:hover:scale-100"
                 >
                   <Star
                     size={40}

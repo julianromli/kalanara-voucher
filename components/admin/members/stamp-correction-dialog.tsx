@@ -44,6 +44,7 @@ import {
   type StampHistory,
   type StampHistoryStamp,
 } from "@/lib/membership/stamp-corrections";
+// Motion: enter/exit animate via the shared ui/dialog (data-[state] animate-in/out), so nothing extra is needed here.
 
 export type StampCorrectionMode = "service" | "date" | "void" | "add";
 

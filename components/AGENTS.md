@@ -185,6 +185,6 @@ rg -n "animate-" components/
 - shadcn components are copied, not imported from package - edit directly if needed
 - Always use `cn()` for conditional classes
 - Lucide icons: use `size-x` class, not `width`/`height` props
-- Animation classes: use utility classes from `globals.css` (animate-fade-slide-up, etc.)
+- Animation classes: use utility classes from `globals.css` (`btn-hover-lift`, `card-hover-lift`, etc.). No page-load entrances; the admin sidebar collapses without animation
 - No scroll-triggered animations on the landing; content must render without JS
 - Navbar hidden on voucher routes - check pathname condition

@@ -70,7 +70,7 @@ export function PricingSummary({
     : "Lanjut ke Pembayaran";
   return (
     <aside className="lg:sticky lg:top-24 lg:h-fit">
-      <div className="animate-scale-in rounded-2xl border border-border bg-card p-4 sm:p-6">
+      <div className="rounded-2xl border border-border bg-card p-4 sm:p-6">
         {children}
         <div className="space-y-3 border-t border-border pt-4">
           <div className="space-y-3 rounded-2xl border border-border bg-background p-4">

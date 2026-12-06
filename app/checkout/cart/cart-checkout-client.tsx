@@ -310,7 +310,7 @@ export function CartCheckoutClient({ initialPaymentConfig }: CartCheckoutClientP
   return (
     <div className="min-h-screen bg-background pb-28 pt-8 md:pb-8">
       <div ref={announcementRef} role="status" aria-live="polite" aria-atomic="true" className="sr-only" />
-      <div className="mx-auto mb-6 max-w-6xl px-4 sm:px-6 lg:px-8 animate-slide-in-left">
+      <div className="mx-auto mb-6 max-w-6xl px-4 sm:px-6 lg:px-8">
         <button
           onClick={() => router.back()}
           className="group flex items-center gap-2 text-muted-foreground transition-colors hover:text-foreground"
@@ -323,7 +323,7 @@ export function CartCheckoutClient({ initialPaymentConfig }: CartCheckoutClientP
 
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-2xl text-center">
-          <h1 className="animate-fade-slide-up font-sans text-2xl font-semibold text-foreground sm:text-3xl">
+          <h1 className="font-sans text-2xl font-semibold text-foreground sm:text-3xl">
             Checkout Keranjang
           </h1>
           <p className="mt-3 text-sm text-muted-foreground sm:text-base">

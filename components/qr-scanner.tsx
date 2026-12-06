@@ -148,8 +148,7 @@ export default function QRScanner({ onScan, onError }: QRScannerProps) {
 
               {/* Scanning line animation */}
               <div className="absolute inset-8 overflow-hidden">
-                <div className="w-full h-1 bg-gradient-to-r from-transparent via-muted-foreground to-transparent animate-pulse" 
-                     style={{ animation: "scan 2s ease-in-out infinite" }} />
+                <div className="qr-scan-line w-full h-1 bg-gradient-to-r from-transparent via-muted-foreground to-transparent" />
               </div>
             </div>
 
@@ -203,6 +202,10 @@ export default function QRScanner({ onScan, onError }: QRScannerProps) {
         @keyframes scan {
           0%, 100% { transform: translateY(0); }
           50% { transform: translateY(calc(100% - 4px)); }
+        }
+        /* The sweep is movement, so it only runs when motion is allowed. */
+        @media (prefers-reduced-motion: no-preference) {
+          .qr-scan-line { animation: scan var(--duration-sweep) ease-in-out infinite; }
         }
       `}</style>
     </div>

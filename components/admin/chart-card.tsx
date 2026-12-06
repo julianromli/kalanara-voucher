@@ -23,6 +23,7 @@ import {
 import { ADMIN_SURFACE_CLASS } from "@/components/admin/admin-page";
 import { formatCurrency } from "@/lib/constants";
 import { cn } from "@/lib/utils";
+// Motion: enter/exit animate via the shared ui/popover (data-[state] animate-in/out), so nothing extra is needed here.
 
 interface ChartDataPoint {
   day: string;

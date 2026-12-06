@@ -159,17 +159,17 @@ export function VerifyPageClient({ initialCode }: VerifyPageClientProps) {
       {/* pt-40 clears the fixed announcement + 5rem nav, then leaves ~44px above the title */}
       <div className="bg-primary px-4 pb-20 pt-40">
         <div className="max-w-2xl mx-auto text-center">
-          <h1 className="animate-fade-slide-up font-sans font-semibold text-4xl md:text-5xl text-primary-foreground mb-4">
+          <h1 className="font-sans font-semibold text-4xl md:text-5xl text-primary-foreground mb-4">
             Cek Voucher Kamu
           </h1>
-          <p className="animate-fade-slide-up animate-stagger-1 text-primary-foreground/70 text-lg">
+          <p className="text-primary-foreground/70 text-lg">
             Masukkan kode voucher untuk melihat status dan detail voucher
           </p>
         </div>
       </div>
 
       <div className="max-w-xl mx-auto px-4 -mt-8">
-        <div className="animate-scale-in bg-card rounded-2xl shadow-spa-lg overflow-hidden">
+        <div className="bg-card rounded-2xl shadow-spa-lg overflow-hidden">
           <div className="flex border-b border-border">
             <button
               type="button"
@@ -249,7 +249,7 @@ export function VerifyPageClient({ initialCode }: VerifyPageClientProps) {
 
       <div className="max-w-2xl mx-auto px-4 py-12">
         {searchResult ? (
-          <div className="animate-in fade-in slide-in-from-bottom-4 duration-300">
+          <div className="animate-in fade-in slide-in-from-bottom-2 duration-250 ease-out">
             {searchResult.found && searchResult.voucher ? (
               <div className="bg-card rounded-2xl overflow-hidden shadow-spa-lg">
                 {(() => {

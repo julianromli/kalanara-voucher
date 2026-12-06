@@ -133,6 +133,13 @@
     /* Strong ease-out for anything the user causes */
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
+    /* Motion duration scale (transitions.dev names, Emil budgets: UI stays <= 300ms) */
+    --duration-micro: 80ms; /* tooltip delay, tiny offsets */
+    --duration-quick: 150ms; /* hover, press, color, exits */
+    --duration-fast: 250ms; /* enters: dialogs, toasts, reveals */
+    --duration-shimmer: 1350ms; /* skeleton loop (constant speed, not UI motion) */
+    --duration-sweep: 2000ms; /* QR scanner line, looping back and forth */
+
     /* Chart colors - spa-inspired */
     --chart-1: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
     --chart-2: oklch(0.6231 0.188 259.8145); /* blue #3b82f6 */
@@ -331,11 +338,6 @@
     .bg-leaf-pattern {
         background-image: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M30 5c-5 10-15 15-25 15 10-5 15-15 15-25 5 10 15 15 25 15-10-5-15-15-15-25z' fill='%23d2d9c8' fill-opacity='0.15'/%3E%3C/svg%3E");
     }
-
-    /* Smooth transitions for interactive elements */
-    .transition-spa {
-        transition: transform 0.3s ease-out, box-shadow 0.3s ease-out, opacity 0.3s ease-out;
-    }
 }
 
 @layer base {
@@ -348,28 +350,6 @@
 }
 
 /* Animation Keyframes */
-@keyframes fadeSlideUp {
-    from {
-        opacity: 0;
-        transform: translateY(8px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-@keyframes fadeSlideDown {
-    from {
-        opacity: 0;
-        transform: translateY(-8px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
 /* Reduced-motion stand-in: keeps the fade, drops the travel */
 @keyframes fadeOnly {
     from {
@@ -377,70 +357,17 @@
     }
 }
 
-@keyframes scaleIn {
-    from {
-        opacity: 0;
-        transform: scale(0.95);
-    }
-    to {
-        opacity: 1;
-        transform: scale(1);
-    }
-}
-
-@keyframes slideInLeft {
-    from {
-        opacity: 0;
-        transform: translateX(-20px);
-    }
-    to {
-        opacity: 1;
-        transform: translateX(0);
-    }
-}
-
-@keyframes pulse {
-    0%, 100% {
-        transform: scale(1);
-    }
-    50% {
-        transform: scale(1.05);
-    }
-}
-
 @keyframes checkmarkPop {
     0% {
-        transform: scale(0);
+        transform: scale(0.6);
         opacity: 0;
     }
-    50% {
-        transform: scale(1.2);
+    60% {
+        transform: scale(1.08);
     }
     100% {
         transform: scale(1);
         opacity: 1;
-    }
-}
-
-@keyframes slideInFromTop {
-    from {
-        opacity: 0;
-        transform: translateY(-10px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-@keyframes slideOutToTop {
-    from {
-        opacity: 1;
-        transform: translateY(0);
-    }
-    to {
-        opacity: 0;
-        transform: translateY(-10px);
     }
 }
 
@@ -452,44 +379,16 @@
 
 /* Animation Utility Classes */
 @layer utilities {
-    .animate-fade-slide-up {
-        animation: fadeSlideUp 300ms var(--ease-out) both;
-    }
-
-    .animate-fade-slide-down {
-        animation: fadeSlideDown 300ms var(--ease-out) both;
-    }
-
-    .animate-scale-in {
-        animation: scaleIn 250ms var(--ease-out) both;
-    }
-
-    .animate-slide-in-left {
-        animation: slideInLeft 250ms var(--ease-out) both;
-    }
-
     .animate-checkmark-pop {
-        animation: checkmarkPop 0.5s ease-out both;
+        animation: checkmarkPop var(--duration-fast) var(--ease-out) both;
     }
-
-    .animate-pulse-once {
-        animation: pulse 0.6s ease-in-out;
-    }
-
-    /* Stagger delays (30-80ms between siblings; keep groups short) */
-    .animate-stagger-1 { animation-delay: 40ms; }
-    .animate-stagger-2 { animation-delay: 80ms; }
-    .animate-stagger-3 { animation-delay: 120ms; }
-    .animate-stagger-4 { animation-delay: 160ms; }
-    .animate-stagger-5 { animation-delay: 200ms; }
-    .animate-stagger-6 { animation-delay: 240ms; }
 
     .btn-hover-lift {
-        transition: transform 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+        transition: transform var(--duration-quick) var(--ease-out), box-shadow var(--duration-quick) var(--ease-out);
     }
 
     .card-hover-lift {
-        transition: box-shadow 160ms var(--ease-out);
+        transition: box-shadow var(--duration-quick) var(--ease-out);
     }
 
     @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
@@ -512,7 +411,7 @@
     }
 
     .img-hover-zoom img {
-        transition: transform 200ms var(--ease-out);
+        transition: transform var(--duration-quick) var(--ease-out);
     }
 
     @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
@@ -521,32 +420,16 @@
         }
     }
 
-    /* Smooth field visibility transitions */
-    .field-visible {
-        animation: slideInFromTop 0.3s ease-out forwards;
-    }
-
-    .field-hidden {
-        animation: slideOutToTop 0.3s ease-in forwards;
-    }
-
-    /* Smooth height and opacity transitions for conditional fields */
-    .conditional-field {
-        transition: opacity 0.3s ease-in-out, max-height 0.3s ease-in-out, visibility 0.3s ease-in-out;
-    }
-
     .row-hover-lift {
-        transition: background-color 160ms ease-out;
+        transition: background-color var(--duration-quick) var(--ease-out);
     }
 
-    @media (hover: hover) {
+    @media (hover: hover) and (pointer: fine) {
         .row-hover-lift:hover {
             background-color: var(--accent);
         }
     }
 
-    .animate-stagger-7 { animation-delay: 280ms; }
-    .animate-stagger-8 { animation-delay: 320ms; }
 
     /* Long text should not leave a lone word on its last line */
     .text-wrap-balance {
@@ -564,10 +447,10 @@
 }
 
 .admin-card-hover {
-    transition: box-shadow 160ms ease-out, border-color 160ms ease-out;
+    transition: box-shadow var(--duration-quick) var(--ease-out), border-color var(--duration-quick) var(--ease-out);
 }
 
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
     .admin-card-hover:hover {
         border-color: color-mix(in oklab, var(--border) 55%, var(--foreground));
         box-shadow: var(--shadow-sm);
@@ -606,6 +489,66 @@
     text-wrap: pretty;
 }
 
+/*
+ * Tooltip motion (Transitions "tooltip" recipe).
+ * Radix waits delayDuration (500ms) before mounting the first tooltip. The fade
+ * then starts after a further 80ms intent delay (--duration-micro), so a cursor
+ * that leaves right away never shows a flash. Siblings opened within the skip
+ * window (data-state="instant-open") appear at once, with no delay or fade.
+ * The close is a 50ms fade-out animation (Radix waits for animations, not for
+ * transitions) and carries no delay: a label should get out of the way.
+ */
+.tooltip-surface {
+    opacity: 1;
+    transform: scale(1);
+    transform-origin: var(--radix-tooltip-content-transform-origin);
+    transition:
+        opacity var(--duration-quick) var(--ease-out) var(--duration-micro),
+        transform var(--duration-quick) var(--ease-out) var(--duration-micro);
+}
+
+@starting-style {
+    .tooltip-surface {
+        opacity: 0;
+        transform: scale(0.97);
+    }
+}
+
+.tooltip-surface[data-state="instant-open"] {
+    transition: none;
+}
+
+.tooltip-surface[data-state="closed"] {
+    transition: none;
+    animation: tooltip-out 50ms var(--ease-out) forwards;
+}
+
+@keyframes tooltip-out {
+    to {
+        opacity: 0;
+        transform: scale(0.97);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tooltip-surface {
+        transition: opacity var(--duration-quick) var(--ease-out) var(--duration-micro);
+    }
+
+    @starting-style {
+        .tooltip-surface {
+            transform: none;
+        }
+    }
+
+    @keyframes tooltip-out {
+        to {
+            opacity: 0;
+            transform: none;
+        }
+    }
+}
+
 /* Raised card on a tinted ground: ring + crisp drop, no big blur */
 .surface-raised {
     background-color: var(--card);
@@ -629,7 +572,7 @@
     align-items: center;
     color: var(--foreground);
     touch-action: manipulation;
-    transition: color 150ms var(--ease-out);
+    transition: color var(--duration-quick) var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -654,8 +597,8 @@
     padding: 0.75rem 1rem;
     touch-action: manipulation;
     transition:
-        background-color 150ms var(--ease-out),
-        border-color 150ms var(--ease-out);
+        background-color var(--duration-quick) var(--ease-out),
+        border-color var(--duration-quick) var(--ease-out);
 }
 
 .choice-option:has(:focus-visible) {
@@ -684,7 +627,7 @@
     height: 1.25rem;
     border: 2px solid var(--border);
     border-radius: 999px;
-    transition: border-color 150ms var(--ease-out);
+    transition: border-color var(--duration-quick) var(--ease-out);
 }
 
 .choice-option[data-selected="true"] .choice-option-dot {
@@ -731,7 +674,7 @@
         color-mix(in oklab, var(--background) 72%, transparent),
         transparent
     );
-    animation: skeleton-shimmer 1.35s ease-in-out infinite;
+    animation: skeleton-shimmer var(--duration-shimmer) linear infinite;
     pointer-events: none;
 }
 
@@ -743,13 +686,8 @@
         scroll-behavior: auto;
     }
 
-    .animate-fade-slide-up,
-    .animate-fade-slide-down,
-    .animate-scale-in,
-    .animate-slide-in-left,
-    .animate-checkmark-pop,
-    .animate-pulse-once {
-        animation: fadeOnly 200ms ease both;
+    .animate-checkmark-pop {
+        animation: fadeOnly var(--duration-quick) var(--ease-out) both;
     }
 
     /* tw-animate-css (dialogs, sheets, menus): keep the fade, drop travel */
@@ -782,5 +720,5 @@
  * the current globals.css (grep the live CSS for the value).
  */
 .css-build-sentinel {
-    --css-build-sentinel: 2;
+    --css-build-sentinel: 4;
 }
