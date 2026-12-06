@@ -14,6 +14,8 @@ import {
 } from "@/lib/publicLandingData";
 import type { Service } from "@/lib/types";
 import { resolveServiceImageUrl } from "@/lib/utils/serviceImages";
+import { btnLightClassName } from "@/lib/btn-light";
+import { cn } from "@/lib/utils";
 
 function adaptDBServiceToFrontend(dbService: PublicServiceWithCategory): Service {
   return {
@@ -85,9 +87,9 @@ export default async function LandingPage() {
                 {hero.description}
               </p>
               <div className="flex w-full flex-col items-stretch gap-3 sm:w-auto sm:flex-row sm:items-center sm:gap-6">
-                <a href="#services" className="btn-light px-7 py-3.5 text-base sm:text-lg">
+                <a href="#services" className={cn(btnLightClassName, "px-7 py-3.5 text-base sm:text-lg")}>
                   {hero.primaryCta}
-                  <HugeiconsIcon icon={ArrowRight01Icon} size={20} aria-hidden />
+                  <HugeiconsIcon icon={ArrowRight01Icon} size={20} className="shrink-0" aria-hidden />
                 </a>
                 <Link
                   href="/verify"

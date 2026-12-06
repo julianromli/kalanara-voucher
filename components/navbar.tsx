@@ -13,6 +13,8 @@ import {
 import { SiteContainer } from "@/components/site-container";
 import { CartNavLink } from "@/components/cart-nav-link";
 import { AnnouncementBar } from "@/components/announcement-bar";
+import { btnLightClassName } from "@/lib/btn-light";
+import { cn } from "@/lib/utils";
 
 type NavItem = {
   href: string;
@@ -123,10 +125,10 @@ export default function Navbar({
 
               <Link
                 href="/#services"
-                className={`btn-hover-lift flex min-h-11 items-center gap-2 rounded-lg px-5 font-medium transition-[background-color,color,transform] duration-150 ${isScrolled
-                    ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                    : "border border-primary/15 bg-light text-light-foreground hover:bg-light-hover active:bg-light-pressed"
-                  }`}
+                className={isScrolled
+                  ? "btn-hover-lift flex min-h-11 items-center gap-2 rounded-lg bg-primary px-5 font-medium text-primary-foreground transition-[background-color,color,transform] duration-150 hover:bg-primary/90"
+                  : cn(btnLightClassName, "btn-hover-lift px-5")
+                }
               >
                 <HugeiconsIcon icon={Ticket01Icon} size={18} aria-hidden />
                 <span>Beli Voucher</span>

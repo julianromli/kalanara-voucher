@@ -12,6 +12,8 @@ import {
   WhatsappIcon,
 } from "@hugeicons/core-free-icons";
 import type { FooterCopy, FooterSocialPlatform } from "@/lib/landingCopy";
+import { btnLightClassName } from "@/lib/btn-light";
+import { cn } from "@/lib/utils";
 import { SiteContainer } from "@/components/site-container";
 
 const SOCIAL_ICONS: Record<FooterSocialPlatform, IconSvgElement> = {
@@ -44,9 +46,9 @@ export function SiteFooter({ copy }: SiteFooterProps) {
               {copy.ctaDescription}
             </p>
           </div>
-          <Link href="/#services" className="btn-light self-start lg:self-end">
+          <Link href="/#services" className={cn(btnLightClassName, "self-start lg:self-end")}>
             {copy.ctaButton}
-            <HugeiconsIcon icon={ArrowRight01Icon} size={20} aria-hidden />
+            <HugeiconsIcon icon={ArrowRight01Icon} size={20} className="shrink-0" aria-hidden />
           </Link>
         </div>
 

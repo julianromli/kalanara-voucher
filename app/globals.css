@@ -99,11 +99,6 @@
     --color-shadow-color: var(--shadow-color);
     --color-destructive-foreground: var(--destructive-foreground);
 
-    /* On-brand light: the white buttons that sit on brand green (and on white, with a border) */
-    --color-light: var(--light);
-    --color-light-foreground: var(--light-foreground);
-    --color-light-hover: var(--light-hover);
-    --color-light-pressed: var(--light-pressed);
 }
 
 :root {
@@ -134,13 +129,6 @@
     --border: oklch(0.9037 0 0); /* neutral #dfdfdf */
     --input: oklch(0.9731 0 0); /* neutral #f6f6f6 */
     --ring: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
-
-    /* Light button: near-white fill (same white as --background), green text.
-     * Constant in both themes because it sits on brand green. 11.87:1 text on fill. */
-    --light: oklch(0.9911 0 0); /* #fcfcfc */
-    --light-foreground: var(--primary); /* #23393d */
-    --light-hover: color-mix(in oklch, var(--primary) 8%, var(--light));
-    --light-pressed: color-mix(in oklch, var(--primary) 14%, var(--light));
 
     /* Strong ease-out for anything the user causes */
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -625,49 +613,6 @@
     text-wrap: pretty;
 }
 
-/* Light button: white fill, green text. Sits on brand green panels and, with its
- * 1px border, on white. The one light action per surface. */
-.btn-light {
-    display: inline-flex;
-    min-height: 2.75rem;
-    max-width: 100%;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    border-radius: var(--radius-lg);
-    border: 1px solid color-mix(in oklch, var(--primary) 18%, var(--light));
-    background-color: var(--light);
-    padding: 0.75rem 1.5rem;
-    font-size: 1rem;
-    font-weight: 500;
-    letter-spacing: -0.01em;
-    color: var(--light-foreground);
-    box-shadow: 0 1px 2px 0 oklch(0 0 0 / 0.12);
-    touch-action: manipulation;
-    transition:
-        background-color 150ms var(--ease-out),
-        transform 160ms var(--ease-out);
-}
-
-.btn-light:focus-visible {
-    /* Neutral two-tone ring: dark outline plus a gap in the page white, so it
-     * reads on the light page and on brand-green panels. */
-    outline: 2px solid var(--foreground);
-    outline-offset: 2px;
-    box-shadow: 0 0 0 2px var(--background);
-}
-
-.btn-light:active {
-    background-color: var(--light-pressed);
-    transform: scale(0.97);
-}
-
-@media (hover: hover) and (pointer: fine) {
-    .btn-light:hover {
-        background-color: var(--light-hover);
-    }
-}
-
 /* Raised card on a tinted ground: ring + crisp drop, no big blur */
 .surface-raised {
     background-color: var(--card);
@@ -779,12 +724,6 @@
 @media (hover: hover) and (pointer: fine) {
     .choice-option:not([data-selected="true"]):hover {
         border-color: color-mix(in oklch, var(--primary) 40%, var(--border));
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .btn-light:active {
-        transform: none;
     }
 }
 
