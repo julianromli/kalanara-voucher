@@ -118,6 +118,12 @@ export interface ScalevCreatePaymentResponse {
   statusSessionId?: string;
   paymentMethod?: ScalevPaymentMethod;
   subPaymentMethod?: ScalevVABankCode;
+  /**
+   * Status payload the status page can paint right away, so the buyer does
+   * not wait for a first public-status round trip. Optional: when it is
+   * missing the status page loads it like before.
+   */
+  initialStatus?: PublicOrderStatusPayload;
   error?: string;
   errorCode?: ScalevCreatePaymentErrorCode;
 }

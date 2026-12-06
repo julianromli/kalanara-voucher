@@ -7,7 +7,11 @@ import {
   listScalevProducts,
   updateScalevProduct,
 } from "@/lib/scalev/client";
-import { type ScalevCatalogProductInput } from "@/lib/scalev/types";
+import {
+  type ScalevCatalogProductInput,
+  type ScalevProductRecord,
+  type ScalevProductVariant,
+} from "@/lib/scalev/types";
 import type { Service } from "@/lib/database.types";
 import { getActiveServicesForScalevSync } from "@/lib/actions/services";
 import { updateServiceScalevMapping } from "@/lib/scalev/serviceWrites";
@@ -71,12 +75,38 @@ async function findExistingScalevProductForService(service: Service) {
   );
 }
 
+function isScalevCatalogCurrent(
+  service: Service,
+  product: ScalevProductRecord,
+  variant: ScalevProductVariant
+) {
+  return (
+    product.name === service.name &&
+    variant.name === `${service.name} Voucher` &&
+    Number(variant.price) === service.price &&
+    (!service.scalev_variant_unique_id ||
+      service.scalev_variant_unique_id === variant.unique_id)
+  );
+}
+
 export async function ensureScalevServiceMapping(service: Service) {
   if (service.scalev_product_id && service.scalev_variant_id) {
     const product = await getScalevProduct(service.scalev_product_id);
-    const variant =
-      product.variants.find((item) => item.id === service.scalev_variant_id) ||
-      product.variants[0];
+    const mappedVariant = product.variants.find(
+      (item) => item.id === service.scalev_variant_id
+    );
+
+    // Checkout runs this for every payment. When Scalev already has the
+    // current name and price, skip the product PATCH, the price PATCH, the
+    // re-fetch and the service row write (which also bumps the catalog cache).
+    if (
+      mappedVariant &&
+      isScalevCatalogCurrent(service, product, mappedVariant)
+    ) {
+      return { product, primaryVariant: mappedVariant };
+    }
+
+    const variant = mappedVariant || product.variants[0];
 
     const updated = await updateScalevProduct(
       product.id,

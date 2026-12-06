@@ -321,7 +321,7 @@ describe("CheckoutPageClient", () => {
     expect(recipientName).toHaveFocus();
   });
 
-  test("submits purchaser email checkout without recipient contact and opens the redirecting page", async () => {
+  test("submits purchaser email checkout without recipient contact and goes straight to the status page for QRIS", async () => {
     const popup = {
       close: vi.fn(),
       location: { href: "" },
@@ -388,9 +388,9 @@ describe("CheckoutPageClient", () => {
       );
     });
 
-    expect(window.open).toHaveBeenCalledWith("/checkout/redirecting", "_blank");
-    expect(popup.close).toHaveBeenCalled();
-    expect(popup.location.href).toBe("");
+    // QRIS lands on our own QR page in one navigation: no popup at all.
+    expect(window.open).not.toHaveBeenCalled();
+    expect(popup.close).not.toHaveBeenCalled();
   });
 
   test("applies discount on Enter without submitting the checkout form", async () => {

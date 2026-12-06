@@ -58,6 +58,17 @@ async function loadCurrentPublicStatus(
     : null;
 }
 
+/**
+ * First status payload for a freshly created order. It reads our own rows
+ * only (no Scalev call), so create-payment can hand it to the status page.
+ */
+export function loadInitialPublicStatus(
+  internalOrderId: string,
+  paymentInstructions?: PublicOrderStatusPayload["paymentInstructions"]
+) {
+  return loadCurrentPublicStatus(internalOrderId, paymentInstructions);
+}
+
 function buildGatewayUpdate(
   snapshot: ScalevPaymentSnapshot,
   existingOrder: NonNullable<

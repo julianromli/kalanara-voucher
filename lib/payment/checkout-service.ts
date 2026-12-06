@@ -28,6 +28,8 @@ import {
   getScalevCheckoutAvailability,
 } from "@/lib/scalev/client";
 import { ensureScalevServiceMapping } from "@/lib/scalev/catalog-sync";
+import { extractPaymentInstructionsFromIntent } from "@/lib/scalev/mappers";
+import { loadInitialPublicStatus } from "@/lib/scalev/reconcile";
 import { getScalevConfig } from "@/lib/scalev/config";
 import { groupScalevOrderVariants } from "@/lib/scalev/order-variants";
 import type {
@@ -160,6 +162,22 @@ async function compensateFailedAttempt(
       paymentOrderId: context.order.payment_order_id,
       error,
     });
+  }
+}
+
+async function loadInitialStatusForResponse(
+  orderId: string,
+  paymentInstructions: Parameters<typeof loadInitialPublicStatus>[1]
+) {
+  try {
+    return (await loadInitialPublicStatus(orderId, paymentInstructions)) ?? undefined;
+  } catch (error) {
+    // Best effort: the status page falls back to loading it itself.
+    console.error("[Checkout] Initial status could not be loaded", {
+      orderId,
+      error,
+    });
+    return undefined;
   }
 }
 
@@ -411,9 +429,13 @@ async function runCheckoutAttempt(input: {
         );
       }
 
-      const statusSession = await createOrderStatusSession({
-        orderId: order.id,
-      });
+      const [statusSession, initialStatus] = await Promise.all([
+        createOrderStatusSession({ orderId: order.id }),
+        loadInitialStatusForResponse(
+          order.id,
+          extractPaymentInstructionsFromIntent(paymentIntent)
+        ),
+      ]);
       context.completed = true;
       return {
         success: true,
@@ -425,6 +447,7 @@ async function runCheckoutAttempt(input: {
           statusSessionId: statusSession.id,
           paymentMethod: checkout.paymentMethod,
           subPaymentMethod: checkout.subPaymentMethod,
+          ...(initialStatus ? { initialStatus } : {}),
         },
         statusSession,
       };
@@ -579,6 +602,14 @@ export async function createScalevCheckout(
         );
       }
 
+      // The method check and the catalog sync both wait on Scalev and do not
+      // depend on each other, so they run together.
+      const mappingsPromise = Promise.all(
+        services.map((service) => ensureScalevServiceMapping(service))
+      ).then(
+        (value) => ({ ok: true as const, value }),
+        (error: unknown) => ({ ok: false as const, error })
+      );
       const availability = await getScalevCheckoutAvailability();
       const methodAllowed = availability.paymentMethods.includes(
         checkout.paymentMethod
@@ -596,14 +627,11 @@ export async function createScalevCheckout(
         );
       }
 
-      try {
-        mappings = await Promise.all(
-          services.map((service) => ensureScalevServiceMapping(service))
-        );
-      } catch (error) {
+      const mappingResult = await mappingsPromise;
+      if (!mappingResult.ok) {
         console.error(
           "[Scalev] Catalog synchronization failed before checkout:",
-          error
+          mappingResult.error
         );
         return failure(
           "Gagal menyiapkan layanan untuk pembayaran. Silakan coba lagi.",
@@ -611,6 +639,7 @@ export async function createScalevCheckout(
           502
         );
       }
+      mappings = mappingResult.value;
     }
 
     return await runCheckoutAttempt({

@@ -435,6 +435,8 @@ describe("CartCheckoutClient", () => {
       cartItemIds: ["cart-1", "cart-2"],
       createdAt: expect.any(Number),
     });
-    expect(popup.close).toHaveBeenCalled();
+    // QRIS lands on our own QR page in one navigation: no popup at all.
+    expect(window.open).not.toHaveBeenCalled();
+    expect(popup.close).not.toHaveBeenCalled();
   });
 });

@@ -2,7 +2,9 @@ import {
   type PublicOrderPaymentInstructions,
   type PublicOrderStatusPayload,
   type PublicOrderVoucherPayload,
+  type ScalevGatewayPaymentInfo,
   type ScalevNormalizedPaymentStatus,
+  type ScalevPaymentIntentResponse,
   type ScalevPaymentSnapshot,
   type ScalevPaymentStatusResponse,
   type ScalevSettlementStatusResponse,
@@ -168,6 +170,32 @@ function extractScalevPaymentInstructions(
     expiresAt: xenditProps?.expires_at ?? info.expired_at ?? null,
     channelCode: xenditQr?.channel_code ?? info.payment_gateway ?? null,
   };
+}
+
+/**
+ * The payment-intent response carries the same gateway payload that
+ * check-payment returns as pg_payment_info, either flat or nested. Reading it
+ * here lets create-payment hand the buyer a QR without a second Scalev call.
+ */
+export function extractPaymentInstructionsFromIntent(
+  intent: ScalevPaymentIntentResponse | null | undefined
+): PublicOrderPaymentInstructions | undefined {
+  if (!intent) {
+    return undefined;
+  }
+
+  const nested = intent.pg_payment_info;
+  const info = (
+    nested && typeof nested === "object" ? nested : intent
+  ) as ScalevGatewayPaymentInfo;
+  const instructions = extractScalevPaymentInstructions({
+    pg_payment_info: {
+      ...info,
+      amount: typeof info.amount === "number" ? info.amount : null,
+    },
+  });
+
+  return instructions;
 }
 
 export function buildPaymentSnapshot(

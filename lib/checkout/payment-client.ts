@@ -2,6 +2,7 @@ import type {
   ScalevCheckoutRequest,
   ScalevCreatePaymentResponse,
 } from "@/lib/scalev/types";
+import { saveInitialStatus } from "@/lib/checkout/initial-status";
 import { isScalevHostedPublicOrderUrl } from "@/lib/scalev/urls";
 
 export const POPUP_BLOCKED_MESSAGE =
@@ -23,7 +24,13 @@ export async function submitCheckoutPayment({
   request,
   onPopupBlocked,
 }: SubmitCheckoutPaymentOptions): Promise<CompletedPayment> {
-  const paymentWindow = window.open(PAYMENT_REDIRECTING_PATH, "_blank");
+  // QRIS shows its QR on our own status page, so there is no payment page to
+  // open: no popup, no iOS popup-blocking risk, and one navigation in total.
+  // Other methods keep the popup, which has to open inside the click handler.
+  const needsPaymentWindow = request.paymentMethod !== "qris";
+  const paymentWindow = needsPaymentWindow
+    ? window.open(PAYMENT_REDIRECTING_PATH, "_blank")
+    : null;
 
   try {
     const response = await fetch("/api/scalev/create-payment", {
@@ -42,6 +49,10 @@ export async function submitCheckoutPayment({
       throw new Error(result.error || "Gagal membuat pembayaran.");
     }
 
+    if (result.initialStatus) {
+      saveInitialStatus(result.statusSessionId, result.initialStatus);
+    }
+
     if (result.complimentary) {
       paymentWindow?.close();
       return {
@@ -55,7 +66,8 @@ export async function submitCheckoutPayment({
       throw new Error(result.error || "Gagal membuat pembayaran.");
     }
 
-    const shouldOpenPaymentWindow = !isScalevHostedPublicOrderUrl(paymentLink);
+    const shouldOpenPaymentWindow =
+      needsPaymentWindow && !isScalevHostedPublicOrderUrl(paymentLink);
     if (paymentWindow && shouldOpenPaymentWindow) {
       paymentWindow.location.href = paymentLink;
     } else if (paymentWindow) {

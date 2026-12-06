@@ -2,6 +2,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import CheckoutSuccessPage from "@/app/checkout/success/page";
 import { ToastProvider } from "@/context/ToastContext";
+import {
+  readInitialStatus,
+  saveInitialStatus,
+} from "@/lib/checkout/initial-status";
 import { useCartStore } from "@/store/cart-store";
 
 const push = vi.fn();
@@ -751,6 +755,86 @@ describe("CheckoutSuccessPage", () => {
     });
   });
 });
+
+describe("CheckoutSuccessPage initial status handoff", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    push.mockReset();
+    localStorage.clear();
+    sessionStorage.clear();
+    useCartStore.setState({ items: [], pendingCheckout: null });
+  });
+
+  const seeded = {
+    status: "pending",
+    orderId: "KSP-123",
+    paymentStatus: "PENDING",
+    paymentMethod: "qris",
+    paymentLink: "https://app.scalev.id/order/public/secret-token",
+    paymentInstructions: {
+      kind: "qris",
+      qrString: "00020101021226TESTQRSTRING6304ABCD",
+      amount: 10000,
+      expiresAt: "2027-03-12T04:05:55.854402Z",
+      channelCode: "DURIANPAY",
+    },
+  };
+
+  test("paints the QR from create-payment before the first status poll returns", async () => {
+    saveInitialStatus("status-session-1", seeded as never);
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    expect(screen.getByText("Scan QRIS untuk membayar")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Memuat status pembayaran...")
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Buka Halaman Pembayaran" })
+    ).toBeInTheDocument();
+  });
+
+  test("still confirms with the server and drops the handoff once it answers", async () => {
+    saveInitialStatus("status-session-1", seeded as never);
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => seeded,
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(readInitialStatus("status-session-1", "KSP-123")).toBeNull()
+    );
+  });
+
+  test("shows the loading screen when nothing was handed over", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+
+    render(
+      <ToastProvider>
+        <CheckoutSuccessPage />
+      </ToastProvider>
+    );
+
+    expect(
+      screen.getByText("Memuat status pembayaran...")
+    ).toBeInTheDocument();
+  });
+});
+
 
 describe("CheckoutSuccessPage virtual account", () => {
   beforeEach(() => {

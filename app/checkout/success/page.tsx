@@ -21,9 +21,12 @@ import {
   qrisDownloadFilename,
   triggerPngDownload,
 } from "@/lib/checkout/download-qris";
+import {
+  clearInitialStatus,
+  readInitialStatus,
+} from "@/lib/checkout/initial-status";
 import { formatCurrency } from "@/lib/constants";
 import { formatJakartaPaymentDeadline, formatVoucherExpiryDate } from "@/lib/format-date";
-import { downloadPDF, generateVoucherPDF } from "@/lib/pdf";
 import {
   paymentMethodLabel,
   vaBankLabel,
@@ -205,8 +208,17 @@ function SuccessContent() {
   const clearPendingCheckout = useCartStore((state) => state.clearPendingCheckout);
   const hasValidAccessLink = Boolean(orderId && statusSessionId);
 
-  const [payload, setPayload] = useState<PublicOrderStatusPayload | null>(null);
-  const [isLoading, setIsLoading] = useState(hasValidAccessLink);
+  // create-payment hands over a first payload (QR included) so the buyer sees
+  // the payment screen at once; the first poll below then confirms it.
+  const [initialPayload] = useState(() =>
+    hasValidAccessLink ? readInitialStatus(statusSessionId, orderId) : null
+  );
+  const [payload, setPayload] = useState<PublicOrderStatusPayload | null>(
+    initialPayload
+  );
+  const [isLoading, setIsLoading] = useState(
+    hasValidAccessLink && !initialPayload
+  );
   const [error, setError] = useState<string | null>(
     hasValidAccessLink ? null : INVALID_LINK_MESSAGE
   );
@@ -263,6 +275,7 @@ function SuccessContent() {
         setPayload(result);
         setError(null);
         setIsLoading(false);
+        clearInitialStatus(statusSessionId);
 
         if (result.status === "completed" || result.status === "failed") {
           if (
@@ -298,7 +311,7 @@ function SuccessContent() {
       cancelled = true;
       if (timeoutId) clearTimeout(timeoutId);
     };
-  }, [fetchStatus, hasValidAccessLink, refreshKey]);
+  }, [fetchStatus, hasValidAccessLink, refreshKey, statusSessionId]);
 
   useEffect(() => {
     if (!orderId || !payload) {
@@ -326,6 +339,8 @@ function SuccessContent() {
 
   const handleDownloadPDF = async (voucher: PublicVoucher) => {
     try {
+      // jsPDF is heavy and only needed on download, so it loads on demand.
+      const { downloadPDF, generateVoucherPDF } = await import("@/lib/pdf");
       const blob = await generateVoucherPDF({
         code: voucher.voucherCode,
         serviceName: voucher.serviceName,
