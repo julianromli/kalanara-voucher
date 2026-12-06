@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import { Clock, ChevronLeft, Gift, Star, Calendar } from "lucide-react";
+import { Clock, ChevronLeft, Gift, Calendar } from "lucide-react";
 import { formatCurrency, APP_CONFIG } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { AddToCartButton } from "@/components/add-to-cart-button";
@@ -178,11 +178,6 @@ export default async function VoucherDetailPage({ params }: PageProps) {
                       </s>
                     ) : null}
                   </p>
-                </div>
-                <div className="flex items-center gap-1 text-accent">
-                  {[...Array(5)].map((_, index) => (
-                    <Star key={index} size={16} className="fill-current" />
-                  ))}
                 </div>
               </div>
 

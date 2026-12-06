@@ -79,13 +79,13 @@ export default async function LandingPage() {
                 {hero.titleLine1}
                 <br />
                 {hero.titleLine2Before}{" "}
-                <em className="not-italic font-semibold text-gold">{hero.titleEmphasis}</em>
+                <em className="t-emphasis">{hero.titleEmphasis}</em>
               </h1>
               <p className="t-lede mb-10 text-base text-primary-foreground/85 sm:text-lg md:text-xl">
                 {hero.description}
               </p>
               <div className="flex w-full flex-col items-stretch gap-3 sm:w-auto sm:flex-row sm:items-center sm:gap-6">
-                <a href="#services" className="btn-gold px-7 py-3.5 text-base sm:text-lg">
+                <a href="#services" className="btn-light px-7 py-3.5 text-base sm:text-lg">
                   {hero.primaryCta}
                   <HugeiconsIcon icon={ArrowRight01Icon} size={20} aria-hidden />
                 </a>

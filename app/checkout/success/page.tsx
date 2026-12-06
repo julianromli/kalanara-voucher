@@ -553,7 +553,7 @@ function SuccessContent() {
           </div>
 
           {error && !isCompleted && !isFailed ? (
-            <div className="mt-6 rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-foreground">
+            <div className="mt-6 rounded-2xl border border-border bg-muted px-4 py-3 text-sm text-foreground">
               {error}
             </div>
           ) : null}

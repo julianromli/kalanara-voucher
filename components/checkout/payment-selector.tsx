@@ -63,7 +63,7 @@ export function PaymentSelector(props: PaymentSelectorProps) {
         <CreditCard size={20} aria-hidden="true" /> Metode pembayaran
       </h2>
       {paymentConfig?.paymentNotice ? (
-        <div className="mb-4 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-foreground">
+        <div className="mb-4 rounded-xl border border-border bg-muted px-4 py-3 text-sm text-foreground">
           {paymentConfig.paymentNotice}
         </div>
       ) : null}

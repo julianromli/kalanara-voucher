@@ -99,32 +99,11 @@
     --color-shadow-color: var(--shadow-color);
     --color-destructive-foreground: var(--destructive-foreground);
 
-    /* Brand gold semantic aliases (ramp lives in the static block below) */
-    --color-gold: var(--gold);
-    --color-gold-foreground: var(--gold-foreground);
-    --color-gold-text: var(--gold-text);
-    --color-gold-ink: var(--gold-text); /* alias of gold-text */
-    --color-gold-hover: var(--gold-hover);
-    --color-gold-muted: var(--gold-muted);
-}
-
-/* Gold ramp, one hue (H 78) from the Kalanara logomark.
- * The logo's own fill (#e1bf99, oklch 0.825 0.064 70) is light and low chroma,
- * so on screen it reads cream. This ramp keeps the logo's warm family but lifts
- * chroma to 78-91% of the sRGB ceiling per step and sits ~8 deg toward yellow,
- * which is where "gold" lives perceptually. Spread across the ramp: 0 deg. */
-@theme static {
-    --color-gold-50: oklch(0.975 0.02 78); /* #fef5e8 */
-    --color-gold-100: oklch(0.945 0.04 78); /* #fcead0 */
-    --color-gold-200: oklch(0.905 0.075 78); /* #fcdaa8 */
-    --color-gold-300: oklch(0.855 0.115 78); /* #f9c675 hover, 7.75:1 under #23393d ink */
-    --color-gold-400: oklch(0.8 0.13 78); /* #ebb353 fill, 6.44:1 under #23393d ink */
-    --color-gold-500: oklch(0.74 0.135 78); /* #d99f36 gold on dark surfaces */
-    --color-gold-600: oklch(0.64 0.12 78); /* #b48226 large decorative type, underlines */
-    --color-gold-700: oklch(0.5 0.095 78); /* #815b16 text on light, AA */
-    --color-gold-800: oklch(0.42 0.075 78); /* #634716 */
-    --color-gold-900: oklch(0.33 0.052 78); /* #443213 */
-    --color-gold-950: oklch(0.25 0.036 78); /* #2b1f0c */
+    /* On-brand light: the white buttons that sit on brand green (and on white, with a border) */
+    --color-light: var(--light);
+    --color-light-foreground: var(--light-foreground);
+    --color-light-hover: var(--light-hover);
+    --color-light-pressed: var(--light-pressed);
 }
 
 :root {
@@ -156,13 +135,12 @@
     --input: oklch(0.9731 0 0); /* neutral #f6f6f6 */
     --ring: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
 
-    /* Brand gold roles, mapped onto the ramp above */
-    --gold: var(--color-gold-400); /* fills, buttons, gold on brand green (6.44:1 / 6.44:1) */
-    --gold-foreground: var(--primary); /* #23393d ink on the gold fill */
-    --gold-text: var(--color-gold-700); /* #815b16, 5.95:1 on #fcfcfc, 5.76:1 on sand-50 */
-    --gold-ink: var(--gold-text);
-    --gold-hover: var(--color-gold-300);
-    --gold-muted: color-mix(in oklch, var(--color-gold-200) 30%, var(--background));
+    /* Light button: near-white fill (same white as --background), green text.
+     * Constant in both themes because it sits on brand green. 11.87:1 text on fill. */
+    --light: oklch(0.9911 0 0); /* #fcfcfc */
+    --light-foreground: var(--primary); /* #23393d */
+    --light-hover: color-mix(in oklch, var(--primary) 8%, var(--light));
+    --light-pressed: color-mix(in oklch, var(--primary) 14%, var(--light));
 
     /* Strong ease-out for anything the user causes */
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -241,13 +219,6 @@
     --border: oklch(0.2809 0 0); /* neutral #292929 */
     --input: oklch(0.2603 0 0); /* neutral #242424 */
     --ring: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
-
-    --gold: var(--color-gold-400); /* 9.91:1 on #121212 */
-    --gold-foreground: var(--primary);
-    --gold-text: var(--color-gold-500); /* #d99f36, 8.0:1 on #121212, keeps chroma */
-    --gold-ink: var(--gold-text);
-    --gold-hover: var(--color-gold-300);
-    --gold-muted: var(--color-gold-950);
 
     /* Chart colors - spa-inspired dark */
     --chart-1: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
@@ -348,7 +319,7 @@
             135deg,
             var(--color-sage-600) 0%,
             var(--color-sage-500) 50%,
-            var(--gold-text) 100%
+            var(--color-sage-700) 100%
         );
         -webkit-background-clip: text;
         -webkit-text-fill-color: transparent;
@@ -654,8 +625,9 @@
     text-wrap: pretty;
 }
 
-/* Accent primary: the one gold action per surface (gold-400 fill, green ink, 6.4:1) */
-.btn-gold {
+/* Light button: white fill, green text. Sits on brand green panels and, with its
+ * 1px border, on white. The one light action per surface. */
+.btn-light {
     display: inline-flex;
     min-height: 2.75rem;
     max-width: 100%;
@@ -663,35 +635,47 @@
     justify-content: center;
     gap: 0.5rem;
     border-radius: var(--radius-lg);
-    background-color: var(--gold);
+    border: 1px solid color-mix(in oklch, var(--primary) 18%, var(--light));
+    background-color: var(--light);
     padding: 0.75rem 1.5rem;
     font-size: 1rem;
     font-weight: 500;
     letter-spacing: -0.01em;
-    color: var(--gold-foreground);
-    box-shadow: 0 0 0 1px oklch(0 0 0 / 0.08), 0 1px 2px 0 oklch(0 0 0 / 0.12);
+    color: var(--light-foreground);
+    box-shadow: 0 1px 2px 0 oklch(0 0 0 / 0.12);
     touch-action: manipulation;
     transition:
         background-color 150ms var(--ease-out),
         transform 160ms var(--ease-out);
 }
 
-.btn-gold:focus-visible {
-    /* Neutral two-tone ring: dark outline plus a background-colored gap, so it
-     * reads on the light page and on brand-green panels. Never gold. */
+.btn-light:focus-visible {
+    /* Neutral two-tone ring: dark outline plus a gap in the page white, so it
+     * reads on the light page and on brand-green panels. */
     outline: 2px solid var(--foreground);
     outline-offset: 2px;
     box-shadow: 0 0 0 2px var(--background);
 }
 
-.btn-gold:active {
+.btn-light:active {
+    background-color: var(--light-pressed);
     transform: scale(0.97);
 }
 
 @media (hover: hover) and (pointer: fine) {
-    .btn-gold:hover {
-        background-color: var(--gold-hover);
+    .btn-light:hover {
+        background-color: var(--light-hover);
     }
+}
+
+/* Emphasis inside a heading: no color, a thin underline in the text color */
+.t-emphasis {
+    font-style: normal;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklch, currentColor 45%, transparent);
+    text-decoration-thickness: 0.06em;
+    text-underline-offset: 0.16em;
+    text-decoration-skip-ink: auto;
 }
 
 /* Raised card on a tinted ground: ring + crisp drop, no big blur */
@@ -722,7 +706,10 @@
 
 @media (hover: hover) and (pointer: fine) {
     .footer-link:hover {
-        color: var(--gold-text);
+        color: var(--primary);
+        text-decoration: underline;
+        text-decoration-thickness: 0.06em;
+        text-underline-offset: 0.2em;
     }
 }
 
@@ -806,7 +793,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .btn-gold:active {
+    .btn-light:active {
         transform: none;
     }
 }

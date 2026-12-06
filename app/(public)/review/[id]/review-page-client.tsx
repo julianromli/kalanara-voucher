@@ -159,7 +159,7 @@ export function ReviewPageClient({
                     size={40}
                     className={`transition-colors ${
                       star <= (hoverRating || rating)
-                        ? "text-accent fill-accent"
+                        ? "text-primary fill-primary"
                         : "text-muted-foreground/30"
                     }`}
                   />

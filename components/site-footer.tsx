@@ -38,13 +38,13 @@ export function SiteFooter({ copy }: SiteFooterProps) {
           <div className="flex max-w-2xl flex-col gap-4">
             <h2 className="t-title text-4xl md:text-5xl md:leading-[1.08] md:tracking-[-0.03em]">
               {copy.ctaTitleBefore}{" "}
-              <em className="not-italic font-semibold text-gold">{copy.ctaEmphasis}</em>
+              <em className="t-emphasis">{copy.ctaEmphasis}</em>
             </h2>
             <p className="t-lede text-lg text-primary-foreground/80">
               {copy.ctaDescription}
             </p>
           </div>
-          <Link href="/#services" className="btn-gold self-start lg:self-end">
+          <Link href="/#services" className="btn-light self-start lg:self-end">
             {copy.ctaButton}
             <HugeiconsIcon icon={ArrowRight01Icon} size={20} aria-hidden />
           </Link>

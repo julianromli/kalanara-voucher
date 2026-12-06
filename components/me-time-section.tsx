@@ -12,12 +12,12 @@ export function MeTimeSection({ copy }: MeTimeSectionProps) {
     <section
       id="me-time-gift"
       aria-labelledby="me-time-title"
-      className="scroll-mt-36 bg-sand-50 py-20 dark:bg-card md:py-28"
+      className="scroll-mt-36 border-t border-border bg-background py-20 md:py-28"
     >
       <SiteContainer>
         <div className="grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
           <div className="flex max-w-prose flex-col lg:sticky lg:top-36 lg:self-start">
-            <p className="t-kicker mb-2 text-gold-text">
+            <p className="t-kicker mb-2 text-primary">
               {copy.eyebrow}
             </p>
             <h2
@@ -25,7 +25,7 @@ export function MeTimeSection({ copy }: MeTimeSectionProps) {
               className="t-title mb-4 text-3xl text-foreground sm:text-4xl"
             >
               {copy.titleBefore}{" "}
-              <em className="not-italic font-semibold text-gold-text">
+              <em className="t-emphasis text-primary">
                 {copy.titleEmphasis}
               </em>
             </h2>
@@ -56,7 +56,7 @@ export function MeTimeSection({ copy }: MeTimeSectionProps) {
               </p>
               <h3 className="t-title text-2xl tracking-[-0.01em] leading-[1.25] sm:text-3xl sm:leading-[1.2] sm:tracking-[-0.02em] md:text-4xl md:leading-[1.15]">
                 {copy.ctaTitleBefore}{" "}
-                <em className="not-italic font-semibold text-gold">{copy.ctaTitleEmphasis}</em>
+                <em className="t-emphasis">{copy.ctaTitleEmphasis}</em>
                 {/^[.,;:!?]/.test(copy.ctaTitleAfter) ? "" : " "}
                 {copy.ctaTitleAfter}
               </h3>
@@ -68,7 +68,7 @@ export function MeTimeSection({ copy }: MeTimeSectionProps) {
                   {copy.ctaHighlight}
                 </p>
               </div>
-              <a href="#services" className="btn-gold">
+              <a href="#services" className="btn-light">
                 {copy.ctaButton}
                 <HugeiconsIcon icon={ArrowRight01Icon} size={20} aria-hidden />
               </a>

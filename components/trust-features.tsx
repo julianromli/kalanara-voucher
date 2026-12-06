@@ -44,7 +44,7 @@ const TrustFeatures = ({ copy }: TrustFeaturesProps) => {
                   <HugeiconsIcon
                     icon={TRUST_ICONS[index] ?? Sent02Icon}
                     size={22}
-                    className="text-gold"
+                    className="text-primary-foreground"
                     aria-hidden
                   />
                   {feature.title}
