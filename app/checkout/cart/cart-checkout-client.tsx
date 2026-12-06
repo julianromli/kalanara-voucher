@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { usePrefetchPaymentStatus } from "@/hooks/use-prefetch-payment-status";
 import { useFieldArray, useForm, type SubmitErrorHandler } from "react-hook-form";
 import { ChevronLeft, Loader2, ShoppingBag, Trash2 } from "lucide-react";
 import { CustomerFields } from "@/components/checkout/customer-fields";
@@ -56,6 +57,7 @@ interface CartCheckoutClientProps {
 
 export function CartCheckoutClient({ initialPaymentConfig }: CartCheckoutClientProps) {
   const router = useRouter();
+  usePrefetchPaymentStatus();
   const { showToast } = useToast();
   const { announcementRef, announce: announceToScreenReader } = useScreenReaderAnnouncement();
   const items = useCartStore((state) => state.items);

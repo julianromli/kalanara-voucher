@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { usePrefetchPaymentStatus } from "@/hooks/use-prefetch-payment-status";
 import { type SubmitErrorHandler, useForm } from "react-hook-form";
 import { ChevronLeft, Gift } from "lucide-react";
 import { CustomerFields } from "@/components/checkout/customer-fields";
@@ -59,6 +60,7 @@ export function CheckoutPageClient({
   initialPaymentConfig,
 }: CheckoutPageClientProps) {
   const router = useRouter();
+  usePrefetchPaymentStatus();
   const { showToast } = useToast();
   const { announcementRef, announce } = useScreenReaderAnnouncement();
   const [isProcessing, setIsProcessing] = useState(false);
