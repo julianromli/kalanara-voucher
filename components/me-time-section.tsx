@@ -16,20 +16,20 @@ export function MeTimeSection({ copy }: MeTimeSectionProps) {
     >
       <SiteContainer>
         <div className="grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
-          <div className="flex max-w-xl flex-col gap-4 lg:sticky lg:top-36 lg:self-start">
-            <p className="text-xs font-medium uppercase tracking-[0.2em] text-gold-ink">
+          <div className="flex max-w-prose flex-col lg:sticky lg:top-36 lg:self-start">
+            <p className="t-kicker mb-2 text-gold-ink">
               {copy.eyebrow}
             </p>
             <h2
               id="me-time-title"
-              className="font-serif text-3xl font-medium leading-tight text-foreground text-balance sm:text-4xl"
+              className="t-title mb-4 text-3xl text-foreground sm:text-4xl"
             >
               {copy.titleBefore}{" "}
-              <em className="italic text-primary dark:text-gold-ink">
+              <em className="not-italic font-semibold text-gold-ink">
                 {copy.titleEmphasis}
               </em>
             </h2>
-            <p className="text-lg leading-relaxed text-foreground/70 text-pretty">
+            <p className="t-lede text-lg text-foreground/70">
               {copy.description}
             </p>
           </div>
@@ -38,7 +38,7 @@ export function MeTimeSection({ copy }: MeTimeSectionProps) {
             {copy.personas.map((persona, index) => (
               <li key={`${persona.label}-${index}`} className="py-6 sm:py-8">
                 <blockquote>
-                  <p className="font-serif text-xl leading-snug text-foreground text-pretty sm:text-2xl">
+                  <p className="text-xl font-medium leading-[1.35] tracking-[-0.01em] text-foreground text-pretty sm:text-2xl">
                     {persona.quote}
                   </p>
                 </blockquote>
@@ -50,18 +50,19 @@ export function MeTimeSection({ copy }: MeTimeSectionProps) {
 
         <div className="mt-20 rounded-xl bg-primary px-6 py-10 text-primary-foreground sm:px-10 md:mt-28 md:px-14 md:py-14">
           <div className="grid gap-8 lg:grid-cols-2 lg:items-end lg:gap-16">
-            <div className="flex flex-col gap-4">
-              <p className="text-xs font-medium uppercase tracking-[0.2em] text-primary-foreground/70">
+            <div className="flex flex-col">
+              <p className="t-kicker mb-2 text-primary-foreground/70">
                 {copy.ctaEyebrow}
               </p>
-              <h3 className="font-serif text-2xl font-medium leading-tight text-balance sm:text-3xl md:text-4xl">
+              <h3 className="t-title text-2xl tracking-[-0.01em] leading-[1.25] sm:text-3xl sm:leading-[1.2] sm:tracking-[-0.02em] md:text-4xl md:leading-[1.15]">
                 {copy.ctaTitleBefore}{" "}
-                <em className="italic text-gold">{copy.ctaTitleEmphasis}</em>{" "}
+                <em className="not-italic font-semibold text-gold">{copy.ctaTitleEmphasis}</em>
+                {/^[.,;:!?]/.test(copy.ctaTitleAfter) ? "" : " "}
                 {copy.ctaTitleAfter}
               </h3>
             </div>
             <div className="flex flex-col items-start gap-6">
-              <div className="flex flex-col gap-3 text-base leading-relaxed text-primary-foreground/80 md:text-lg">
+              <div className="flex max-w-prose flex-col gap-3 text-base leading-[1.55] text-primary-foreground/80 md:text-lg">
                 <p className="text-pretty">{copy.ctaBody}</p>
                 <p className="font-medium text-primary-foreground">
                   {copy.ctaHighlight}

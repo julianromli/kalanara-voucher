@@ -246,7 +246,7 @@ function DirectoryTable({
                 </td>
                 <td className="px-4 py-2.5 text-sm tabular-nums">{row.stampCount}</td>
                 <td className="px-4 py-2.5 text-sm text-muted-foreground">
-                  {row.lastVisitAt ? formatMemberDate(row.lastVisitAt) : "—"}
+                  {row.lastVisitAt ? formatMemberDate(row.lastVisitAt) : "Belum ada"}
                 </td>
                 <td className="hidden px-4 py-2.5 text-sm text-muted-foreground xl:table-cell">
                   {formatMemberDate(row.createdAt)}

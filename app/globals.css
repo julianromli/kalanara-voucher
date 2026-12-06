@@ -7,7 +7,6 @@
     --color-background: var(--background);
     --color-foreground: var(--foreground);
     --font-sans: var(--font-outfit), sans-serif;
-    --font-serif: var(--font-playfair), ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
     --font-mono: var(--font-geist-mono), monospace;
 
     /* Sage Color Palette - Organic spa greens */
@@ -162,7 +161,6 @@
     --sidebar-ring: oklch(0.8348 0.1302 160.908); /* teal #72e3ad */
     --destructive-foreground: oklch(0.9934 0.0032 17.2118); /* near-white #fffcfc */
     --font-sans: var(--font-outfit), sans-serif;
-    --font-serif: var(--font-playfair), ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
     --font-mono: var(--font-geist-mono), monospace;
     --shadow-color: #000000;
     --shadow-opacity: 0.17;
@@ -243,7 +241,6 @@
     --destructive-foreground: oklch(0.9368 0.0045 34.3092); /* near-white #ede9e8 */
     --radius: 0.5rem;
     --font-sans: var(--font-outfit), sans-serif;
-    --font-serif: var(--font-playfair), ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
     --font-mono: var(--font-geist-mono), monospace;
     --shadow-color: #000000;
     --shadow-opacity: 0.17;
@@ -280,6 +277,7 @@
 
     html {
         scroll-behavior: smooth;
+        font-synthesis: none;
     }
 
     body {
@@ -599,6 +597,35 @@
 /*
  * Landing page roles. Unlayered for the same reason as .admin-surface.
  */
+
+
+/* Outfit landing type roles. Values from emil-typography. */
+.t-kicker {
+    font-size: 0.75rem; /* 12px, below nearby sentence-case text */
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.t-display {
+    font-weight: 600;
+    line-height: 1.08; /* 48px and up */
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+}
+
+.t-title {
+    font-weight: 600;
+    line-height: 1.15; /* 28-40px page titles */
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+}
+
+.t-lede {
+    max-width: 65ch;
+    line-height: 1.55;
+    text-wrap: pretty;
+}
 
 /* Accent primary: the one gold action per surface (logo gold, green text, 7.0:1) */
 .btn-gold {

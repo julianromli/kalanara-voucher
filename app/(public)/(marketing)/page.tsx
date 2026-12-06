@@ -72,16 +72,16 @@ export default async function LandingPage() {
         <div className="relative z-10 w-full pt-20">
           <SiteContainer>
             <div className="flex max-w-3xl flex-col items-start">
-              <p className="mb-6 text-xs uppercase tracking-[0.3em] text-primary-foreground/75 md:text-sm">
+              <p className="t-kicker mb-2 text-primary-foreground/75">
                 {hero.eyebrow}
               </p>
-              <h1 className="mb-8 max-w-2xl font-serif text-[2.625rem] font-medium min-[400px]:text-5xl leading-[1.08] text-primary-foreground text-balance sm:text-6xl xl:text-7xl">
+              <h1 className="t-display mb-4 max-w-2xl text-[2.625rem] leading-[1.15] tracking-[-0.02em] text-primary-foreground min-[400px]:text-5xl min-[400px]:leading-[1.08] min-[400px]:tracking-[-0.03em] sm:text-6xl xl:text-7xl">
                 {hero.titleLine1}
                 <br />
                 {hero.titleLine2Before}{" "}
-                <em className="italic text-gold">{hero.titleEmphasis}</em>
+                <em className="not-italic font-semibold text-gold">{hero.titleEmphasis}</em>
               </h1>
-              <p className="mb-10 max-w-xl text-base leading-relaxed text-primary-foreground/85 text-pretty sm:text-lg md:text-xl">
+              <p className="t-lede mb-10 text-base text-primary-foreground/85 sm:text-lg md:text-xl">
                 {hero.description}
               </p>
               <div className="flex w-full flex-col items-stretch gap-3 sm:w-auto sm:flex-row sm:items-center sm:gap-6">
@@ -91,7 +91,7 @@ export default async function LandingPage() {
                 </a>
                 <Link
                   href="/verify"
-                  className="inline-flex min-h-11 items-center justify-center text-base font-medium text-primary-foreground underline decoration-primary-foreground/40 underline-offset-4 transition-[text-decoration-color] duration-150 hover:decoration-primary-foreground"
+                  className="inline-flex min-h-11 items-center justify-center text-base font-medium text-primary-foreground underline decoration-primary-foreground/40 decoration-[0.09em] underline-offset-[0.2em] [text-decoration-skip-ink:auto] transition-[text-decoration-color] duration-150 hover:decoration-primary-foreground"
                 >
                   {hero.secondaryCta}
                 </Link>

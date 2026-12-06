@@ -29,7 +29,7 @@ const TrustFeatures = ({ copy }: TrustFeaturesProps) => {
         <div className="grid gap-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-16">
           <h2
             id="trust-title"
-            className="font-serif text-3xl font-medium leading-tight text-balance sm:text-4xl"
+            className="t-title text-3xl sm:text-4xl"
           >
             {copy.title}
           </h2>
@@ -49,7 +49,7 @@ const TrustFeatures = ({ copy }: TrustFeaturesProps) => {
                   />
                   {feature.title}
                 </dt>
-                <dd className="text-sm leading-relaxed text-primary-foreground/75 text-pretty">
+                <dd className="text-sm leading-[1.55] text-primary-foreground/75 text-pretty">
                   {feature.description}
                 </dd>
               </div>

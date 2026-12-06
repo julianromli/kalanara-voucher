@@ -33,14 +33,14 @@ export function ServicesSection({ services, copy }: ServicesSectionProps) {
       className="scroll-mt-36 bg-background py-20 md:py-28"
     >
       <SiteContainer>
-        <div className="mb-10 flex max-w-2xl flex-col gap-3 md:mb-14">
+        <div className="mb-10 flex max-w-prose flex-col md:mb-14">
           <h2
             id="services-title"
-            className="font-serif text-3xl font-medium leading-tight text-foreground text-balance sm:text-4xl"
+            className="t-title text-3xl text-foreground sm:text-4xl"
           >
             {copy.title}
           </h2>
-          <p className="text-base leading-relaxed text-foreground/70 text-pretty">
+          <p className="t-lede mt-4 text-base text-foreground/70">
             {copy.description}
           </p>
         </div>
@@ -116,11 +116,11 @@ function ServiceItem({ service }: { service: Service }) {
             {service.duration} menit
           </span>
         </p>
-        <h3 className="mt-1.5 text-xl font-medium text-foreground text-balance break-words">
+        <h3 className="mt-1.5 text-xl font-semibold leading-snug tracking-[-0.01em] text-foreground text-balance break-words">
           {name}
         </h3>
         {body ? (
-          <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-foreground/70 text-pretty">
+          <p className="mt-2 line-clamp-2 text-sm leading-[1.55] text-foreground/70 text-pretty break-words">
             {body}
           </p>
         ) : null}

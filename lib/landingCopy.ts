@@ -192,15 +192,15 @@ export const DEFAULT_LANDING_COPY: LandingCopy = {
       },
       {
         quote: "“Aku sendiri juga udah lama nggak punya me-time. Ini saatnya.”",
-        label: "Karena merawat diri bukan kemewahan — itu kebutuhan",
+        label: "Karena merawat diri bukan kemewahan, tapi kebutuhan",
       },
     ],
     ctaEyebrow: "Yang kamu rasakan, bukan cuma kamu",
     ctaTitleBefore: "Semua orang butuh waktu untuk",
     ctaTitleEmphasis: "benar-benar istirahat",
-    ctaTitleAfter: "— bukan sekadar libur.",
+    ctaTitleAfter: ", bukan sekadar libur.",
     ctaBody:
-      "Dan hadiah terbaik yang bisa kamu berikan adalah waktu — waktu yang diisi dengan ketenangan, bukan kesibukan.",
+      "Dan hadiah terbaik yang bisa kamu berikan adalah waktu: waktu yang diisi dengan ketenangan, bukan kesibukan.",
     ctaHighlight: "Biar kami yang urus sisanya.",
     ctaButton: "Lihat Pilihan Gift Voucher",
   },
@@ -214,7 +214,7 @@ export const DEFAULT_LANDING_COPY: LandingCopy = {
     titleBefore: "500+ Perempuan sudah merasakannya.",
     titleEmphasis: "Kamu bisa juga.",
     description:
-      "Hadiah yang paling diingat adalah yang terasa paling personal — bukan yang paling mahal.",
+      "Hadiah yang paling diingat adalah yang terasa paling personal, bukan yang paling mahal.",
   },
   trust: {
     title: "Kenapa Pilih Kami",

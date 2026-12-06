@@ -26,7 +26,7 @@ const AUDIT_FIELD_LABEL: Record<MemberProfileAuditRow["field"], string> = {
 };
 
 function formatAuditValue(field: MemberProfileAuditRow["field"], value: string | null) {
-  if (value == null || value === "") return "—";
+  if (value == null || value === "") return "Belum ada";
   if (field === "phone") return formatBuyerPhone(value) || value;
   if (field === "birth_date") return formatMemberDate(value);
   if (field === "wa_consent") return value === "true" ? "Ya" : "Tidak";

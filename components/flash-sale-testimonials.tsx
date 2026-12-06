@@ -25,15 +25,15 @@ export function FlashSaleTestimonials({
       className="scroll-mt-36 bg-sand-50 py-20 dark:bg-card md:py-28"
     >
       <SiteContainer>
-        <div className="mb-10 flex max-w-2xl flex-col gap-3 md:mb-14">
+        <div className="mb-10 flex max-w-prose flex-col md:mb-14">
           <h2
             id="testimonials-title"
-            className="font-serif text-3xl font-medium leading-tight text-foreground text-balance sm:text-4xl"
+            className="t-title text-3xl text-foreground sm:text-4xl"
           >
             {copy.titleBefore}{" "}
-            <em className="italic text-gold-ink">{copy.titleEmphasis}</em>
+            <em className="not-italic font-semibold text-gold-ink">{copy.titleEmphasis}</em>
           </h2>
-          <p className="text-lg leading-relaxed text-foreground/70 text-pretty">
+          <p className="t-lede mt-4 text-lg text-foreground/70">
             {copy.description}
           </p>
         </div>
@@ -52,7 +52,7 @@ export function FlashSaleTestimonials({
                       {t.for_text}
                     </span>
                   ) : null}
-                  <blockquote className="text-lg leading-relaxed text-foreground text-pretty">
+                  <blockquote className="text-lg leading-[1.55] text-foreground text-pretty">
                     <p>“{stripWrappingQuotes(t.quote)}”</p>
                   </blockquote>
                   <figcaption className="mt-auto flex items-center gap-3">

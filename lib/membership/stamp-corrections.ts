@@ -273,9 +273,9 @@ export function stampAuditSummary(row: StampAuditRow): string {
     case "void":
       return `Hapus stamp ${row.serviceName} · ${formatMemberDate(row.visitDate)}`;
     case "service":
-      return `Treatment: ${row.oldValue ?? "—"} → ${row.newValue ?? "—"}`;
+      return `Treatment: ${row.oldValue ?? "Belum ada"} → ${row.newValue ?? "Belum ada"}`;
     case "visit_date":
-      return `Tanggal ${row.serviceName}: ${row.oldValue ? formatMemberDate(row.oldValue) : "—"} → ${row.newValue ? formatMemberDate(row.newValue) : "—"}`;
+      return `Tanggal ${row.serviceName}: ${row.oldValue ? formatMemberDate(row.oldValue) : "Belum ada"} → ${row.newValue ? formatMemberDate(row.newValue) : "Belum ada"}`;
     case "add_past":
       return `Tambah stamp lama ${row.serviceName} · ${formatMemberDate(row.visitDate)}`;
   }

@@ -36,11 +36,11 @@ export function SiteFooter({ copy }: SiteFooterProps) {
       <SiteContainer>
         <div className="grid gap-8 rounded-xl bg-primary px-6 py-10 text-primary-foreground sm:px-10 md:px-14 md:py-14 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
           <div className="flex max-w-2xl flex-col gap-4">
-            <h2 className="font-serif text-4xl font-medium leading-tight text-balance md:text-5xl">
+            <h2 className="t-title text-4xl md:text-5xl md:leading-[1.08] md:tracking-[-0.03em]">
               {copy.ctaTitleBefore}{" "}
-              <em className="italic text-gold">{copy.ctaEmphasis}</em>
+              <em className="not-italic font-semibold text-gold">{copy.ctaEmphasis}</em>
             </h2>
-            <p className="text-lg text-primary-foreground/80 text-pretty">
+            <p className="t-lede text-lg text-primary-foreground/80">
               {copy.ctaDescription}
             </p>
           </div>
