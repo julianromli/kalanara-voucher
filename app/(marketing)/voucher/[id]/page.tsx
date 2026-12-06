@@ -91,7 +91,7 @@ export default async function VoucherDetailPage({ params }: PageProps) {
         >
           <ChevronLeft
             size={20}
-            className="group-hover:-translate-x-1 transition-transform"
+            className="transition-transform duration-150 ease-out group-hover:-translate-x-1 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0"
           />
           <span>Kembali</span>
         </Link>

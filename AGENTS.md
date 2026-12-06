@@ -43,6 +43,8 @@ bunx tsc --noEmit    # TypeScript check (use this, NOT bun run build)
 - Use CSS keyframes defined in `globals.css` (fadeSlideUp, scaleIn, etc.)
 - No scroll-triggered entrances on the public landing: content must render fully without JS
 - Easing: `var(--ease-out)` (`cubic-bezier(0.23, 1, 0.32, 1)`); UI motion stays at or under 300ms
+- Durations come from the `:root` tokens in `globals.css`: `--duration-micro` 80ms, `--duration-quick` 150ms (hover, press, exits), `--duration-fast` 250ms (enters). In Tailwind classes use the matching numbers (`duration-150`, `duration-250`)
+- Name the properties in every `transition`; never `transition-all`. Exits run quicker than enters
 - Stagger delays: `animate-stagger-1` through `animate-stagger-6` (40-320ms), use sparingly
 - Hover effects: `btn-hover-lift`, `card-hover-lift`, `img-hover-zoom` (gated to hover-capable, fine pointers)
 - Palette: brand green (`--primary`), near-black text, white text on green, white backgrounds. No gold accent on the public site. Light action = `btnLightClassName` in `lib/btn-light.ts` (white fill, green text, 1px border); don't repurpose `--accent`

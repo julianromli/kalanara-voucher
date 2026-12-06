@@ -117,10 +117,10 @@ return NextResponse.json({ status: "ok", message: "Already processed" });
 Defined in `globals.css`:
 
 ### Keyframes
-- `fadeSlideUp`, `fadeSlideDown` - Content reveals
+- `fadeSlideUp` - Content reveals
 - `scaleIn` - Modal/card entrances
 - `slideInLeft` - Back button animations
-- `pulse`, `checkmarkPop` - Success indicators
+- `checkmarkPop` - Success indicator
 
 ### Utility Classes
 ```css

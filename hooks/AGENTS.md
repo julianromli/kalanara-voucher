@@ -66,8 +66,7 @@ Defined in `app/globals.css`:
 
 | Class | Effect |
 |-------|--------|
-| `animate-fade-slide-up` | Fade in + slide up 8px, 300ms |
-| `animate-fade-slide-down` | Fade in + slide down 8px, 300ms |
+| `animate-fade-slide-up` | Fade in + slide up 8px, 250ms |
 | `animate-scale-in` | Scale from 0.95 to 1 + fade |
 | `animate-slide-in-left` | Slide in from left 20px |
 | `animate-stagger-1` to `-6` | Delay 40-320ms |

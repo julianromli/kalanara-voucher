@@ -249,7 +249,7 @@ export function VerifyPageClient({ initialCode }: VerifyPageClientProps) {
 
       <div className="max-w-2xl mx-auto px-4 py-12">
         {searchResult ? (
-          <div className="animate-in fade-in slide-in-from-bottom-4 duration-300">
+          <div className="animate-in fade-in slide-in-from-bottom-2 duration-250 ease-out">
             {searchResult.found && searchResult.voucher ? (
               <div className="bg-card rounded-2xl overflow-hidden shadow-spa-lg">
                 {(() => {
