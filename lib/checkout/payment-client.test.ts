@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { readInitialStatus } from "@/lib/checkout/initial-status";
 import {
   POPUP_BLOCKED_MESSAGE,
   submitCheckoutPayment,
@@ -16,6 +17,12 @@ const request: ScalevCheckoutRequest = {
   deliveryMethod: DeliveryMethod.WHATSAPP,
   sendTo: SendTo.RECIPIENT,
   paymentMethod: "qris",
+};
+
+// Wallet and other link-based methods still go through the payment link flow.
+const linkRequest: ScalevCheckoutRequest = {
+  ...request,
+  paymentMethod: "ovo",
 };
 
 function successfulResponse(paymentLink: string) {
@@ -41,6 +48,73 @@ describe("submitCheckoutPayment", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    window.sessionStorage.clear();
+  });
+
+  test("never opens a popup for QRIS and lands on the status page in one step", async () => {
+    const open = vi.fn();
+    const onPopupBlocked = vi.fn();
+    vi.stubGlobal("open", open);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        successfulResponse("https://payments.example.com/session")
+      )
+    );
+
+    await expect(
+      submitCheckoutPayment({ request, onPopupBlocked })
+    ).resolves.toEqual({
+      paymentOrderId: "KSP-123",
+      statusSessionId: "status-1",
+    });
+
+    expect(open).not.toHaveBeenCalled();
+    expect(onPopupBlocked).not.toHaveBeenCalled();
+  });
+
+  test("hands the initial status to the status page", async () => {
+    vi.stubGlobal("open", vi.fn());
+    const initialStatus = {
+      status: "pending",
+      orderId: "KSP-123",
+      paymentStatus: "PENDING",
+      paymentInstructions: { kind: "qris", qrString: "000201010212" },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          success: true,
+          paymentLink: "https://app.scalev.id/order/public/secret",
+          paymentOrderId: "KSP-123",
+          statusSessionId: "status-1",
+          initialStatus,
+        }),
+      })
+    );
+
+    await submitCheckoutPayment({ request, onPopupBlocked: vi.fn() });
+
+    expect(readInitialStatus("status-1", "KSP-123")).toEqual(initialStatus);
+  });
+
+  test("does not open a popup when QRIS creation fails", async () => {
+    const open = vi.fn();
+    vi.stubGlobal("open", open);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        json: async () => ({ success: false, error: "Gateway gagal." }),
+      })
+    );
+
+    await expect(
+      submitCheckoutPayment({ request, onPopupBlocked: vi.fn() })
+    ).rejects.toThrow("Gateway gagal.");
+    expect(open).not.toHaveBeenCalled();
   });
 
   test("opens the same-origin redirecting page synchronously before create-payment resolves", async () => {
@@ -54,7 +128,7 @@ describe("submitCheckoutPayment", () => {
     vi.stubGlobal("fetch", vi.fn(() => fetchPromise));
 
     const pending = submitCheckoutPayment({
-      request,
+      request: linkRequest,
       onPopupBlocked: vi.fn(),
     });
 
@@ -80,7 +154,7 @@ describe("submitCheckoutPayment", () => {
     );
 
     await submitCheckoutPayment({
-      request,
+      request: linkRequest,
       onPopupBlocked: vi.fn(),
     });
 
@@ -101,7 +175,7 @@ describe("submitCheckoutPayment", () => {
     );
 
     await submitCheckoutPayment({
-      request,
+      request: linkRequest,
       onPopupBlocked: vi.fn(),
     });
 
@@ -122,7 +196,7 @@ describe("submitCheckoutPayment", () => {
       )
     );
 
-    await submitCheckoutPayment({ request, onPopupBlocked });
+    await submitCheckoutPayment({ request: linkRequest, onPopupBlocked });
 
     expect(onPopupBlocked).toHaveBeenCalledOnce();
     expect(POPUP_BLOCKED_MESSAGE).toMatch(/Popup pembayaran diblokir/);
@@ -146,7 +220,7 @@ describe("submitCheckoutPayment", () => {
     );
 
     await expect(
-      submitCheckoutPayment({ request, onPopupBlocked })
+      submitCheckoutPayment({ request: linkRequest, onPopupBlocked })
     ).resolves.toEqual({
       paymentOrderId: "KSP-123",
       statusSessionId: "status-1",
@@ -169,7 +243,7 @@ describe("submitCheckoutPayment", () => {
 
     await expect(
       submitCheckoutPayment({
-        request,
+        request: linkRequest,
         onPopupBlocked: vi.fn(),
       })
     ).rejects.toThrow("Gateway gagal.");

@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   markDiscountSucceeded: vi.fn(),
   getOrderForStatus: vi.fn(),
   createVouchers: vi.fn(),
+  loadInitialStatus: vi.fn(),
 }));
 
 vi.mock("@/lib/payment/order-writes", () => ({
@@ -63,6 +64,10 @@ vi.mock("@/lib/payment/order-status-sessions", () => ({
 
 vi.mock("@/lib/payment/order-status-reads", () => ({
   getOrderForStatusById: mocks.getOrderForStatus,
+}));
+
+vi.mock("@/lib/scalev/reconcile", () => ({
+  loadInitialPublicStatus: mocks.loadInitialStatus,
 }));
 
 vi.mock("@/lib/payment/voucher-service", () => ({
@@ -148,6 +153,96 @@ describe("createScalevCheckout", () => {
     mocks.markDiscountSucceeded.mockResolvedValue(true);
     mocks.getOrderForStatus.mockResolvedValue({ id: "order-1" });
     mocks.createVouchers.mockResolvedValue({ success: true, voucherCount: 1 });
+    mocks.loadInitialStatus.mockImplementation(
+      async (orderId: string, paymentInstructions?: unknown) => ({
+        status: "pending",
+        orderId,
+        paymentStatus: "PENDING",
+        paymentInstructions,
+      })
+    );
+  });
+
+  test("starts the payment-method check and the catalog sync together", async () => {
+    const { createScalevCheckout } = await import(
+      "@/lib/payment/checkout-service"
+    );
+    let releaseAvailability: (value: unknown) => void = () => {};
+    mocks.getAvailability.mockReturnValue(
+      new Promise((resolve) => {
+        releaseAvailability = resolve;
+      })
+    );
+
+    const pending = createScalevCheckout(validCheckout);
+    await vi.waitFor(() => expect(mocks.getAvailability).toHaveBeenCalled());
+
+    // The sync must not wait for the availability call to finish.
+    expect(mocks.ensureMapping).toHaveBeenCalledOnce();
+
+    releaseAvailability({ paymentMethods: ["qris"], subPaymentMethods: [] });
+    await expect(pending).resolves.toMatchObject({ success: true });
+  });
+
+  test("returns the QR from the payment intent as the initial status", async () => {
+    const { createScalevCheckout } = await import(
+      "@/lib/payment/checkout-service"
+    );
+    mocks.createPaymentIntent.mockResolvedValue({
+      payment_url: "https://app.scalev.id/order/public/safe-secret",
+      reference_id: "pg-1",
+      qr_string: "000201010212",
+      expired_at: "2026-12-06T10:00:00Z",
+    });
+
+    const result = await createScalevCheckout(validCheckout);
+
+    expect(mocks.loadInitialStatus).toHaveBeenCalledWith("order-1", {
+      kind: "qris",
+      qrString: "000201010212",
+      amount: null,
+      expiresAt: "2026-12-06T10:00:00Z",
+      channelCode: null,
+    });
+    expect(result).toMatchObject({
+      success: true,
+      body: {
+        initialStatus: {
+          status: "pending",
+          orderId: "order-1",
+          paymentInstructions: { kind: "qris", qrString: "000201010212" },
+        },
+      },
+    });
+  });
+
+  test("still returns an initial status when the intent has no QR yet", async () => {
+    const { createScalevCheckout } = await import(
+      "@/lib/payment/checkout-service"
+    );
+
+    const result = await createScalevCheckout(validCheckout);
+
+    expect(mocks.loadInitialStatus).toHaveBeenCalledWith("order-1", undefined);
+    expect(result).toMatchObject({
+      success: true,
+      body: { initialStatus: { status: "pending" } },
+    });
+  });
+
+  test("keeps the payment response when the initial status cannot be loaded", async () => {
+    const { createScalevCheckout } = await import(
+      "@/lib/payment/checkout-service"
+    );
+    mocks.loadInitialStatus.mockRejectedValue(new Error("db down"));
+
+    const result = await createScalevCheckout(validCheckout);
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.body.initialStatus).toBeUndefined();
+      expect(result.body.statusSessionId).toBe("status-session-1");
+    }
   });
 
   test("validates delivery targets before performing checkout work", async () => {
