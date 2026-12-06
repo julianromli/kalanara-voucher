@@ -45,7 +45,7 @@ bunx tsc --noEmit    # TypeScript check (use this, NOT bun run build)
 - Easing: `var(--ease-out)` (`cubic-bezier(0.23, 1, 0.32, 1)`); UI motion stays at or under 300ms
 - Stagger delays: `animate-stagger-1` through `animate-stagger-6` (40-320ms), use sparingly
 - Hover effects: `btn-hover-lift`, `card-hover-lift`, `img-hover-zoom` (gated to hover-capable, fine pointers)
-- Palette: brand green (`--primary`), near-black text, white text on green, white backgrounds. No gold accent on the public site. Light action = `.btn-light` (white fill, green text, 1px border); heading emphasis = `.t-emphasis` (thin underline, no color); don't repurpose `--accent`
+- Palette: brand green (`--primary`), near-black text, white text on green, white backgrounds. No gold accent on the public site. Light action = `.btn-light` (white fill, green text, 1px border); don't repurpose `--accent`
 - Always respect `prefers-reduced-motion`: keep fades, drop movement
 
 ### Git & Commits

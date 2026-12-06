@@ -79,7 +79,7 @@ export default async function LandingPage() {
                 {hero.titleLine1}
                 <br />
                 {hero.titleLine2Before}{" "}
-                <em className="t-emphasis">{hero.titleEmphasis}</em>
+                <em className="not-italic font-semibold">{hero.titleEmphasis}</em>
               </h1>
               <p className="t-lede mb-10 text-base text-primary-foreground/85 sm:text-lg md:text-xl">
                 {hero.description}

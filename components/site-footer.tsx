@@ -38,7 +38,7 @@ export function SiteFooter({ copy }: SiteFooterProps) {
           <div className="flex max-w-2xl flex-col gap-4">
             <h2 className="t-title text-4xl md:text-5xl md:leading-[1.08] md:tracking-[-0.03em]">
               {copy.ctaTitleBefore}{" "}
-              <em className="t-emphasis">{copy.ctaEmphasis}</em>
+              <em className="not-italic font-semibold">{copy.ctaEmphasis}</em>
             </h2>
             <p className="t-lede text-lg text-primary-foreground/80">
               {copy.ctaDescription}

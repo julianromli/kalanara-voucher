@@ -31,7 +31,7 @@ export function FlashSaleTestimonials({
             className="t-title text-3xl text-foreground sm:text-4xl"
           >
             {copy.titleBefore}{" "}
-            <em className="t-emphasis text-primary">{copy.titleEmphasis}</em>
+            <em className="not-italic font-semibold text-primary">{copy.titleEmphasis}</em>
           </h2>
           <p className="t-lede mt-4 text-lg text-foreground/70">
             {copy.description}

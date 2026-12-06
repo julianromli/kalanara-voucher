@@ -668,16 +668,6 @@
     }
 }
 
-/* Emphasis inside a heading: no color, a thin underline in the text color */
-.t-emphasis {
-    font-style: normal;
-    text-decoration: underline;
-    text-decoration-color: color-mix(in oklch, currentColor 45%, transparent);
-    text-decoration-thickness: 0.06em;
-    text-underline-offset: 0.16em;
-    text-decoration-skip-ink: auto;
-}
-
 /* Raised card on a tinted ground: ring + crisp drop, no big blur */
 .surface-raised {
     background-color: var(--card);

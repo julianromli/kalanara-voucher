@@ -25,7 +25,7 @@ export function MeTimeSection({ copy }: MeTimeSectionProps) {
               className="t-title mb-4 text-3xl text-foreground sm:text-4xl"
             >
               {copy.titleBefore}{" "}
-              <em className="t-emphasis text-primary">
+              <em className="not-italic font-semibold">
                 {copy.titleEmphasis}
               </em>
             </h2>
@@ -56,7 +56,7 @@ export function MeTimeSection({ copy }: MeTimeSectionProps) {
               </p>
               <h3 className="t-title text-2xl tracking-[-0.01em] leading-[1.25] sm:text-3xl sm:leading-[1.2] sm:tracking-[-0.02em] md:text-4xl md:leading-[1.15]">
                 {copy.ctaTitleBefore}{" "}
-                <em className="t-emphasis">{copy.ctaTitleEmphasis}</em>
+                <em className="not-italic font-semibold">{copy.ctaTitleEmphasis}</em>
                 {/^[.,;:!?]/.test(copy.ctaTitleAfter) ? "" : " "}
                 {copy.ctaTitleAfter}
               </h3>
