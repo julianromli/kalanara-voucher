@@ -411,12 +411,15 @@ export function MemberDirectory({
             ) : null}
           </div>
         </div>
-        {view === "stamps" ? (
-          <div
-            id="member-list-panel-stamps"
-            role="tabpanel"
-            aria-labelledby="member-list-tab-stamps"
-          >
+        {/* Both panels stay in the DOM so each tab's aria-controls resolves;
+            only the active one is shown, and the stamp log mounts on demand. */}
+        <div
+          id="member-list-panel-stamps"
+          role="tabpanel"
+          aria-labelledby="member-list-tab-stamps"
+          hidden={view !== "stamps"}
+        >
+          {view === "stamps" ? (
             <StampLog
               filter={viewState.stampFilter}
               pageNumber={viewState.stampPage}
@@ -425,14 +428,15 @@ export function MemberDirectory({
               }
               onSelect={onSelect}
             />
-          </div>
-        ) : (
-          <div
-            id="member-list-panel-members"
-            role="tabpanel"
-            aria-labelledby="member-list-tab-members"
-            className="space-y-3"
-          >
+          ) : null}
+        </div>
+        <div
+          id="member-list-panel-members"
+          role="tabpanel"
+          aria-labelledby="member-list-tab-members"
+          hidden={view !== "members"}
+          className={view === "members" ? "space-y-3" : undefined}
+        >
           <AdminSurface className="space-y-3">
             <AdminFilterBar>
               <div className="relative flex-1">
@@ -526,8 +530,7 @@ export function MemberDirectory({
               ) : null}
             </>
           )}
-          </div>
-        )}
+        </div>
       </section>
     </div>
   );

@@ -89,6 +89,28 @@ describe("member directory export and stamp log", () => {
     expect(onSelect).toHaveBeenCalledWith("m1");
   });
 
+  test("each tab controls a panel that is in the DOM", () => {
+    const { container } = render(
+      <MemberDirectory
+        page={buildAdminPage([member], 1, 1)}
+        followUp={{ nearReward: [], frequent: [] }}
+        query=""
+        tier="all"
+        onQueryChange={vi.fn()}
+        onTierChange={vi.fn()}
+        onPageChange={vi.fn()}
+        onSelect={vi.fn()}
+      />,
+    );
+    for (const tab of screen.getAllByRole("tab")) {
+      const panel = container.querySelector(`#${tab.getAttribute("aria-controls")}`);
+      expect(panel).not.toBeNull();
+      expect(panel).toHaveAttribute("role", "tabpanel");
+    }
+    expect(container.querySelector("#member-list-panel-stamps")).toHaveAttribute("hidden");
+    expect(listStampLogMock).not.toHaveBeenCalled();
+  });
+
   test("arrow keys move between the view tabs", () => {
     renderDirectory();
     const memberTab = screen.getByRole("tab", { name: "Member" });
