@@ -126,12 +126,12 @@ export async function loadStampLogRows(): Promise<StampLogRow[] | null> {
     ),
     supabase.from("admins").select("id, name, email"),
   ]);
-  if (stampsResult.error || membersResult.error) return null;
+  if (stampsResult.error || membersResult.error || adminsResult.error) return null;
 
   const members = new Map(membersResult.data.map((member) => [member.id, member]));
-  // Who wrote the stamp is a nice-to-have: an admins read failure leaves it blank.
+  // An admin removed since leaves "recorded by" blank.
   const admins = new Map<string, string>();
-  for (const admin of adminsResult.error ? [] : adminsResult.data ?? []) {
+  for (const admin of adminsResult.data ?? []) {
     admins.set(admin.id, (admin.name ?? "").trim() || admin.email);
   }
 

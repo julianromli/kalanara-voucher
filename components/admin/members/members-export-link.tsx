@@ -11,10 +11,16 @@ interface MembersExportLinkProps {
   label?: string;
 }
 
+// Selector params whose "all" is the default and can be left out. Search
+// text is never dropped, even when someone searches for the word "all".
+const DEFAULT_ALL_KEYS = new Set(["tier", "status"]);
+
 export function membersExportHref(params: Record<string, string>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value && !(key !== "type" && value === "all")) search.set(key, value);
+    if (!value) continue;
+    if (DEFAULT_ALL_KEYS.has(key) && value === "all") continue;
+    search.set(key, value);
   }
   return `${MEMBERS_EXPORT_PATH}?${search.toString()}`;
 }

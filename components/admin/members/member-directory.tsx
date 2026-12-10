@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Search01Icon, UserGroupIcon } from "@hugeicons/core-free-icons";
 import { AdminListPagination } from "@/components/admin/admin-list-pagination";
@@ -18,6 +18,11 @@ import type { AdminPage } from "@/lib/actions/admin-pagination";
 import type { MemberListRow } from "@/lib/membership/list";
 import { formatMemberDate } from "@/lib/membership/format";
 import { whatsAppLink } from "@/lib/membership/templates";
+import {
+  DEFAULT_STAMP_LOG_FILTER,
+  type StampLogFilter,
+} from "@/lib/membership/stamp-log";
+import { cn } from "@/lib/utils";
 import { TierPill } from "@/components/member/tier-pill";
 
 const TIER_FILTERS = [
@@ -28,7 +33,33 @@ const TIER_FILTERS = [
   { id: "3", label: "Gold" },
 ] as const;
 
+export type MemberListView = "members" | "stamps";
+
+/** Which list is showing, plus the stamp list's filters and page. */
+export interface MemberListViewState {
+  view: MemberListView;
+  stampFilter: StampLogFilter;
+  stampPage: number;
+}
+
+export const DEFAULT_MEMBER_LIST_VIEW: MemberListViewState = {
+  view: "members",
+  stampFilter: DEFAULT_STAMP_LOG_FILTER,
+  stampPage: 1,
+};
+
+const VIEW_TABS = [
+  { id: "members", label: "Member" },
+  { id: "stamps", label: "Stamp" },
+] as const;
+
 interface MemberDirectoryProps {
+  /**
+   * Owned by the parent so the chosen view and stamp filters survive the
+   * directory unmounting while a member card is open. Falls back to local state.
+   */
+  listView?: MemberListViewState;
+  onListViewChange?: (next: MemberListViewState) => void;
   page: AdminPage<MemberListRow>;
   followUp: { nearReward: MemberListRow[]; frequent: MemberListRow[] };
   query: string;
@@ -264,6 +295,8 @@ function DirectoryTable({
 }
 
 export function MemberDirectory({
+  listView,
+  onListViewChange,
   page,
   followUp,
   query,
@@ -276,7 +309,28 @@ export function MemberDirectory({
   error = false,
   onRetry,
 }: MemberDirectoryProps) {
-  const [view, setView] = useState<"members" | "stamps">("members");
+  const [localListView, setLocalListView] = useState(DEFAULT_MEMBER_LIST_VIEW);
+  const viewState = listView ?? localListView;
+  const setViewState = onListViewChange ?? setLocalListView;
+  const view = viewState.view;
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  function setView(next: MemberListView) {
+    setViewState({ ...viewState, view: next });
+  }
+
+  function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const last = VIEW_TABS.length - 1;
+    let next: number | null = null;
+    if (event.key === "ArrowRight") next = index === last ? 0 : index + 1;
+    else if (event.key === "ArrowLeft") next = index === 0 ? last : index - 1;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = last;
+    if (next == null) return;
+    event.preventDefault();
+    setView(VIEW_TABS[next].id);
+    tabRefs.current[next]?.focus();
+  }
   const rows = page.rows;
   const followUpCount = followUp.nearReward.length + followUp.frequent.length;
   const showFollowUp =
@@ -321,25 +375,29 @@ export function MemberDirectory({
           <div className="flex flex-wrap items-center gap-2">
             <div
               className="inline-flex rounded-lg bg-muted p-0.5"
-              role="group"
+              role="tablist"
               aria-label="Tampilan daftar"
             >
-              {(
-                [
-                  { id: "members", label: "Member" },
-                  { id: "stamps", label: "Stamp" },
-                ] as const
-              ).map((item) => (
+              {VIEW_TABS.map((item, index) => (
                 <button
                   key={item.id}
+                  ref={(node) => {
+                    tabRefs.current[index] = node;
+                  }}
                   type="button"
-                  aria-pressed={view === item.id}
+                  role="tab"
+                  id={`member-list-tab-${item.id}`}
+                  aria-selected={view === item.id}
+                  aria-controls={`member-list-panel-${item.id}`}
+                  tabIndex={view === item.id ? 0 : -1}
                   onClick={() => setView(item.id)}
-                  className={`inline-flex min-h-8 items-center rounded-md px-3 text-sm transition-colors duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
+                  onKeyDown={(event) => onTabKeyDown(event, index)}
+                  className={cn(
+                    "inline-flex min-h-8 items-center rounded-md px-3 text-sm transition-colors duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                     view === item.id
                       ? "bg-background font-medium text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
                 >
                   {item.label}
                 </button>
@@ -354,9 +412,27 @@ export function MemberDirectory({
           </div>
         </div>
         {view === "stamps" ? (
-          <StampLog onSelect={onSelect} />
+          <div
+            id="member-list-panel-stamps"
+            role="tabpanel"
+            aria-labelledby="member-list-tab-stamps"
+          >
+            <StampLog
+              filter={viewState.stampFilter}
+              pageNumber={viewState.stampPage}
+              onChange={(stampFilter, stampPage) =>
+                setViewState({ ...viewState, stampFilter, stampPage })
+              }
+              onSelect={onSelect}
+            />
+          </div>
         ) : (
-          <>
+          <div
+            id="member-list-panel-members"
+            role="tabpanel"
+            aria-labelledby="member-list-tab-members"
+            className="space-y-3"
+          >
           <AdminSurface className="space-y-3">
             <AdminFilterBar>
               <div className="relative flex-1">
@@ -386,11 +462,12 @@ export function MemberDirectory({
                   type="button"
                   aria-pressed={tier === item.id}
                   onClick={() => onTierChange(item.id)}
-                  className={`inline-flex min-h-11 items-center rounded-full px-3 text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
+                  className={cn(
+                    "inline-flex min-h-11 items-center rounded-full px-3 text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                     tier === item.id
                       ? "bg-primary text-primary-foreground"
-                      : "bg-muted text-muted-foreground hover:text-foreground"
-                  }`}
+                      : "bg-muted text-muted-foreground hover:text-foreground",
+                  )}
                 >
                   {item.label}
                 </button>
@@ -427,7 +504,7 @@ export function MemberDirectory({
             <>
               <AdminSurface
                 padded={false}
-                className={loading ? "min-w-0 overflow-x-auto opacity-70" : "min-w-0 overflow-x-auto"}
+                className={cn("min-w-0 overflow-x-auto", loading && "opacity-70")}
               >
                 {loading && rows.length === 0 ? (
                   <DirectorySkeleton />
@@ -449,7 +526,7 @@ export function MemberDirectory({
               ) : null}
             </>
           )}
-          </>
+          </div>
         )}
       </section>
     </div>

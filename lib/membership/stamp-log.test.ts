@@ -31,6 +31,7 @@ describe("csv helpers", () => {
   test("quotes separators and neutralizes formulas", () => {
     expect(csvCell('Pijat "Bali", 60m')).toBe('"Pijat ""Bali"", 60m"');
     expect(csvCell("=HYPERLINK(1)")).toBe("'=HYPERLINK(1)");
+    expect(csvCell("\n=HYPERLINK(1)")).toBe('"\'\n=HYPERLINK(1)"');
     expect(csvCell(-5)).toBe("-5");
     expect(csvCell(null)).toBe("");
   });
@@ -59,6 +60,13 @@ describe("stamp log", () => {
       status: "all",
       from: "",
       to: "2026-12-31",
+    });
+  });
+
+  test("rejects dates that are not real calendar days", () => {
+    expect(normalizeStampLogFilter({ from: "2026-02-31", to: "2028-02-29" })).toMatchObject({
+      from: "",
+      to: "2028-02-29",
     });
   });
 

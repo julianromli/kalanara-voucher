@@ -16,7 +16,8 @@ import { listStampLog } from "@/lib/actions/members";
 import type { AdminPage } from "@/lib/actions/admin-pagination";
 import { formatBuyerPhone } from "@/lib/admin/buyer-phone";
 import { formatMemberDate } from "@/lib/membership/format";
-import type { StampLogRow, StampLogStatus } from "@/lib/membership/stamp-log";
+import type { StampLogFilter, StampLogRow, StampLogStatus } from "@/lib/membership/stamp-log";
+import { cn } from "@/lib/utils";
 
 const STATUS_FILTERS: Array<{ id: StampLogStatus; label: string }> = [
   { id: "all", label: "Semua" },
@@ -33,6 +34,10 @@ const EMPTY_PAGE: AdminPage<StampLogRow> = {
 };
 
 interface StampLogProps {
+  /** Filters and page live with the parent so they survive opening a member. */
+  filter: StampLogFilter;
+  pageNumber: number;
+  onChange: (filter: StampLogFilter, pageNumber: number) => void;
   onSelect: (memberId: string) => void;
 }
 
@@ -54,12 +59,8 @@ function StatusLabel({ voided }: { voided: boolean }) {
   );
 }
 
-export function StampLog({ onSelect }: StampLogProps) {
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<StampLogStatus>("all");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [pageNumber, setPageNumber] = useState(1);
+export function StampLog({ filter, pageNumber, onChange, onSelect }: StampLogProps) {
+  const { query, status, from, to } = filter;
   const [page, setPage] = useState(EMPTY_PAGE);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -95,11 +96,13 @@ export function StampLog({ onSelect }: StampLogProps) {
     };
   }, [query, status, from, to, pageNumber, reloadKey]);
 
-  function resetPage<T>(setter: (value: T) => void) {
-    return (value: T) => {
-      setter(value);
-      setPageNumber(1);
-    };
+  // Any filter change goes back to page 1.
+  function setFilter(patch: Partial<StampLogFilter>) {
+    onChange({ ...filter, ...patch }, 1);
+  }
+
+  function setPageNumber(next: number) {
+    onChange(filter, next);
   }
 
   const filtered = Boolean(query.trim() || status !== "all" || from || to);
@@ -121,7 +124,7 @@ export function StampLog({ onSelect }: StampLogProps) {
             <Input
               id="stamp-log-search"
               value={query}
-              onChange={(event) => resetPage(setQuery)(event.target.value)}
+              onChange={(event) => setFilter({ query: event.target.value })}
               placeholder="Cari nama, nomor HP, atau layanan"
               className="h-11 pl-10"
               autoComplete="off"
@@ -136,12 +139,13 @@ export function StampLog({ onSelect }: StampLogProps) {
                 key={item.id}
                 type="button"
                 aria-pressed={status === item.id}
-                onClick={() => resetPage(setStatus)(item.id)}
-                className={`inline-flex min-h-11 items-center rounded-full px-3 text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
+                onClick={() => setFilter({ status: item.id })}
+                className={cn(
+                  "inline-flex min-h-11 items-center rounded-full px-3 text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                   status === item.id
                     ? "bg-primary text-primary-foreground"
-                    : "bg-muted text-muted-foreground hover:text-foreground"
-                }`}
+                    : "bg-muted text-muted-foreground hover:text-foreground",
+                )}
               >
                 {item.label}
               </button>
@@ -154,7 +158,7 @@ export function StampLog({ onSelect }: StampLogProps) {
                 type="date"
                 value={from}
                 max={to || undefined}
-                onChange={(event) => resetPage(setFrom)(event.target.value)}
+                onChange={(event) => setFilter({ from: event.target.value })}
                 className="h-11 w-40"
               />
             </label>
@@ -164,7 +168,7 @@ export function StampLog({ onSelect }: StampLogProps) {
                 type="date"
                 value={to}
                 min={from || undefined}
-                onChange={(event) => resetPage(setTo)(event.target.value)}
+                onChange={(event) => setFilter({ to: event.target.value })}
                 className="h-11 w-40"
               />
             </label>
@@ -173,13 +177,7 @@ export function StampLog({ onSelect }: StampLogProps) {
                 type="button"
                 variant="ghost"
                 className="h-11"
-                onClick={() => {
-                  setQuery("");
-                  setStatus("all");
-                  setFrom("");
-                  setTo("");
-                  setPageNumber(1);
-                }}
+                onClick={() => onChange({ query: "", status: "all", from: "", to: "" }, 1)}
               >
                 Reset
               </Button>
@@ -226,7 +224,7 @@ export function StampLog({ onSelect }: StampLogProps) {
         <>
           <AdminSurface
             padded={false}
-            className={loading ? "min-w-0 overflow-x-auto opacity-70" : "min-w-0 overflow-x-auto"}
+            className={cn("min-w-0 overflow-x-auto", loading && "opacity-70")}
           >
             {rows.length === 0 ? (
               <div role="status" className="p-6 text-sm text-muted-foreground">
@@ -273,7 +271,10 @@ export function StampLog({ onSelect }: StampLogProps) {
                     {rows.map((row) => (
                       <tr
                         key={row.id}
-                        className={`cursor-pointer transition-colors hover:bg-muted/30 ${row.voided ? "text-muted-foreground" : ""}`}
+                        className={cn(
+                          "cursor-pointer transition-colors hover:bg-muted/30",
+                          row.voided && "text-muted-foreground",
+                        )}
                         onClick={() => onSelect(row.memberId)}
                       >
                         <td className="px-4 py-2.5 text-sm">{formatMemberDate(row.visitDate)}</td>
@@ -289,11 +290,13 @@ export function StampLog({ onSelect }: StampLogProps) {
                         <td className="hidden px-4 py-2.5 text-sm xl:table-cell">
                           {formatBuyerPhone(row.memberPhone)}
                         </td>
-                        <td className={`truncate px-4 py-2.5 text-sm ${row.voided ? "line-through" : ""}`}>
+                        <td className={cn("truncate px-4 py-2.5 text-sm", row.voided && "line-through")}>
                           {row.serviceName}
                         </td>
                         <td className="px-4 py-2.5 text-sm text-muted-foreground">
-                          <span className="block tabular-nums">{recordedTime(row.recordedAt)}</span>
+                          <span className="block tabular-nums">
+                            {formatMemberDate(row.recordedAt)} · {recordedTime(row.recordedAt)}
+                          </span>
                           {row.recordedBy ? (
                             <span className="block truncate text-xs">{row.recordedBy}</span>
                           ) : null}

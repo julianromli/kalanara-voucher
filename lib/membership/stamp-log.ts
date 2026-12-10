@@ -33,7 +33,16 @@ export interface StampLogFilter {
   to: string;
 }
 
+export const DEFAULT_STAMP_LOG_FILTER: StampLogFilter = { query: "", status: "all", from: "", to: "" };
+
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** YYYY-MM-DD that names a real calendar day (rejects 2026-02-31). */
+export function isCalendarDay(value: string): boolean {
+  if (!ISO_DAY.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
 
 export function normalizeStampLogFilter(input: Partial<Record<keyof StampLogFilter, unknown>>): StampLogFilter {
   const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
@@ -43,8 +52,8 @@ export function normalizeStampLogFilter(input: Partial<Record<keyof StampLogFilt
   return {
     query: text(input.query).slice(0, 100),
     status: status === "active" || status === "voided" ? status : "all",
-    from: ISO_DAY.test(from) ? from : "",
-    to: ISO_DAY.test(to) ? to : "",
+    from: isCalendarDay(from) ? from : "",
+    to: isCalendarDay(to) ? to : "",
   };
 }
 

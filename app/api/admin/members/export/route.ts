@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
     const today = jakartaDateISO();
 
     if (type === "members") {
-      const query = (params.get("q") ?? "").trim().slice(0, 100);
+      const query = (params.get("q") ?? "").trim();
       const tierParam = params.get("tier") ?? "all";
       const tier = TIERS.has(tierParam) ? tierParam : "all";
       const data = await loadMemberListData();

@@ -13,7 +13,10 @@ import {
 import { ClaimRewardDialog } from "@/components/admin/members/claim-reward-dialog";
 import { EditMemberDialog } from "@/components/admin/members/edit-member-dialog";
 import { MemberCard } from "@/components/admin/members/member-card";
-import { MemberDirectory } from "@/components/admin/members/member-directory";
+import {
+  DEFAULT_MEMBER_LIST_VIEW,
+  MemberDirectory,
+} from "@/components/admin/members/member-directory";
 import { MemberPurchaseHistory } from "@/components/admin/members/member-purchase-history";
 import {
   MemberScanPanel,
@@ -120,6 +123,9 @@ export function MembersClient({
   const [listFollowUp, setListFollowUp] = useState(initialList?.followUp ?? EMPTY_FOLLOW_UP);
   const [listQuery, setListQuery] = useState("");
   const [listTier, setListTier] = useState("all");
+  // Kept here, not in the directory, so "Kembali ke daftar" returns to the same
+  // view, stamp filters, and page after a member card was open.
+  const [listView, setListView] = useState(DEFAULT_MEMBER_LIST_VIEW);
   const [listPageNumber, setListPageNumber] = useState(initialList?.page.page ?? 1);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState(initialList == null);
@@ -791,6 +797,8 @@ export function MembersClient({
               </div>
             ) : (
               <MemberDirectory
+                listView={listView}
+                onListViewChange={setListView}
                 page={listPage}
                 followUp={listFollowUp}
                 query={listQuery}

@@ -1,7 +1,7 @@
 // CSV helpers for the admin member exports. Pure, so the route and tests share them.
 
 // A cell starting with one of these is run as a formula by Excel and Sheets.
-const FORMULA_START = /^[=+\-@\t\r]/;
+const FORMULA_START = /^[=+\-@\t\r\n]/;
 
 export function csvCell(value: string | number | boolean | null | undefined): string {
   if (value == null) return "";

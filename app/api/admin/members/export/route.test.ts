@@ -96,10 +96,25 @@ describe("GET /api/admin/members/export", () => {
         voidedAt: null,
         recordedBy: null,
       },
+      {
+        id: "s2",
+        memberId: "m2",
+        memberName: "Diar",
+        memberPhone: "6285773568070",
+        visitDate: "2026-12-08",
+        recordedAt: "2026-12-08T10:00:00.000Z",
+        serviceName: "Lulur",
+        cycleStart: "2026-12-08",
+        voided: true,
+        voidedAt: "2026-12-08T11:00:00.000Z",
+        recordedBy: null,
+      },
     ]);
     const response = await GET(get("type=stamps&status=active"));
     expect(response.status).toBe(200);
     expect(response.headers.get("content-disposition")).toContain("kalanara-stamp-");
-    expect(await response.text()).toContain("2026-12-09,2026-12-09 20:21,Nanda,0831 7718 1826,Balinese Massage");
+    const body = await response.text();
+    expect(body).toContain("2026-12-09,2026-12-09 20:21,Nanda,0831 7718 1826,Balinese Massage");
+    expect(body).not.toContain("Diar");
   });
 });
