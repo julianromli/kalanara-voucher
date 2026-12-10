@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef, useState, type KeyboardEvent } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Search01Icon, UserGroupIcon } from "@hugeicons/core-free-icons";
 import { AdminListPagination } from "@/components/admin/admin-list-pagination";
@@ -8,6 +9,8 @@ import {
   AdminFilterBar,
   AdminSurface,
 } from "@/components/admin/admin-page";
+import { MembersExportLink } from "@/components/admin/members/members-export-link";
+import { StampLog } from "@/components/admin/members/stamp-log";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatBuyerPhone } from "@/lib/admin/buyer-phone";
@@ -15,6 +18,11 @@ import type { AdminPage } from "@/lib/actions/admin-pagination";
 import type { MemberListRow } from "@/lib/membership/list";
 import { formatMemberDate } from "@/lib/membership/format";
 import { whatsAppLink } from "@/lib/membership/templates";
+import {
+  DEFAULT_STAMP_LOG_FILTER,
+  type StampLogFilter,
+} from "@/lib/membership/stamp-log";
+import { cn } from "@/lib/utils";
 import { TierPill } from "@/components/member/tier-pill";
 
 const TIER_FILTERS = [
@@ -25,7 +33,33 @@ const TIER_FILTERS = [
   { id: "3", label: "Gold" },
 ] as const;
 
+export type MemberListView = "members" | "stamps";
+
+/** Which list is showing, plus the stamp list's filters and page. */
+export interface MemberListViewState {
+  view: MemberListView;
+  stampFilter: StampLogFilter;
+  stampPage: number;
+}
+
+export const DEFAULT_MEMBER_LIST_VIEW: MemberListViewState = {
+  view: "members",
+  stampFilter: DEFAULT_STAMP_LOG_FILTER,
+  stampPage: 1,
+};
+
+const VIEW_TABS = [
+  { id: "members", label: "Member" },
+  { id: "stamps", label: "Stamp" },
+] as const;
+
 interface MemberDirectoryProps {
+  /**
+   * Owned by the parent so the chosen view and stamp filters survive the
+   * directory unmounting while a member card is open. Falls back to local state.
+   */
+  listView?: MemberListViewState;
+  onListViewChange?: (next: MemberListViewState) => void;
   page: AdminPage<MemberListRow>;
   followUp: { nearReward: MemberListRow[]; frequent: MemberListRow[] };
   query: string;
@@ -261,6 +295,8 @@ function DirectoryTable({
 }
 
 export function MemberDirectory({
+  listView,
+  onListViewChange,
   page,
   followUp,
   query,
@@ -273,9 +309,32 @@ export function MemberDirectory({
   error = false,
   onRetry,
 }: MemberDirectoryProps) {
+  const [localListView, setLocalListView] = useState(DEFAULT_MEMBER_LIST_VIEW);
+  const viewState = listView ?? localListView;
+  const setViewState = onListViewChange ?? setLocalListView;
+  const view = viewState.view;
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  function setView(next: MemberListView) {
+    setViewState({ ...viewState, view: next });
+  }
+
+  function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const last = VIEW_TABS.length - 1;
+    let next: number | null = null;
+    if (event.key === "ArrowRight") next = index === last ? 0 : index + 1;
+    else if (event.key === "ArrowLeft") next = index === 0 ? last : index - 1;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = last;
+    if (next == null) return;
+    event.preventDefault();
+    setView(VIEW_TABS[next].id);
+    tabRefs.current[next]?.focus();
+  }
   const rows = page.rows;
   const followUpCount = followUp.nearReward.length + followUp.frequent.length;
   const showFollowUp =
+    view === "members" &&
     !query.trim() &&
     tier === "all" &&
     followUpCount > 0;
@@ -309,101 +368,169 @@ export function MemberDirectory({
       ) : null}
 
       <section aria-labelledby="semua-member-heading" className="space-y-3">
-        <h2 id="semua-member-heading" className="text-sm font-semibold">
-          Semua member
-        </h2>
-        <AdminSurface className="space-y-3">
-          <AdminFilterBar>
-            <div className="relative flex-1">
-              <label htmlFor="member-directory-search" className="sr-only">
-                Cari nama atau nomor HP
-              </label>
-              <HugeiconsIcon
-                icon={Search01Icon}
-                size={18}
-                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                id="member-directory-search"
-                value={query}
-                onChange={(event) => onQueryChange(event.target.value)}
-                placeholder="Cari nama atau nomor HP"
-                className="h-11 pl-10"
-                autoComplete="off"
-                spellCheck={false}
-              />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="semua-member-heading" className="text-sm font-semibold">
+            {view === "members" ? "Semua member" : "Riwayat stamp"}
+          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="inline-flex rounded-lg bg-muted p-0.5"
+              role="tablist"
+              aria-label="Tampilan daftar"
+            >
+              {VIEW_TABS.map((item, index) => (
+                <button
+                  key={item.id}
+                  ref={(node) => {
+                    tabRefs.current[index] = node;
+                  }}
+                  type="button"
+                  role="tab"
+                  id={`member-list-tab-${item.id}`}
+                  aria-selected={view === item.id}
+                  aria-controls={`member-list-panel-${item.id}`}
+                  tabIndex={view === item.id ? 0 : -1}
+                  onClick={() => setView(item.id)}
+                  onKeyDown={(event) => onTabKeyDown(event, index)}
+                  className={cn(
+                    "inline-flex min-h-8 items-center rounded-md px-3 text-sm transition-colors duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                    view === item.id
+                      ? "bg-background font-medium text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {item.label}
+                </button>
+              ))}
             </div>
-          </AdminFilterBar>
-          <div className="flex flex-wrap gap-1" role="group" aria-label="Filter level">
-            {TIER_FILTERS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={tier === item.id}
-                onClick={() => onTierChange(item.id)}
-                className={`inline-flex min-h-11 items-center rounded-full px-3 text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
-                  tier === item.id
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-muted text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </AdminSurface>
-        {error ? (
-          <AdminSurface padded={false}>
-            <AdminEmptyState
-              icon={<HugeiconsIcon icon={UserGroupIcon} size={22} />}
-              title="Daftar member gagal dimuat"
-              description="Coba muat ulang. Kalau masih gagal, cek koneksi dulu."
-            >
-              {onRetry ? (
-                <Button type="button" variant="outline" onClick={onRetry}>
-                  Coba lagi
-                </Button>
-              ) : null}
-            </AdminEmptyState>
-          </AdminSurface>
-        ) : rows.length === 0 && !loading ? (
-          <AdminSurface padded={false}>
-            <AdminEmptyState
-              icon={<HugeiconsIcon icon={UserGroupIcon} size={22} />}
-              title={query.trim() || tier !== "all" ? "Tidak ada member" : "Belum ada member"}
-              description={
-                query.trim() || tier !== "all"
-                  ? "Coba nama, nomor, atau filter level yang lain."
-                  : "Member yang didaftarkan muncul di sini."
-              }
-            />
-          </AdminSurface>
-        ) : (
-          <>
-            <AdminSurface
-              padded={false}
-              className={loading ? "min-w-0 overflow-x-auto opacity-70" : "min-w-0 overflow-x-auto"}
-            >
-              {loading && rows.length === 0 ? (
-                <DirectorySkeleton />
-              ) : (
-                <DirectoryTable rows={rows} onSelect={onSelect} />
-              )}
-            </AdminSurface>
-            {showPager || (loading && page.totalCount > 0) ? (
-              <AdminListPagination
-                itemLabel="member"
-                page={page.page}
-                pageSize={page.pageSize}
-                totalCount={page.totalCount}
-                totalPages={page.totalPages}
-                onPageChange={onPageChange}
-                disabled={loading}
-                className="border-0 px-0 pt-1"
+            {view === "members" ? (
+              <MembersExportLink
+                params={{ type: "members", q: query.trim(), tier }}
+                disabled={error || page.totalCount === 0}
               />
             ) : null}
-          </>
-        )}
+          </div>
+        </div>
+        {/* Both panels stay in the DOM so each tab's aria-controls resolves;
+            only the active one is shown, and the stamp log mounts on demand. */}
+        <div
+          id="member-list-panel-stamps"
+          role="tabpanel"
+          aria-labelledby="member-list-tab-stamps"
+          hidden={view !== "stamps"}
+        >
+          {view === "stamps" ? (
+            <StampLog
+              filter={viewState.stampFilter}
+              pageNumber={viewState.stampPage}
+              onChange={(stampFilter, stampPage) =>
+                setViewState({ ...viewState, stampFilter, stampPage })
+              }
+              onSelect={onSelect}
+            />
+          ) : null}
+        </div>
+        <div
+          id="member-list-panel-members"
+          role="tabpanel"
+          aria-labelledby="member-list-tab-members"
+          hidden={view !== "members"}
+          className={view === "members" ? "space-y-3" : undefined}
+        >
+          <AdminSurface className="space-y-3">
+            <AdminFilterBar>
+              <div className="relative flex-1">
+                <label htmlFor="member-directory-search" className="sr-only">
+                  Cari nama atau nomor HP
+                </label>
+                <HugeiconsIcon
+                  icon={Search01Icon}
+                  size={18}
+                  className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  id="member-directory-search"
+                  value={query}
+                  onChange={(event) => onQueryChange(event.target.value)}
+                  placeholder="Cari nama atau nomor HP"
+                  className="h-11 pl-10"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </div>
+            </AdminFilterBar>
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Filter level">
+              {TIER_FILTERS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={tier === item.id}
+                  onClick={() => onTierChange(item.id)}
+                  className={cn(
+                    "inline-flex min-h-11 items-center rounded-full px-3 text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                    tier === item.id
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </AdminSurface>
+          {error ? (
+            <AdminSurface padded={false}>
+              <AdminEmptyState
+                icon={<HugeiconsIcon icon={UserGroupIcon} size={22} />}
+                title="Daftar member gagal dimuat"
+                description="Coba muat ulang. Kalau masih gagal, cek koneksi dulu."
+              >
+                {onRetry ? (
+                  <Button type="button" variant="outline" onClick={onRetry}>
+                    Coba lagi
+                  </Button>
+                ) : null}
+              </AdminEmptyState>
+            </AdminSurface>
+          ) : rows.length === 0 && !loading ? (
+            <AdminSurface padded={false}>
+              <AdminEmptyState
+                icon={<HugeiconsIcon icon={UserGroupIcon} size={22} />}
+                title={query.trim() || tier !== "all" ? "Tidak ada member" : "Belum ada member"}
+                description={
+                  query.trim() || tier !== "all"
+                    ? "Coba nama, nomor, atau filter level yang lain."
+                    : "Member yang didaftarkan muncul di sini."
+                }
+              />
+            </AdminSurface>
+          ) : (
+            <>
+              <AdminSurface
+                padded={false}
+                className={cn("min-w-0 overflow-x-auto", loading && "opacity-70")}
+              >
+                {loading && rows.length === 0 ? (
+                  <DirectorySkeleton />
+                ) : (
+                  <DirectoryTable rows={rows} onSelect={onSelect} />
+                )}
+              </AdminSurface>
+              {showPager || (loading && page.totalCount > 0) ? (
+                <AdminListPagination
+                  itemLabel="member"
+                  page={page.page}
+                  pageSize={page.pageSize}
+                  totalCount={page.totalCount}
+                  totalPages={page.totalPages}
+                  onPageChange={onPageChange}
+                  disabled={loading}
+                  className="border-0 px-0 pt-1"
+                />
+              ) : null}
+            </>
+          )}
+        </div>
       </section>
     </div>
   );

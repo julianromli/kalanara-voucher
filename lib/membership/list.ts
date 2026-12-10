@@ -148,7 +148,10 @@ export function pickFollowUpMembers(
   return { nearReward, frequent };
 }
 
-export function memberListQueryMatches(row: MemberListRow, query: string): boolean {
+export function memberListQueryMatches(
+  row: Pick<MemberListRow, "name" | "phone">,
+  query: string,
+): boolean {
   const trimmed = query.trim();
   if (!trimmed) return true;
   if (row.name.toLowerCase().includes(trimmed.toLowerCase())) return true;
