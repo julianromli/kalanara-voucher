@@ -15,12 +15,9 @@ import {
 } from "@/lib/membership/templates";
 import { memberCardUrl, signupPageUrl, tokenTail, tryAppBaseUrl } from "@/lib/membership/urls";
 import {
-  buildMemberListRow,
-  configuredRewardMilestones,
   filterMemberList,
   paginateMemberList,
   pickFollowUpMembers,
-  type MemberListRecord,
   type MemberListRow,
 } from "@/lib/membership/list";
 import { nextUnclaimedMilestone } from "@/lib/membership/copy";
@@ -37,7 +34,14 @@ import {
   requireAdminPermission,
 } from "@/lib/auth/admin-rbac-server";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { fetchAllRows } from "@/lib/supabase/fetch-all-rows";
+import { loadMemberListData, loadStampLogRows } from "@/lib/membership/admin-data";
+import {
+  filterStampLog,
+  normalizeStampLogFilter,
+  paginateStampLog,
+  type StampLogRow,
+} from "@/lib/membership/stamp-log";
+import type { AdminPage } from "@/lib/actions/admin-pagination";
 
 const milestones = [5, 10, 15, 20, 25, 30] as const;
 const followupStages = ["day30", "day60", "day90", "day120", "birthday"] as const;
@@ -196,87 +200,9 @@ export async function listMembers(
   input: ListMembersInput = {},
 ): Promise<ListMembersResult | MemberActionError> {
   await requireAdminPermission(AdminPermission.MEMBERS_OPERATE);
-  const supabase = getAdminClient();
-  const [membersResult, stampsResult, rewardsResult, claimsResult] = await Promise.all([
-    fetchAllRows<{
-      id: string;
-      name: string;
-      phone: string;
-      created_at: string;
-      base_tier: number;
-      cycle_start: string;
-      wa_consent: boolean | null;
-    }>(() => supabase.from("members").select("id, name, phone, created_at, base_tier, cycle_start, wa_consent")),
-    fetchAllRows<{
-      member_id: string;
-      cycle_start: string;
-      visit_date: string;
-      created_at: string;
-      voided_at: string | null;
-    }>(() =>
-      supabase
-        .from("member_stamps")
-        .select("id, member_id, cycle_start, visit_date, created_at, voided_at"),
-    ),
-    supabase.from("member_rewards").select("milestone, name").order("milestone"),
-    fetchAllRows<{ member_id: string; cycle_start: string; milestone: number }>(() =>
-      supabase.from("member_reward_claims").select("id, member_id, cycle_start, milestone"),
-    ),
-  ]);
-  if (membersResult.error || stampsResult.error || rewardsResult.error || claimsResult.error) {
-    return failure();
-  }
-  const members = membersResult.data;
-  const stamps = stampsResult.data;
-  const rewards = rewardsResult.data;
-
-  const stampsByMember = new Map<string, MemberListRecord["stamps"]>();
-  for (const stamp of stamps ?? []) {
-    const visitAt =
-      (typeof stamp.created_at === "string" && stamp.created_at) ||
-      (typeof stamp.visit_date === "string" && stamp.visit_date) ||
-      "";
-    if (!visitAt) continue;
-    const list = stampsByMember.get(stamp.member_id) ?? [];
-    list.push({
-      cycleStart: stamp.cycle_start,
-      visitAt,
-      voided: stamp.voided_at != null,
-    });
-    stampsByMember.set(stamp.member_id, list);
-  }
-
-  const claimsByMember = new Map<string, NonNullable<MemberListRecord["claims"]>>();
-  for (const claim of claimsResult.data ?? []) {
-    const list = claimsByMember.get(claim.member_id) ?? [];
-    list.push({ cycleStart: claim.cycle_start, milestone: claim.milestone });
-    claimsByMember.set(claim.member_id, list);
-  }
-
-  const rewardNames = new Map<number, string>();
-  for (const reward of rewards ?? []) {
-    const name = (reward.name ?? "").trim();
-    if (name) rewardNames.set(reward.milestone, name);
-  }
-  const milestones = configuredRewardMilestones(rewards ?? []);
-  const today = jakartaToday();
-  const rows = (members ?? []).map((member) =>
-    buildMemberListRow(
-      {
-        id: member.id,
-        name: member.name,
-        phone: member.phone,
-        createdAt: member.created_at,
-        baseTier: member.base_tier,
-        cycleStart: member.cycle_start,
-        waConsent: member.wa_consent === true,
-        stamps: stampsByMember.get(member.id) ?? [],
-        claims: claimsByMember.get(member.id) ?? [],
-      },
-      today,
-      rewardNames,
-    ),
-  );
+  const data = await loadMemberListData();
+  if (!data) return failure();
+  const { rows, milestones } = data;
   const query = (input.query ?? "").trim();
   const tier = input.tier ?? "all";
   return {
@@ -284,6 +210,27 @@ export async function listMembers(
     page: paginateMemberList(filterMemberList(rows, { query, tier }), input.page ?? 1),
     followUp: pickFollowUpMembers(rows, milestones),
     milestones,
+  };
+}
+
+export interface ListStampLogInput {
+  page?: number;
+  query?: string;
+  status?: string;
+  from?: string;
+  to?: string;
+}
+
+export async function listStampLog(
+  input: ListStampLogInput = {},
+): Promise<{ status: "ok"; page: AdminPage<StampLogRow> } | MemberActionError> {
+  await requireAdminPermission(AdminPermission.MEMBERS_OPERATE);
+  const rows = await loadStampLogRows();
+  if (!rows) return failure();
+  const filter = normalizeStampLogFilter(input);
+  return {
+    status: "ok",
+    page: paginateStampLog(filterStampLog(rows, filter), Number(input.page) || 1),
   };
 }
 
