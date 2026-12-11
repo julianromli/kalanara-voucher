@@ -6,6 +6,11 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/context/ToastContext";
 import type { Service } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import {
+  buildProductEventParams,
+  trackPixelEvent,
+  type PixelWindow,
+} from "@/lib/meta-pixel";
 import { useCartStore } from "@/store/cart-store";
 
 export type AddToCartLayout = "default" | "card" | "featured";
@@ -59,6 +64,15 @@ export function AddToCartButton({
 
   const handleAddToCart = () => {
     addItem(service);
+    trackPixelEvent(
+      window as PixelWindow,
+      "AddToCart",
+      buildProductEventParams({
+        id: service.id,
+        name: service.name,
+        price: service.price,
+      })
+    );
     showToast("Voucher ditambahkan ke keranjang. Buka keranjang dari menu atas.", "success");
   };
 

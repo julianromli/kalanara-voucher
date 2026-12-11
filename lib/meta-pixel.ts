@@ -99,3 +99,40 @@ export function loadFbeventsWhenIdle(win: PixelWindow, doc: Document): () => voi
     }
   };
 }
+
+export type PixelEventName = "ViewContent" | "AddToCart" | "InitiateCheckout";
+
+export interface PixelProductParams {
+  id: string;
+  name: string;
+  price: number;
+}
+
+/** Standard Meta params for one voucher package, priced in IDR. */
+export function buildProductEventParams(product: PixelProductParams) {
+  return {
+    content_ids: [product.id],
+    content_name: product.name,
+    content_type: "product",
+    contents: [{ id: product.id, quantity: 1 }],
+    value: product.price,
+    currency: "IDR",
+  };
+}
+
+/**
+ * Sends a standard event through the pixel that the marketing layout mounted.
+ * Does nothing when no pixel is on the page (checkout, admin, tests), so it is
+ * safe to call from shared components.
+ */
+export function trackPixelEvent(
+  win: PixelWindow,
+  eventName: PixelEventName,
+  params: Record<string, unknown>
+): boolean {
+  if (typeof win.fbq !== "function") {
+    return false;
+  }
+  win.fbq("track", eventName, params);
+  return true;
+}
