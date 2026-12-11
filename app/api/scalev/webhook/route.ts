@@ -22,6 +22,7 @@ import { getScalevConfig } from "@/lib/scalev/config";
 import { verifyPaidScalevOrder } from "@/lib/scalev/order-verification";
 import { reportPaymentAlert } from "@/lib/payment/payment-alerts";
 import { resolveScalevProviderEventAt } from "@/lib/scalev/provider-event-time";
+import { sendMetaPurchaseEvent } from "@/lib/meta/conversions-api";
 import type {
   ScalevNormalizedPaymentStatus,
   ScalevWebhookPayload,
@@ -514,6 +515,10 @@ export async function POST(request: NextRequest) {
     });
     return retryLater("Failed to synchronize discount redemption");
   }
+
+  // The sale is final here, whatever happens to voucher issuance below.
+  // Resolves on its own (never throws, 3 s timeout) and dedupes by order id.
+  await sendMetaPurchaseEvent(acceptedOrder);
 
   let processingStatus: "processed" | "failed" = "processed";
   let processingMessage = "Webhook processed";

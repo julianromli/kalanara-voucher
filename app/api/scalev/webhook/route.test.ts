@@ -14,6 +14,7 @@ const {
   updateScalevWebhookEventMock,
   createVoucherOnPaymentSuccessMock,
   retrieveScalevOrderMock,
+  sendMetaPurchaseEventMock,
 } = vi.hoisted(() => ({
   getOrderItemsByOrderIdMock: vi.fn(),
   getOrderByScalevOrderIdMock: vi.fn(),
@@ -27,6 +28,11 @@ const {
   updateScalevWebhookEventMock: vi.fn(),
   createVoucherOnPaymentSuccessMock: vi.fn(),
   retrieveScalevOrderMock: vi.fn(),
+  sendMetaPurchaseEventMock: vi.fn(),
+}));
+
+vi.mock("@/lib/meta/conversions-api", () => ({
+  sendMetaPurchaseEvent: sendMetaPurchaseEventMock,
 }));
 
 vi.mock("@/lib/scalev/client", () => ({
@@ -188,6 +194,10 @@ describe("POST /api/scalev/webhook", () => {
       })
     );
     expect(markDiscountRedemptionSucceededMock).toHaveBeenCalledWith("order-1");
+    expect(sendMetaPurchaseEventMock).toHaveBeenCalledTimes(1);
+    expect(sendMetaPurchaseEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "order-1", payment_status: "COMPLETED" })
+    );
   });
 
   test("re-enters delivery when vouchers exist so retryable channels can be claimed", async () => {
@@ -337,6 +347,7 @@ describe("POST /api/scalev/webhook", () => {
       message: "Failed to synchronize discount redemption",
     });
     expect(createVoucherOnPaymentSuccessMock).not.toHaveBeenCalled();
+    expect(sendMetaPurchaseEventMock).not.toHaveBeenCalled();
     expect(updateScalevWebhookEventMock).toHaveBeenCalledWith(
       "event-1",
       expect.objectContaining({

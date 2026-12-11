@@ -6,6 +6,7 @@ import { Clock, ChevronLeft, Gift, Calendar } from "lucide-react";
 import { formatCurrency, APP_CONFIG } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { AddToCartButton } from "@/components/add-to-cart-button";
+import { TrackViewContent } from "@/components/track-view-content";
 import { getServiceById } from "@/lib/actions/services";
 import type { Service } from "@/lib/types";
 import type { ServiceWithCategory } from "@/lib/actions/services";
@@ -84,6 +85,11 @@ export default async function VoucherDetailPage({ params }: PageProps) {
 
   return (
     <div className="min-h-screen bg-background">
+      <TrackViewContent
+        id={service.id}
+        name={service.name}
+        price={service.price}
+      />
       <div className="max-w-7xl mx-auto px-4 pt-8">
         <Link
           href="/"

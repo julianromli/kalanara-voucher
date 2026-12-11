@@ -147,3 +147,27 @@ describe("loadFbeventsWhenIdle", () => {
     expect(fbeventsScripts()).toHaveLength(0);
   });
 });
+
+describe("trackPixelEvent", () => {
+  test("sends a standard event through an existing pixel", async () => {
+    const { trackPixelEvent, buildProductEventParams } = await import("@/lib/meta-pixel");
+    const fbq = vi.fn();
+    const pixelWindow = { fbq } as unknown as PixelWindow;
+
+    const params = buildProductEventParams({ id: "svc-1", name: "Me Time", price: 207000 });
+    expect(trackPixelEvent(pixelWindow, "AddToCart", params)).toBe(true);
+    expect(fbq).toHaveBeenCalledWith("track", "AddToCart", {
+      content_ids: ["svc-1"],
+      content_name: "Me Time",
+      content_type: "product",
+      contents: [{ id: "svc-1", quantity: 1 }],
+      value: 207000,
+      currency: "IDR",
+    });
+  });
+
+  test("is a no-op where no pixel was mounted", async () => {
+    const { trackPixelEvent } = await import("@/lib/meta-pixel");
+    expect(trackPixelEvent({} as PixelWindow, "ViewContent", {})).toBe(false);
+  });
+});
