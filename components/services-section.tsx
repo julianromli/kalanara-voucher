@@ -25,7 +25,40 @@ function hasOwnPhoto(image: string) {
   return hasServiceImage(image) && image.trim() !== getDefaultServiceImageUrl();
 }
 
+const BUNDLE_CATEGORY = /bundle/i;
+
+/** Bundles are the packages filed under the admin's "Bundle Package" category. */
+export function isBundleService(service: Service): boolean {
+  const category = service.category;
+  if (!category) {
+    return false;
+  }
+  return BUNDLE_CATEGORY.test(category.slug) || BUNDLE_CATEGORY.test(category.name);
+}
+
+interface Savings {
+  amount: number;
+  percent: number;
+}
+
+/** What the buyer saves against the "Harga normal" line, if there is one. */
+export function serviceSavings(service: Service): Savings | null {
+  const { listPrice } = splitServiceDescription(service.description, service.price);
+  if (!listPrice) {
+    return null;
+  }
+  const amount = listPrice - service.price;
+  return { amount, percent: Math.round((amount / listPrice) * 100) };
+}
+
 export function ServicesSection({ services, copy }: ServicesSectionProps) {
+  const bundles = services
+    .filter(isBundleService)
+    .sort(
+      (a, b) => (serviceSavings(b)?.amount ?? 0) - (serviceSavings(a)?.amount ?? 0)
+    );
+  const singles = services.filter((service) => !isBundleService(service));
+
   return (
     <section
       id="services"
@@ -33,6 +66,35 @@ export function ServicesSection({ services, copy }: ServicesSectionProps) {
       className="scroll-mt-36 bg-background py-20 md:py-28"
     >
       <SiteContainer>
+        {bundles.length > 0 ? (
+          <div
+            aria-labelledby="bundles-title"
+            className="mb-20 rounded-2xl bg-primary px-5 py-10 text-primary-foreground sm:px-8 md:mb-28 md:px-10 md:py-14"
+            role="region"
+          >
+            <div className="mb-8 flex max-w-prose flex-col md:mb-10">
+              <p className="text-sm font-medium uppercase tracking-[0.12em] text-primary-foreground/75">
+                Paling hemat
+              </p>
+              <h2
+                id="bundles-title"
+                className="t-title mt-2 text-3xl sm:text-4xl"
+              >
+                Paket bundle
+              </h2>
+              <p className="t-lede mt-3 text-base text-primary-foreground/80">
+                Beli beberapa voucher sekaligus, hemat lebih banyak. Bisa dipakai
+                sendiri atau dibagi ke orang tersayang.
+              </p>
+            </div>
+            <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+              {bundles.map((service) => (
+                <BundleItem key={service.id} service={service} />
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
         <div className="mb-10 flex max-w-prose flex-col md:mb-14">
           <h2
             id="services-title"
@@ -45,13 +107,13 @@ export function ServicesSection({ services, copy }: ServicesSectionProps) {
           </p>
         </div>
 
-        {services.length > 0 ? (
+        {singles.length > 0 ? (
           <ul className="grid grid-cols-1 gap-x-6 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
-            {services.map((service) => (
+            {singles.map((service) => (
               <ServiceItem key={service.id} service={service} />
             ))}
           </ul>
-        ) : (
+        ) : bundles.length > 0 ? null : (
           <p className="rounded-xl bg-muted px-6 py-12 text-center text-foreground/70">
             {copy.emptyState}
           </p>
@@ -69,6 +131,7 @@ function ServiceItem({ service }: { service: Service }) {
   );
   const categoryName = service.category?.name?.trim();
   const detailHref = `/voucher/${service.id}`;
+  const savings = serviceSavings(service);
 
   return (
     <li className="flex flex-col">
@@ -100,6 +163,7 @@ function ServiceItem({ service }: { service: Service }) {
             />
           </span>
         )}
+        {savings ? <SavingsBadge savings={savings} /> : null}
       </Link>
 
       <div className="flex flex-1 flex-col pt-4">
@@ -129,6 +193,99 @@ function ServiceItem({ service }: { service: Service }) {
           <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <p className="flex min-w-0 items-baseline gap-2">
               <span className="text-lg font-medium tabular-nums text-foreground">
+                {formatCurrency(service.price)}
+              </span>
+              {listPrice ? (
+                <s className="text-sm tabular-nums text-foreground/55">
+                  <span className="sr-only">Harga normal </span>
+                  {formatCurrency(listPrice)}
+                </s>
+              ) : null}
+              {savings ? (
+                <span className="sr-only">
+                  , hemat {formatCurrency(savings.amount)}
+                </span>
+              ) : null}
+            </p>
+            <Link
+              href={detailHref}
+              className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-medium text-foreground/70 transition-colors duration-150 hover:text-foreground"
+            >
+              Lihat detail
+              <span className="sr-only"> {name}</span>
+              <HugeiconsIcon icon={ArrowRight01Icon} size={16} aria-hidden />
+            </Link>
+          </div>
+          <AddToCartButton service={service} layout="card" />
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function SavingsBadge({ savings }: { savings: Savings }) {
+  return (
+    <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-xs font-semibold tabular-nums text-primary-foreground shadow-sm">
+      Hemat {formatCurrency(savings.amount)}
+      <span className="font-medium text-primary-foreground/75">
+        {savings.percent}%
+      </span>
+    </span>
+  );
+}
+
+function BundleItem({ service }: { service: Service }) {
+  const name = displayServiceName(service.name, service.duration);
+  const { listPrice, body } = splitServiceDescription(
+    service.description,
+    service.price
+  );
+  const savings = serviceSavings(service);
+  const detailHref = `/voucher/${service.id}`;
+
+  return (
+    <li className="flex flex-col overflow-hidden rounded-xl bg-background text-foreground">
+      {hasOwnPhoto(service.image) ? (
+        <Link
+          href={detailHref}
+          tabIndex={-1}
+          aria-hidden="true"
+          className="img-hover-zoom relative block aspect-[16/9] w-full overflow-hidden bg-muted"
+        >
+          <Image
+            src={service.image}
+            alt={service.name}
+            fill
+            sizes="(max-width: 639px) 100vw, 50vw"
+            className="object-cover"
+          />
+        </Link>
+      ) : null}
+
+      <div className="flex flex-1 flex-col p-5 sm:p-6">
+        {savings ? (
+          <p className="inline-flex w-fit items-baseline gap-2 rounded-lg bg-primary/10 px-3 py-1.5 text-primary">
+            <span className="text-base font-semibold tabular-nums">
+              Hemat {formatCurrency(savings.amount)}
+            </span>
+            <span className="text-sm font-medium tabular-nums">
+              ({savings.percent}%)
+            </span>
+          </p>
+        ) : null}
+        <h3 className="mt-3 text-xl font-semibold leading-snug tracking-[-0.01em] text-balance break-words">
+          {name}
+        </h3>
+        {body ? (
+          <p className="mt-2 line-clamp-3 text-sm leading-[1.55] text-foreground/70 text-pretty break-words">
+            {body}
+          </p>
+        ) : null}
+
+        <div className="mt-auto pt-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <p className="flex min-w-0 items-baseline gap-2">
+              <span className="text-2xl font-semibold tabular-nums">
                 {formatCurrency(service.price)}
               </span>
               {listPrice ? (
