@@ -166,4 +166,57 @@ describe("ServicesSection", () => {
     const listPrice = screen.getByText(/200\.000/);
     expect(listPrice.closest("s")).not.toBeNull();
   });
+
+  it("lifts bundles above the catalog, biggest saving first, with the saving shown", () => {
+    const bundleCategory = {
+      id: "bundle",
+      slug: "bundle-package",
+      name: "Bundle Package",
+      isActive: true,
+    };
+    renderServices([
+      mockServices[0],
+      {
+        ...mockServices[0],
+        id: "bestie",
+        name: "Bareng Bestie",
+        price: 399000,
+        description: "Harga Normal : Rp 460.000,-\n2x Me Time",
+        category: bundleCategory,
+      },
+      {
+        ...mockServices[0],
+        id: "b4g1",
+        name: "Buy 4 Get 1",
+        price: 1120000,
+        description: "Harga Normal : Rp 1.400.000,-\n5 voucher",
+        category: bundleCategory,
+      },
+    ]);
+
+    const region = screen.getByRole("region", { name: "Paket bundle" });
+    const headings = region.querySelectorAll("h3");
+    expect([...headings].map((h) => h.textContent)).toEqual([
+      "Buy 4 Get 1",
+      "Bareng Bestie",
+    ]);
+    expect(region.textContent).toMatch(/Hemat Rp\s?280\.000/);
+    expect(region.textContent).toContain("(20%)");
+    expect(
+      region.querySelector("h3")?.textContent
+    ).not.toBe("Balinese Massage");
+  });
+
+  it("badges a discounted single package with its saving", () => {
+    renderServices([
+      {
+        ...mockServices[0],
+        price: 207000,
+        description: "Harga Normal : Rp 230.000,-\nFootbath",
+      },
+    ]);
+
+    expect(screen.getByText(/Hemat Rp\s?23\.000/)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Paket bundle" })).toBeNull();
+  });
 });
