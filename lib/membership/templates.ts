@@ -1,3 +1,5 @@
+import { MEMBER_PHONE_PATTERN } from "@/lib/membership/phone";
+
 export const FOLLOWUP_TEMPLATE_KEYS = {
   day30: "membership.followup.day30",
   day60: "membership.followup.day60",
@@ -47,6 +49,6 @@ export function fillFollowupTemplate(
 }
 
 export function whatsAppLink(phone: string, text: string): string | null {
-  if (!/^62[0-9]{8,13}$/.test(phone)) return null;
+  if (!MEMBER_PHONE_PATTERN.test(phone)) return null;
   return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
 }

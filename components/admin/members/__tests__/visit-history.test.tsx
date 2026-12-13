@@ -171,7 +171,7 @@ describe("VisitHistory corrections", () => {
       .mockReturnValueOnce(new Promise((resolve) => { resolveNew = resolve; }));
     const first = summary();
     const { rerender } = render(<VisitHistory summary={first} services={[]} onCorrected={vi.fn()} />);
-    rerender(<VisitHistory summary={{ ...first, stampCount: 2 }} services={[]} onCorrected={vi.fn()} />);
+    rerender(<VisitHistory summary={{ ...first, stampCount: 2 }} version={1} services={[]} onCorrected={vi.fn()} />);
     const newer = {
       ...history,
       history: { ...history.history, audit: [], stamps: [{ ...history.history.stamps[0], serviceName: "Rejuvenate Me" }] },
@@ -184,6 +184,20 @@ describe("VisitHistory corrections", () => {
     });
     expect(screen.getByText("Rejuvenate Me")).toBeInTheDocument();
     expect(screen.queryByText("Riwayat koreksi")).not.toBeInTheDocument();
+  });
+
+  test("reloads once per write, not on every new summary object", async () => {
+    listStampHistoryMock.mockResolvedValue(history);
+    const first = summary();
+    const { rerender } = render(<VisitHistory summary={first} services={[]} onCorrected={vi.fn()} />);
+    await act(async () => {});
+    expect(listStampHistoryMock).toHaveBeenCalledTimes(1);
+    rerender(<VisitHistory summary={{ ...first }} services={[]} onCorrected={vi.fn()} />);
+    await act(async () => {});
+    expect(listStampHistoryMock).toHaveBeenCalledTimes(1);
+    rerender(<VisitHistory summary={{ ...first, stampCount: 2 }} version={1} services={[]} onCorrected={vi.fn()} />);
+    await act(async () => {});
+    expect(listStampHistoryMock).toHaveBeenCalledTimes(2);
   });
 
   test("groups earlier periods with their count and claims, and their stamps stay editable", async () => {

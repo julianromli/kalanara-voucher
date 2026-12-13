@@ -31,11 +31,12 @@ const {
 }));
 
 vi.mock("@/lib/payment/voucher-writes", () => ({
+  createVoucherExpiryLoader: () => async () => "2027-01-01T00:00:00.000Z",
   createVoucherForPaidOrder: createVoucherForPaidOrderMock,
   createVoucherForPaidOrderItem: createVoucherForPaidOrderItemMock,
 }));
 
-vi.mock("@/lib/actions/orders", () => ({
+vi.mock("@/lib/payment/order-reads", () => ({
   getOrderItemsByOrderId: getOrderItemsByOrderIdMock,
 }));
 
@@ -128,7 +129,9 @@ describe("createVoucherOnPaymentSuccess", () => {
       voucherCode: "KSPV-001",
       voucherCount: 1,
     });
-    expect(createVoucherForPaidOrderMock).toHaveBeenCalledWith("order-1");
+    expect(createVoucherForPaidOrderMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "order-1" })
+    );
     expect(claimVoucherDeliveriesMock).toHaveBeenCalledWith({
       orderId: "order-1",
       orderItemId: null,
@@ -256,7 +259,9 @@ describe("createVoucherOnPaymentSuccess", () => {
     });
 
     expect(result.success).toBe(true);
-    expect(createVoucherForPaidOrderMock).toHaveBeenCalledWith("order-1");
+    expect(createVoucherForPaidOrderMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "order-1" })
+    );
     expect(claimVoucherDeliveriesMock).toHaveBeenCalledWith(
       expect.objectContaining({
         orderItemId: null,

@@ -75,7 +75,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="id" className="scroll-smooth" suppressHydrationWarning>
+    <html lang="id" suppressHydrationWarning>
       <body
         suppressHydrationWarning
         className={`${outfit.variable} ${geistMono.variable} font-sans antialiased`}

@@ -1,8 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Search01Icon, UserGroupIcon } from "@hugeicons/core-free-icons";
 import { DashboardHeader } from "@/components/admin/dashboard-header";
@@ -14,7 +12,6 @@ import {
   AdminPageIntro,
   AdminSurface,
 } from "@/components/admin/admin-page";
-import { useAuth } from "@/context/AuthContext";
 import { useAdminListUrl } from "@/hooks/use-admin-list-url";
 import type { AdminBuyer } from "@/lib/actions/buyers";
 import type { AdminPage } from "@/lib/actions/admin-pagination";
@@ -67,21 +64,14 @@ function BuyerCard({ buyer }: { buyer: AdminBuyer }) {
 }
 
 export function BuyersClient({ initialPage }: BuyersClientProps) {
-  const router = useRouter();
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
-  const { query: searchQuery, setQuery: setSearchQuery, setPage } = useAdminListUrl({
+  const {
+    query: searchQuery,
+    setQuery: setSearchQuery,
+    setPage,
+    isPending,
+  } = useAdminListUrl({
     filterParam: "status",
   });
-
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      router.push("/admin/login");
-    }
-  }, [authLoading, isAuthenticated, router]);
-
-  if (!isAuthenticated && !authLoading) {
-    return null;
-  }
 
   const buyers = initialPage.rows;
 
@@ -113,7 +103,7 @@ export function BuyersClient({ initialPage }: BuyersClientProps) {
         </AdminSurface>
 
         {buyers.length === 0 ? (
-          <AdminSurface padded={false}>
+          <AdminSurface padded={false} busy={isPending}>
             <AdminEmptyState
               icon={<HugeiconsIcon icon={UserGroupIcon} size={22} />}
               title="Tidak ada pembeli"
@@ -125,7 +115,7 @@ export function BuyersClient({ initialPage }: BuyersClientProps) {
             />
           </AdminSurface>
         ) : (
-          <AdminSurface padded={false}>
+          <AdminSurface padded={false} busy={isPending}>
             <div className="space-y-3 p-4 md:hidden">
               {buyers.map((buyer) => (
                 <BuyerCard key={buyer.phone} buyer={buyer} />
@@ -169,6 +159,7 @@ export function BuyersClient({ initialPage }: BuyersClientProps) {
               totalCount={initialPage.totalCount}
               totalPages={initialPage.totalPages}
               onPageChange={setPage}
+              disabled={isPending}
             />
           </AdminSurface>
         )}

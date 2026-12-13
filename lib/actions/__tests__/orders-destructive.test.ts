@@ -188,32 +188,7 @@ describe("destructive order actions", () => {
     expect(revalidateTagMock).not.toHaveBeenCalled();
   });
 
-  test("returns migration guidance when transactional function is missing", async () => {
-    rpcMock.mockResolvedValueOnce({
-      data: null,
-      error: {
-        code: "PGRST202",
-        message: "Function not found",
-      },
-    });
-
-    const { clearAllOrdersHard } = await import("@/lib/actions/orders");
-
-    const result = await clearAllOrdersHard();
-
-    expect(result).toEqual({
-      success: false,
-      message:
-        "Fungsi penghapusan permanen belum tersedia di database. Jalankan migration terbaru terlebih dahulu.",
-      deletedOrderCount: 0,
-      deletedVoucherCount: 0,
-      deletedReviewCount: 0,
-      deletedWebhookEventCount: 0,
-    });
-    expect(logAdminAuditMock).not.toHaveBeenCalled();
-  });
-
-  test("throws non-PGRST202 supabase errors so callers can handle infrastructure failures", async () => {
+  test("throws supabase errors so callers can handle infrastructure failures", async () => {
     const rpcError = {
       code: "57014",
       message: "canceling statement due to statement timeout",

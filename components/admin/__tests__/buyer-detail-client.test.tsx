@@ -5,17 +5,6 @@ import { BuyerDetailClient } from "@/components/admin/buyer-detail-client";
 import type { AdminBuyer } from "@/lib/actions/buyers";
 import type { OrderWithVoucherItems } from "@/lib/database.types";
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-}));
-
-vi.mock("@/context/AuthContext", () => ({
-  useAuth: () => ({
-    isAuthenticated: true,
-    isLoading: false,
-  }),
-}));
-
 vi.mock("@/components/admin/dashboard-header", () => ({
   DashboardHeader: ({
     title,

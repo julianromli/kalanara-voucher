@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Check, MessageCircle, RotateCcw } from "lucide-react";
 import { FollowUpTemplateSheet } from "@/components/admin/members/follow-up-template-sheet";
 import { AdminPageBody } from "@/components/admin/admin-page";
@@ -17,6 +18,7 @@ import {
   formatMemberTime,
   memberInitials,
 } from "@/lib/membership/format";
+import { createLatestRequestGate } from "@/lib/membership/latest-request";
 import { whatsAppLink } from "@/lib/membership/templates";
 import type { FollowupTemplateStage } from "@/lib/membership/templates";
 
@@ -61,18 +63,21 @@ export function FollowUpClient({
   templates,
   canEditTemplates,
 }: FollowUpClientProps) {
+  const router = useRouter();
   const [rows, setRows] = useState(initialRows);
   const [filter, setFilter] = useState<(typeof filters)[number]["id"]>("all");
   const [sheetOpen, setSheetOpen] = useState(false);
   const [pendingId, setPendingId] = useState<string | null>(null);
-  const [confirmKey, setConfirmKey] = useState<string | null>(null);
-  const [waUrl, setWaUrl] = useState<string | null>(null);
+  // The row waiting for "Udah kirim?" and its prepared WhatsApp link.
+  const [confirming, setConfirming] = useState<{ key: string; waUrl: string } | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
-  const previewRequest = useRef(0);
-  const confirmKeyRef = useRef<string | null>(null);
-  useEffect(() => {
-    confirmKeyRef.current = confirmKey;
-  }, [confirmKey]);
+  const [previewGate] = useState(createLatestRequestGate);
+  const confirmKey = confirming?.key ?? null;
+  const waUrl = confirming?.waUrl ?? null;
+  // Clears the prompt only if it still belongs to `key`, so a slow answer for
+  // one row never closes the prompt the cashier has since opened on another.
+  const clearConfirming = (key: string) =>
+    setConfirming((current) => (current?.key === key ? null : current));
   const visible = useMemo(
     () => rows.filter((row) => filter === "all" || row.stage === filter),
     [filter, rows],
@@ -83,8 +88,7 @@ export function FollowUpClient({
   async function send(row: FollowUpRow) {
     const key = rowKey(row);
     if (confirmKey !== key) {
-      const requestId = previewRequest.current + 1;
-      previewRequest.current = requestId;
+      const ticket = previewGate.begin();
       setSendError(null);
       let preview: Awaited<ReturnType<typeof buildFollowupMessage>>;
       try {
@@ -93,10 +97,10 @@ export function FollowUpClient({
           stage: row.stage as FollowupTemplateStage,
         });
       } catch {
-        if (requestId === previewRequest.current) setSendError("Pesan gagal dibuat. Coba lagi.");
+        if (previewGate.isLatest(ticket)) setSendError("Pesan gagal dibuat. Coba lagi.");
         return;
       }
-      if (requestId !== previewRequest.current) return;
+      if (!previewGate.isLatest(ticket)) return;
       if (preview.status === "no_consent") {
         setSendError("Member ini belum setuju dihubungi lewat WhatsApp.");
         return;
@@ -105,8 +109,7 @@ export function FollowUpClient({
         setSendError("Pesan gagal dibuat. Coba lagi.");
         return;
       }
-      setWaUrl(preview.url);
-      setConfirmKey(key);
+      setConfirming({ key, waUrl: preview.url });
       return;
     }
     setPendingId(key);
@@ -119,10 +122,7 @@ export function FollowUpClient({
       setPendingId(null);
       if (result.status === "ok" || result.status === "already_marked") {
         setSendError(null);
-        if (confirmKeyRef.current === key) {
-          setConfirmKey(null);
-          setWaUrl(null);
-        }
+        clearConfirming(key);
         const markedAt = result.markedAt || new Date().toISOString();
         setRows((current) =>
           current.map((item) =>
@@ -133,13 +133,10 @@ export function FollowUpClient({
       }
       if (result.status === "not_due") {
         setSendError("Follow up ini udah nggak perlu dikirim. Daftarnya di-refresh.");
-        if (confirmKeyRef.current === key) {
-          setConfirmKey(null);
-          setWaUrl(null);
-        }
+        clearConfirming(key);
         const listed = await listFollowups();
         if (listed.status === "ok") {
-          setRows(listed.rows.map(toRow));
+          setRows(listed.rows);
         }
         return;
       }
@@ -172,7 +169,7 @@ export function FollowUpClient({
       }
       const listed = await listFollowups();
       if (listed.status === "ok") {
-        setRows(listed.rows.map(toRow));
+        setRows(listed.rows);
         return;
       }
       setRows((current) =>
@@ -223,7 +220,7 @@ export function FollowUpClient({
             </a>
           ) : null}
           <p>Udah kirim?</p>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmKey(null)}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => setConfirming(null)}>
             Belum
           </Button>
           <Button type="button" size="sm" disabled={pendingId === key} onClick={() => void send(row)}>
@@ -268,7 +265,7 @@ export function FollowUpClient({
         </div>
         {sendError ? <p className="text-sm text-destructive" role="alert">{sendError}</p> : null}
         {loadError ? (
-          <Button type="button" variant="outline" onClick={() => window.location.reload()}>
+          <Button type="button" variant="outline" onClick={() => router.refresh()}>
             <RotateCcw className="size-4" />
             Coba lagi
           </Button>
@@ -371,19 +368,6 @@ export function FollowUpClient({
       ) : null}
     </>
   );
-}
-
-function toRow(item: FollowUpRow): FollowUpRow {
-  return {
-    member_id: item.member_id,
-    name: item.name,
-    phone: item.phone,
-    stage: item.stage,
-    anchor_date: item.anchor_date,
-    last_service_name: item.last_service_name,
-    stamp_count: item.stamp_count,
-    markedAt: item.markedAt,
-  };
 }
 
 function rowKey(row: FollowUpRow): string {

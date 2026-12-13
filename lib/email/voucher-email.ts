@@ -2,13 +2,13 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import { Resend } from "resend";
+import { appUrl } from "@/lib/app-url";
 import { APP_CONFIG } from "@/lib/constants";
 import { formatVoucherExpiryDate } from "@/lib/format-date";
 import { generateVoucherPDF } from "@/lib/pdf";
 import type { AuthorizedVoucherDelivery } from "@/lib/payment/public-voucher-delivery";
 import {
   buildVoucherPdfUrl,
-  getAppUrl,
   toVoucherPdfBytes,
   voucherPdfFilename,
 } from "@/lib/payment/voucher-pdf-link";
@@ -133,8 +133,8 @@ export function renderVoucherEmailHtml(
 
   const formattedExpiry = formatVoucherExpiryDate(delivery.expiryDate);
 
-  const appUrl = getAppUrl();
-  const emailAsset = (fileName: string) => `${appUrl}/email/${fileName}`;
+  const origin = appUrl();
+  const emailAsset = (fileName: string) => `${origin}/email/${fileName}`;
   // The download link is an extra next to the attached PDF: without the
   // link secret the email still goes out, with no download button.
   let pdfDownloadUrl: string | null = null;
@@ -320,7 +320,7 @@ ${
           <!-- Footer -->
           <tr>
             <td style="background-color: #243a3e; padding: 40px 40px 36px; text-align: center;">
-              <img src="${appUrl}/logo-kalanara-light.png" width="156" height="40" alt="Kalanara" style="display: block; margin: 0 auto; border: 0;">
+              <img src="${origin}/logo-kalanara-light.png" width="156" height="40" alt="Kalanara" style="display: block; margin: 0 auto; border: 0;">
               <div style="margin-top: 24px; height: 1px; background-color: rgba(253, 230, 169, 0.2); line-height: 1px; font-size: 0;">&nbsp;</div>
               <p style="margin: 24px 0 0; color: #fde6a9; font-size: 13px; font-weight: 600; letter-spacing: 3px; text-transform: uppercase;">Kalanara Spa</p>
               <p style="margin: 8px 0 0; color: #ffe2b6; font-size: 13px;">${APP_CONFIG.contact.phone} &middot; ${APP_CONFIG.contact.email}</p>

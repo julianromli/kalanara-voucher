@@ -40,29 +40,34 @@ export default async function AdminPurchasesPage({
     PURCHASE_FILTERS,
   );
   const orderId = Array.isArray(raw.order) ? raw.order[0] : raw.order;
-  const [ordersPage, ordersTotalCount, focusedOrder] = await Promise.all([
+  const canDeletePurchases = hasPermissionForRole(
+    access.role,
+    AdminPermission.ORDERS_DELETE_HARD,
+  );
+  // "Hapus semua" needs the unfiltered total. Only admins who can delete see
+  // that button, and an unfiltered page already carries the same count.
+  const needsUnfilteredCount =
+    canDeletePurchases && (params.query !== "" || params.filter !== "ALL");
+  const [ordersPage, unfilteredCount, focusedOrder] = await Promise.all([
     getOrdersPage(params),
-    getOrdersTotalCount(),
+    needsUnfilteredCount ? getOrdersTotalCount() : Promise.resolve(null),
     orderId ? getAdminOrderById(orderId) : Promise.resolve(null),
   ]);
 
   return (
-      <PurchasesClient
-        initialPage={ordersPage}
-        initialTotalCount={ordersTotalCount}
-        focusedOrder={focusedOrder}
-        canUpdatePaymentStatus={hasPermissionForRole(
-          access.role,
-          AdminPermission.ORDERS_UPDATE_PAYMENT_STATUS
-        )}
-        canDeletePurchases={hasPermissionForRole(
-          access.role,
-          AdminPermission.ORDERS_DELETE_HARD
-        )}
-        canResendVoucher={hasPermissionForRole(
-          access.role,
-          AdminPermission.ORDERS_RESEND_VOUCHER
-        )}
-      />
-    );
+    <PurchasesClient
+      initialPage={ordersPage}
+      initialTotalCount={unfilteredCount ?? ordersPage.totalCount}
+      focusedOrder={focusedOrder}
+      canUpdatePaymentStatus={hasPermissionForRole(
+        access.role,
+        AdminPermission.ORDERS_UPDATE_PAYMENT_STATUS
+      )}
+      canDeletePurchases={canDeletePurchases}
+      canResendVoucher={hasPermissionForRole(
+        access.role,
+        AdminPermission.ORDERS_RESEND_VOUCHER
+      )}
+    />
+  );
 }

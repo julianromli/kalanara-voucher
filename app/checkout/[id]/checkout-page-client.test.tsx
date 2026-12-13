@@ -391,6 +391,72 @@ describe("CheckoutPageClient", () => {
     // QRIS lands on our own QR page in one navigation: no popup at all.
     expect(window.open).not.toHaveBeenCalled();
     expect(popup.close).not.toHaveBeenCalled();
+    // Still navigating: the submit buttons stay disabled (no second order).
+    screen
+      .getAllByRole("button", { name: /Memproses/ })
+      .forEach((button) => expect(button).toBeDisabled());
+  });
+
+  test("re-enables submit after a failed payment request", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        json: async () => ({ success: false, error: "Gagal membuat pembayaran." }),
+      })
+    );
+    vi.stubGlobal("open", vi.fn(() => null));
+    renderCheckout();
+
+    fireEvent.change(screen.getByPlaceholderText("Nama kamu"), {
+      target: { value: "Faiz" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("nama@email.com"), {
+      target: { value: "faiz@example.com" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("+62 812 3456 7890"), {
+      target: { value: "0812-3456 7890" },
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "Lanjut ke Pembayaran" })[0]);
+
+    expect(await screen.findByText("Gagal membuat pembayaran.")).toBeInTheDocument();
+    screen
+      .getAllByRole("button", { name: "Lanjut ke Pembayaran" })
+      .forEach((button) => expect(button).toBeEnabled());
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  test("announces recipient fields only when the buyer changes them", async () => {
+    renderCheckout();
+    const announcer = screen.getByRole("status");
+    expect(announcer).toHaveTextContent("");
+
+    fireEvent.click(screen.getByRole("radio", { name: "Untuk orang lain" }));
+    await waitFor(() =>
+      expect(announcer).toHaveTextContent("Field email penerima wajib diisi.")
+    );
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Siapkan juga pesan WhatsApp" })
+    );
+    await waitFor(() =>
+      expect(announcer).toHaveTextContent(
+        "Field email dan WhatsApp penerima wajib diisi."
+      )
+    );
+  });
+
+  test("keeps the submit button disabled until a VA bank is available", () => {
+    renderCheckout({
+      availability: "available",
+      storeUniqueId: "store-123",
+      paymentOptions: [{ code: "va", label: "Virtual Account", subMethods: [] }],
+    });
+
+    screen
+      .getAllByRole("button", { name: "Lanjut ke Pembayaran" })
+      .forEach((button) => expect(button).toBeDisabled());
   });
 
   test("applies discount on Enter without submitting the checkout form", async () => {

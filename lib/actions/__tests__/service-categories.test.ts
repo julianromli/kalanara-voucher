@@ -64,7 +64,6 @@ import {
   createServiceCategory,
   deleteServiceCategory,
   getAllServiceCategories,
-  getServiceCategoriesForAssignment,
   updateServiceCategory,
 } from "@/lib/actions/service-categories";
 import { AdminPermission } from "@/lib/auth/admin-rbac";
@@ -183,17 +182,6 @@ beforeEach(() => {
 });
 
 describe("service category actions", () => {
-  it("requires services manage permission for assignment category reads and filters active rows only", async () => {
-    const result = await getServiceCategoriesForAssignment();
-
-    expect(requireAdminPermissionMock).toHaveBeenCalledWith(
-      AdminPermission.SERVICES_MANAGE
-    );
-    expect(selectMock).toHaveBeenCalledWith("*");
-    expect(eqMock).toHaveBeenCalledWith("is_active", true);
-    expect(result).toEqual([categoryRow]);
-  });
-
   it("returns all categories for admin management without active filtering", async () => {
     await getAllServiceCategories();
 

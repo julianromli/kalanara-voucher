@@ -36,7 +36,7 @@ describe("AnnouncementBar", () => {
     expect(screen.queryByText("00:00:00:00")).not.toBeInTheDocument();
   });
 
-  it("shows a same-day placeholder, then the mounted countdown value", () => {
+  it("shows the same-day countdown after mount and keeps ticking", () => {
     render(
       <AnnouncementBar
         text="Promo me time"
@@ -45,19 +45,17 @@ describe("AnnouncementBar", () => {
       />
     );
 
-    expect(screen.getByText("00:00:00")).toBeInTheDocument();
-    expect(screen.queryByText("02:00:00")).not.toBeInTheDocument();
-
-    act(() => {
-      vi.advanceTimersByTime(20);
-    });
-
     expect(screen.getByText(/Promo me time/)).toBeInTheDocument();
     expect(screen.getByText("02:00:00")).toBeInTheDocument();
-    expect(screen.queryByText("00:00:00")).not.toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+
+    expect(screen.getByText("01:59:59")).toBeInTheDocument();
   });
 
-  it("uses a four-part placeholder when the end date is more than a day away", () => {
+  it("uses a four-part countdown when the end date is more than a day away", () => {
     render(
       <AnnouncementBar
         text="Promo me time"
@@ -66,13 +64,25 @@ describe("AnnouncementBar", () => {
       />
     );
 
-    expect(screen.getByText("00:00:00:00")).toBeInTheDocument();
+    expect(screen.getByText("02:02:00:00")).toBeInTheDocument();
+  });
+
+  it("stops at zero and clears its interval", () => {
+    const clearIntervalSpy = vi.spyOn(globalThis, "clearInterval");
+    render(
+      <AnnouncementBar
+        text="Promo me time"
+        countdownEndAt="2026-09-14T10:00:02.000Z"
+        countdownEnabled
+      />
+    );
 
     act(() => {
-      vi.advanceTimersByTime(20);
+      vi.advanceTimersByTime(3000);
     });
 
-    expect(screen.getByText("02:02:00:00")).toBeInTheDocument();
-    expect(screen.queryByText("00:00:00:00")).not.toBeInTheDocument();
+    expect(screen.getByText("00:00:00")).toBeInTheDocument();
+    expect(clearIntervalSpy).toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

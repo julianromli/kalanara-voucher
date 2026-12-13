@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Check } from "lucide-react";
 import QRCode from "react-qr-code";
 import { Button } from "@/components/ui/button";
@@ -12,11 +12,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { DatePicker, formatISODate, parseISODate, preventCloseOnDatePickerLayer } from "@/components/ui/date-picker";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useCopied } from "@/hooks/use-copied";
 import { registerMember } from "@/lib/actions/members";
-import { displayUrl, jakartaDateISO } from "@/lib/membership/format";
+import { formatLocalISODate, parseLocalISODate } from "@/lib/local-date";
+import { displayUrl, firstName, jakartaDateISO } from "@/lib/membership/format";
+import { whatsAppLink } from "@/lib/membership/templates";
 import { memberCardUrl } from "@/lib/membership/urls";
 import type { MemberSummary } from "@/lib/membership/summary";
 // Motion: enter/exit animate via the shared ui/dialog (data-[state] animate-in/out), so nothing extra is needed here.
@@ -36,70 +39,54 @@ export function RegisterMemberDialog({
   onCreated,
   onOpenExisting,
 }: RegisterMemberDialogProps) {
+  // The form lives inside DialogContent, which unmounts on close, so every
+  // open starts from a fresh form with the current initialPhone.
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <RegisterMemberForm
+          initialPhone={initialPhone}
+          onClose={() => onOpenChange(false)}
+          onCreated={onCreated}
+          onOpenExisting={onOpenExisting}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface RegisterMemberFormProps {
+  initialPhone: string;
+  onClose: () => void;
+  onCreated: (summary: MemberSummary) => void;
+  onOpenExisting: (memberId: string) => void;
+}
+
+function RegisterMemberForm({
+  initialPhone,
+  onClose,
+  onCreated,
+  onOpenExisting,
+}: RegisterMemberFormProps) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState(initialPhone);
   const [birthDate, setBirthDate] = useState("");
   const [waConsent, setWaConsent] = useState(false);
-  const mountedRef = useRef(true);
-  const requestRef = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [duplicate, setDuplicate] = useState<{ memberId: string; name: string } | null>(null);
   const [registeredId, setRegisteredId] = useState<string | null>(null);
   const [created, setCreated] = useState<MemberSummary | null>(null);
   const [pending, setPending] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [syncedOpen, setSyncedOpen] = useState(open);
-  const [syncedPhone, setSyncedPhone] = useState(initialPhone);
-  if (open !== syncedOpen || initialPhone !== syncedPhone) {
-    setSyncedOpen(open);
-    setSyncedPhone(initialPhone);
-    if (open) {
-      setPhone(initialPhone);
-      setPending(false);
-    }
-  }
-
-  useEffect(() => {
-    if (!copied) return;
-    const timeout = window.setTimeout(() => setCopied(false), 1500);
-    return () => window.clearTimeout(timeout);
-  }, [copied]);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  const reset = () => {
-    setName("");
-    setPhone(initialPhone);
-    setBirthDate("");
-    setWaConsent(false);
-    setError(null);
-    setDuplicate(null);
-    setRegisteredId(null);
-    setCreated(null);
-  };
+  const { copied, copy } = useCopied();
 
   const cardUrl = created ? safeCardUrl(created.cardToken) : "";
+  const createdFirstName = created ? firstName(created.name) : "";
+  const waHref = created && cardUrl
+    ? whatsAppLink(created.phone, `Halo ${createdFirstName}, ini link kartu member Kalanara kamu: ${cardUrl}`)
+    : null;
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) {
-          requestRef.current += 1;
-          reset();
-        }
-        onOpenChange(next);
-      }}
-    >
-      <DialogContent
-        onPointerDownOutside={preventCloseOnDatePickerLayer}
-        onFocusOutside={preventCloseOnDatePickerLayer}
-      >
+    <>
         <style>{`
           @media print {
             body * { visibility: hidden; }
@@ -117,9 +104,9 @@ export function RegisterMemberDialog({
           <>
             <div className="print-member-card">
             <DialogHeader>
-              <DialogTitle>{created.name.split(" ")[0]} udah jadi member</DialogTitle>
+              <DialogTitle>{createdFirstName} udah jadi member</DialogTitle>
               <DialogDescription>
-                Kirim link kartunya lewat WhatsApp biar {created.name.split(" ")[0]} bisa buka QR-nya kapan aja.
+                Kirim link kartunya lewat WhatsApp biar {createdFirstName} bisa buka QR-nya kapan aja.
               </DialogDescription>
             </DialogHeader>
             <div className="flex gap-4 rounded-xl bg-muted/40 p-3">
@@ -135,10 +122,7 @@ export function RegisterMemberDialog({
                     size="sm"
                     variant="outline"
                     disabled={!cardUrl}
-                    onClick={() => {
-                      setCopied(true);
-                      void navigator.clipboard.writeText(cardUrl).catch(() => setCopied(false));
-                    }}
+                    onClick={() => void copy(cardUrl)}
                   >
                     {copied ? (
                       <>
@@ -163,22 +147,18 @@ export function RegisterMemberDialog({
             </p>
             </div>
             <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  const url = `https://wa.me/${created.phone}?text=${encodeURIComponent(`Halo ${created.name.split(" ")[0]}, ini link kartu member Kalanara kamu: ${cardUrl}`)}`;
-                  window.open(url, "_blank", "noopener,noreferrer");
-                }}
-              >
-                Kirim link via WhatsApp
-              </Button>
+              {waHref ? (
+                <Button type="button" variant="outline" asChild>
+                  <a href={waHref} target="_blank" rel="noopener noreferrer">
+                    Kirim link via WhatsApp
+                  </a>
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 onClick={() => {
                   onCreated(created);
-                  onOpenChange(false);
-                  reset();
+                  onClose();
                 }}
               >
                 Tambah stamp pertama
@@ -189,14 +169,11 @@ export function RegisterMemberDialog({
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              const requestId = requestRef.current + 1;
-              requestRef.current = requestId;
               setPending(true);
               setError(null);
               setDuplicate(null);
               setRegisteredId(null);
               void registerMember({ name, phone, birthDate, waConsent }).then((result) => {
-                if (!mountedRef.current || requestId !== requestRef.current) return;
                 setPending(false);
                 if (result.status === "ok") {
                   setCreated(result.summary);
@@ -216,7 +193,6 @@ export function RegisterMemberDialog({
                 }
                 setError("Belum kedaftar. Koneksi putus.");
               }).catch(() => {
-                if (!mountedRef.current || requestId !== requestRef.current) return;
                 setPending(false);
                 setError("Belum kedaftar. Koneksi putus.");
               });
@@ -249,10 +225,10 @@ export function RegisterMemberDialog({
                 <Label htmlFor="member-birth">Tanggal lahir</Label>
                 <DatePicker
                   id="member-birth"
-                  value={parseISODate(birthDate)}
-                  onChange={(date) => setBirthDate(date ? formatISODate(date) : "")}
+                  value={parseLocalISODate(birthDate)}
+                  onChange={(date) => setBirthDate(date ? formatLocalISODate(date) : "")}
                   min={new Date(1900, 0, 1)}
-                  max={parseISODate(jakartaDateISO())}
+                  max={parseLocalISODate(jakartaDateISO())}
                   placeholder="Pilih tanggal lahir"
                   required
                 />
@@ -276,7 +252,7 @@ export function RegisterMemberDialog({
                       size="sm"
                       onClick={() => onOpenExisting(duplicate.memberId)}
                     >
-                      Buka kartu {duplicate.name.split(" ")[0] || "member"}
+                      Buka kartu {duplicate.name ? firstName(duplicate.name) : "member"}
                     </Button>
                   ) : null}
                 </div>
@@ -292,14 +268,7 @@ export function RegisterMemberDialog({
               {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
             </div>
             <div className="mt-4 flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  reset();
-                  onOpenChange(false);
-                }}
-              >
+              <Button type="button" variant="outline" onClick={onClose}>
                 Batal
               </Button>
               <Button type="submit" disabled={pending}>
@@ -308,8 +277,7 @@ export function RegisterMemberDialog({
             </div>
           </form>
         )}
-      </DialogContent>
-    </Dialog>
+    </>
   );
 }
 

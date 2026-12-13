@@ -1,8 +1,3 @@
-"use client";
-
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
-import { useAuth } from "@/context/AuthContext";
 import { formatCurrency } from "@/lib/constants";
 import { DashboardHeader } from "@/components/admin/dashboard-header";
 import { StatCard } from "@/components/admin/stat-card";
@@ -15,21 +10,11 @@ import type { DashboardStats } from "@/lib/actions/dashboard";
 
 interface DashboardClientProps {
   stats: DashboardStats;
+  userName?: string;
 }
 
-export function DashboardClient({ stats }: DashboardClientProps) {
-  const router = useRouter();
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
-
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      router.push("/admin/login");
-    }
-  }, [authLoading, isAuthenticated, router]);
-
-  if (!isAuthenticated && !authLoading) {
-    return null;
-  }
+// Server component: the page already resolved access and stats.
+export function DashboardClient({ stats, userName }: DashboardClientProps) {
 
   const {
     canManageReviews,
@@ -56,49 +41,49 @@ export function DashboardClient({ stats }: DashboardClientProps) {
 
   return (
     <>
-      <DashboardHeader />
+      <DashboardHeader userName={userName} />
       <AdminPageBody>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
           {canViewBusinessMetrics ? (
             <StatCard
-              title="Total Revenue"
+              title="Total Pendapatan"
               value={formatCurrency(totalRevenue)}
               icon="revenue"
-              badge="All Time"
+              badge="Sepanjang Waktu"
             />
           ) : null}
           <StatCard
-            title="Active Vouchers"
+            title="Voucher Aktif"
             value={activeVouchers}
             icon="active"
-            badge={canViewBusinessMetrics ? "Current" : "Operational"}
+            badge={canViewBusinessMetrics ? "Saat Ini" : "Operasional"}
           />
           <StatCard
-            title="Total Orders"
+            title="Total Pesanan"
             value={totalOrders}
             icon="orders"
-            badge={canViewBusinessMetrics ? "All Time" : "Read Only"}
+            badge={canViewBusinessMetrics ? "Sepanjang Waktu" : "Hanya Baca"}
           />
           {canViewBusinessMetrics ? (
             <StatCard
-              title="Avg. Rating"
-              value={`${avgRating || "N/A"} / 5`}
+              title="Rata-rata Rating"
+              value={`${avgRating || "-"} / 5`}
               icon="rating"
-              badge="Reviews"
+              badge="Ulasan"
             />
           ) : (
             <>
               <StatCard
-                title="Total Vouchers"
+                title="Total Voucher"
                 value={totalVouchers}
                 icon="vouchers"
-                badge="All Time"
+                badge="Sepanjang Waktu"
               />
               <StatCard
-                title="Redeemed"
+                title="Ditukar"
                 value={redeemedVouchers}
                 icon="redeemed"
-                badge="All Time"
+                badge="Sepanjang Waktu"
               />
             </>
           )}
@@ -124,30 +109,30 @@ export function DashboardClient({ stats }: DashboardClientProps) {
             <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
               {canViewBusinessMetrics ? (
                 <StatCard
-                  title="Services"
+                  title="Layanan"
                   value={totalServices}
                   icon="services"
                 />
               ) : null}
               <StatCard
-                title="Total Vouchers"
+                title="Total Voucher"
                 value={totalVouchers}
                 icon="vouchers"
               />
               <StatCard
-                title="Redeemed"
+                title="Ditukar"
                 value={redeemedVouchers}
                 icon="redeemed"
               />
               {canViewBusinessMetrics ? (
                 <StatCard
-                  title="Reviews"
+                  title="Ulasan"
                   value={totalReviews}
                   icon="rating"
                 />
               ) : (
                 <StatCard
-                  title="Expired"
+                  title="Kedaluwarsa"
                   value={expiredVouchers}
                   icon="expired"
                 />

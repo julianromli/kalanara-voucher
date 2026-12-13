@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 import type { ClientUploadedFileData } from "uploadthing/types";
 import {
   createTestimonial,
@@ -25,6 +24,7 @@ import { DateTimePicker, formatDateTimeLocal, parseDateTimeLocal } from "@/compo
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/context/ToastContext";
 import { UploadDropzone } from "@/lib/uploadthing-client";
 import { type Testimonial, type TestimonialInsert } from "@/lib/database.types";
@@ -32,7 +32,6 @@ import {
   cloneLandingCopy,
   DEFAULT_LANDING_COPY,
   isLandingCopySection,
-  mergeLandingCopyPreservingDirty,
   type LandingCopy,
   type LandingCopySection,
 } from "@/lib/landingCopy";
@@ -61,7 +60,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { cn } from "@/lib/utils";
 // Motion: enter/exit animate via the shared ui/dialog (data-[state] animate-in/out), so nothing extra is needed here.
 
 interface CRMClientProps {
@@ -139,7 +137,6 @@ export function CRMClient({
   initialLandingCopy,
   testimonials,
 }: CRMClientProps) {
-  const router = useRouter();
   const { showToast } = useToast();
 
   const [activeSection, setActiveSection] = useState<CrmNavSection>("announcement");
@@ -155,7 +152,6 @@ export function CRMClient({
   const [savingSections, setSavingSections] = useState(
     () => new Set<LandingCopySection>()
   );
-  const dirtyLandingSectionsRef = useRef(new Set<LandingCopySection>());
   const [testimonialItems, setTestimonialItems] = useState<Testimonial[]>(() =>
     sortTestimonials(testimonials)
   );
@@ -175,49 +171,18 @@ export function CRMClient({
   });
   const [isSavingTestimonial, setIsSavingTestimonial] = useState(false);
 
-  useEffect(() => {
-    setAnnouncement(initialAnnouncement);
-  }, [initialAnnouncement]);
-
-  useEffect(() => {
-    setCountdownEndAt(initialCountdownEndAt);
-  }, [initialCountdownEndAt]);
-
-  useEffect(() => {
-    setCountdownEnabled(initialCountdownEnabled);
-  }, [initialCountdownEnabled]);
-
-  useEffect(() => {
-    setHeroImage(initialHeroImage);
-  }, [initialHeroImage]);
-
-  useEffect(() => {
-    setLandingCopy((current) =>
-      mergeLandingCopyPreservingDirty(
-        initialLandingCopy,
-        current,
-        dirtyLandingSectionsRef.current
-      )
-    );
-  }, [initialLandingCopy]);
-
-  useEffect(() => {
-    setTestimonialItems(sortTestimonials(testimonials));
-  }, [testimonials]);
+  // State is seeded once from the server props and then owned here. The CRM
+  // actions revalidate /admin/crm and the landing page; the local copy already
+  // holds what was saved, so incoming props never overwrite in-progress edits.
 
   function applyLandingCopyEdit<T extends LandingCopySection>(
     section: T,
     copy: LandingCopy[T]
   ) {
-    dirtyLandingSectionsRef.current.add(section);
     setLandingCopy((current) => ({
       ...current,
       [section]: copy,
     }));
-  }
-
-  function markLandingSectionClean(section: LandingCopySection) {
-    dirtyLandingSectionsRef.current.delete(section);
   }
 
   function beginSavingSection(section: LandingCopySection) {
@@ -268,7 +233,6 @@ export function CRMClient({
       await Promise.all(announcementWrites);
       setAnnouncement(trimmedAnnouncement);
       setCountdownEndAt(normalizedCountdownEndAt);
-      router.refresh();
       showToast("Pengumuman berhasil disimpan.", "success");
     } catch (error) {
       console.error(error);
@@ -282,7 +246,6 @@ export function CRMClient({
     try {
       await updateSiteSetting("hero_image_url", url);
       setHeroImage(url);
-      router.refresh();
       showToast("Gambar hero berhasil diperbarui.", "success");
     } catch (error) {
       console.error(error);
@@ -294,12 +257,10 @@ export function CRMClient({
     try {
       beginSavingSection(section);
       const saved = await updateLandingCopySection(section, landingCopy[section]);
-      markLandingSectionClean(section);
       setLandingCopy((current) => ({
         ...current,
         [section]: saved,
       }));
-      router.refresh();
       showToast("Teks berhasil disimpan.", "success");
     } catch (error) {
       console.error(error);
@@ -318,12 +279,10 @@ export function CRMClient({
     try {
       beginSavingSection(section);
       const saved = await updateLandingCopySection(section, defaults);
-      markLandingSectionClean(section);
       setLandingCopy((current) => ({
         ...current,
         [section]: saved,
       }));
-      router.refresh();
       showToast("Teks awal berhasil dikembalikan.", "success");
     } catch (error) {
       console.error(error);
@@ -386,7 +345,6 @@ export function CRMClient({
 
       setIsTestimonialModalOpen(false);
       setEditingTestimonial(null);
-      router.refresh();
     } catch (error) {
       console.error(error);
       showToast(
@@ -405,7 +363,6 @@ export function CRMClient({
       await deleteTestimonial(id);
       setTestimonialItems((current) => current.filter((item) => item.id !== id));
       setPendingDeleteTestimonialId(null);
-      router.refresh();
       showToast("Testimoni berhasil dihapus.", "success");
     } catch (error) {
       console.error(error);
@@ -449,36 +406,28 @@ export function CRMClient({
       <AdminPageBody>
         <AdminPageIntro description="Ubah teks halaman utama. Setiap bagian disimpan terpisah, jadi kamu bisa kerja satu bagian dulu." />
 
-        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-          <div
-            role="tablist"
+        <Tabs
+          value={activeSection}
+          onValueChange={(value) => setActiveSection(value as CrmNavSection)}
+          className="flex flex-col gap-6 lg:flex-row lg:items-start"
+        >
+          <TabsList
             aria-label="Bagian halaman utama"
-            className="flex gap-2 overflow-x-auto pb-1 lg:w-56 lg:shrink-0 lg:flex-col"
+            className="h-auto w-full justify-start gap-2 overflow-x-auto rounded-none bg-transparent p-0 pb-1 lg:w-56 lg:shrink-0 lg:flex-col lg:items-stretch"
           >
             {CRM_NAV.map((item) => (
-              <Button
+              <TabsTrigger
                 key={item.id}
-                type="button"
-                id={`crm-tab-${item.id}`}
-                role="tab"
-                aria-selected={activeSection === item.id}
-                aria-controls="crm-panel"
-                variant={activeSection === item.id ? "default" : "outline"}
-                className={cn(
-                  "justify-start whitespace-nowrap",
-                  activeSection === item.id && "shadow-sm"
-                )}
-                onClick={() => setActiveSection(item.id)}
+                value={item.id}
+                className="h-9 flex-none justify-start border-border bg-background px-3 hover:bg-muted data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm dark:data-[state=active]:border-primary dark:data-[state=active]:bg-primary dark:data-[state=active]:text-primary-foreground"
               >
                 {item.label}
-              </Button>
+              </TabsTrigger>
             ))}
-          </div>
+          </TabsList>
 
-          <div
-            id="crm-panel"
-            role="tabpanel"
-            aria-labelledby={`crm-tab-${activeSection}`}
+          <TabsContent
+            value={activeSection}
             className="min-w-0 flex-1 space-y-6"
           >
             {activeSection === "announcement" ? (
@@ -777,8 +726,8 @@ export function CRMClient({
                 </CardContent>
               </Card>
             ) : null}
-          </div>
-        </div>
+          </TabsContent>
+        </Tabs>
 
         <Dialog open={isTestimonialModalOpen} onOpenChange={setIsTestimonialModalOpen}>
           <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[425px]">

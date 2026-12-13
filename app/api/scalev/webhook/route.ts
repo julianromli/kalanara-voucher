@@ -1,11 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import type { Json } from "@/lib/database.types";
-import {
-  getOrderByScalevOrderId,
-  getOrderByScalevOrderPk,
-  getOrderByScalevPgReferenceId,
-} from "@/lib/actions/orders";
+import { findOrderByScalevReferences } from "@/lib/payment/order-reads";
 import { getOrderForStatusById } from "@/lib/payment/order-status-reads";
 import { transitionOrderPaymentState } from "@/lib/payment/payment-state";
 import {
@@ -29,18 +25,12 @@ import type {
   ScalevWebhookPaymentStatusChangedData,
 } from "@/lib/scalev/types";
 
+type ProcessingStatus = "processed" | "ignored" | "failed";
+
 function buildWebhookEventHash(rawBody: string) {
   return createHmac("sha256", "scalev-webhook-event")
     .update(rawBody, "utf8")
     .digest("hex");
-}
-
-function toJsonValue(value: unknown): Json | null {
-  if (value === undefined) {
-    return null;
-  }
-
-  return JSON.parse(JSON.stringify(value)) as Json;
 }
 
 function isScalevWebhookPayload(value: unknown): value is ScalevWebhookPayload {
@@ -50,6 +40,20 @@ function isScalevWebhookPayload(value: unknown): value is ScalevWebhookPayload {
     "event" in value &&
     typeof (value as { event?: unknown }).event === "string"
   );
+}
+
+// The event's identifying fields as non-empty strings (Scalev sends some ids
+// as numbers), read once for both the event row and the order lookup.
+function readEventReferences(data: unknown) {
+  const record =
+    typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
+  const read = (key: string) => String(record[key] || "") || null;
+  return {
+    scalevOrderPk: read("id"),
+    scalevOrderId: read("order_id"),
+    pgReferenceId: read("pg_reference_id"),
+    paymentStatus: read("payment_status"),
+  };
 }
 
 function validateWebhookSignature(
@@ -125,28 +129,6 @@ function extractWebhookProviderEventAt(
   ) ?? null;
 }
 
-async function findOrderFromWebhook(payload: ScalevWebhookPaymentStatusChangedData) {
-  if (payload.id) {
-    const order = await getOrderByScalevOrderPk(payload.id);
-    if (order) {
-      return order;
-    }
-  }
-
-  if (payload.pg_reference_id) {
-    const order = await getOrderByScalevPgReferenceId(payload.pg_reference_id);
-    if (order) {
-      return order;
-    }
-  }
-
-  if (payload.order_id) {
-    return getOrderByScalevOrderId(payload.order_id);
-  }
-
-  return null;
-}
-
 const RETRY_LATER_STATUS = 503;
 
 function retryLater(message: string) {
@@ -174,53 +156,36 @@ export async function POST(request: NextRequest) {
   const signature = request.headers.get("X-Scalev-Hmac-Sha256");
   const eventHash = buildWebhookEventHash(rawBody);
 
-  if (!validateWebhookSignature(rawBody, signature)) {
-    const invalidSignatureRecord = await createScalevWebhookEvent({
-      event_type: "invalid_signature",
+  // Payloads that are never processed are recorded once, already final.
+  const recordRejected = (
+    eventType: string,
+    payload: Json | null,
+    status: ProcessingStatus,
+    message: string
+  ) =>
+    createScalevWebhookEvent({
+      event_type: eventType,
       external_event_hash: eventHash,
       signature,
-      payload: null,
-      processing_status: "failed",
-      processing_message: "Invalid webhook signature",
+      payload,
+      processing_status: status,
+      processing_message: message,
       processed_at: new Date().toISOString(),
     });
 
-    if (invalidSignatureRecord) {
-      await updateScalevWebhookEvent(invalidSignatureRecord.id, {
-        processing_status: "failed",
-        processing_message: "Invalid webhook signature",
-        processed_at: new Date().toISOString(),
-      });
-    }
-
+  if (!validateWebhookSignature(rawBody, signature)) {
+    await recordRejected("invalid_signature", null, "failed", "Invalid webhook signature");
     return NextResponse.json(
       { status: "error", message: "Invalid signature" },
       { status: 401 }
     );
   }
 
-  let body: unknown;
+  let body: Json;
   try {
-    body = JSON.parse(rawBody);
+    body = JSON.parse(rawBody) as Json;
   } catch {
-    const invalidJsonRecord = await createScalevWebhookEvent({
-      event_type: "invalid_json",
-      external_event_hash: eventHash,
-      signature,
-      payload: null,
-      processing_status: "failed",
-      processing_message: "Invalid JSON payload",
-      processed_at: new Date().toISOString(),
-    });
-
-    if (invalidJsonRecord) {
-      await updateScalevWebhookEvent(invalidJsonRecord.id, {
-        processing_status: "failed",
-        processing_message: "Invalid JSON payload",
-        processed_at: new Date().toISOString(),
-      });
-    }
-
+    await recordRejected("invalid_json", null, "failed", "Invalid JSON payload");
     return NextResponse.json(
       { status: "error", message: "Invalid JSON" },
       { status: 400 }
@@ -228,53 +193,38 @@ export async function POST(request: NextRequest) {
   }
 
   if (!isScalevWebhookPayload(body)) {
-    const invalidPayloadRecord = await createScalevWebhookEvent({
-      event_type: "invalid_payload",
-      external_event_hash: eventHash,
-      signature,
-      payload: toJsonValue(body),
-      processing_status: "ignored",
-      processing_message: "Ignored invalid payload",
-      processed_at: new Date().toISOString(),
-    });
-
-    if (invalidPayloadRecord) {
-      await updateScalevWebhookEvent(invalidPayloadRecord.id, {
-        processing_status: "ignored",
-        processing_message: "Ignored invalid payload",
-        processed_at: new Date().toISOString(),
-      });
-    }
-
+    await recordRejected("invalid_payload", body, "ignored", "Ignored invalid payload");
     return NextResponse.json(
       { status: "ok", message: "Ignored invalid payload" },
       { status: 200 }
     );
   }
 
+  const references = readEventReferences(body.data);
   const webhookEvent = await createScalevWebhookEvent({
     event_type: body.event,
     external_event_hash: eventHash,
     signature,
-    payload: toJsonValue(body),
-    scalev_order_pk:
-      typeof body.data === "object" && body.data !== null && "id" in body.data
-        ? String((body.data as { id?: unknown }).id || "") || null
-        : null,
-    scalev_order_id:
-      typeof body.data === "object" && body.data !== null && "order_id" in body.data
-        ? String((body.data as { order_id?: unknown }).order_id || "") || null
-        : null,
-    scalev_pg_reference_id:
-      typeof body.data === "object" && body.data !== null && "pg_reference_id" in body.data
-        ? String((body.data as { pg_reference_id?: unknown }).pg_reference_id || "") || null
-        : null,
-    payment_status:
-      typeof body.data === "object" && body.data !== null && "payment_status" in body.data
-        ? String((body.data as { payment_status?: unknown }).payment_status || "") || null
-        : null,
+    payload: body,
+    scalev_order_pk: references.scalevOrderPk,
+    scalev_order_id: references.scalevOrderId,
+    scalev_pg_reference_id: references.pgReferenceId,
+    payment_status: references.paymentStatus,
     processing_status: "received",
   });
+
+  // Set once the event is matched to a local order.
+  let matchedOrderId: string | null = null;
+  const finish = async (status: ProcessingStatus, message: string) => {
+    if (webhookEvent) {
+      await updateScalevWebhookEvent(webhookEvent.id, {
+        ...(matchedOrderId ? { order_id: matchedOrderId } : {}),
+        processing_status: status,
+        processing_message: message,
+        processed_at: new Date().toISOString(),
+      });
+    }
+  };
 
   if (
     webhookEvent?.processed_at &&
@@ -284,58 +234,31 @@ export async function POST(request: NextRequest) {
   }
 
   if (body.event === "business.test_event") {
-    if (webhookEvent) {
-      await updateScalevWebhookEvent(webhookEvent.id, {
-        processing_status: "processed",
-        processing_message: "Test event acknowledged",
-        processed_at: new Date().toISOString(),
-      });
-    }
-
+    await finish("processed", "Test event acknowledged");
     return NextResponse.json({ status: "ok", message: "Test event acknowledged" });
   }
 
   if (body.event !== "order.payment_status_changed") {
-    if (webhookEvent) {
-      await updateScalevWebhookEvent(webhookEvent.id, {
-        processing_status: "ignored",
-        processing_message: "Event ignored",
-        processed_at: new Date().toISOString(),
-      });
-    }
-
+    await finish("ignored", "Event ignored");
     return NextResponse.json({ status: "ok", message: "Event ignored" });
   }
 
   const data = body.data as ScalevWebhookPaymentStatusChangedData | undefined;
   if (!data) {
-    if (webhookEvent) {
-      await updateScalevWebhookEvent(webhookEvent.id, {
-        processing_status: "ignored",
-        processing_message: "Missing event data",
-        processed_at: new Date().toISOString(),
-      });
-    }
-
+    await finish("ignored", "Missing event data");
     return NextResponse.json(
       { status: "ok", message: "Missing event data" },
       { status: 200 }
     );
   }
 
-  const order = await findOrderFromWebhook(data);
+  const order = await findOrderByScalevReferences(references);
   if (!order) {
     console.warn("[Scalev Webhook] Unable to match webhook to a local order.");
-    if (webhookEvent) {
-      await updateScalevWebhookEvent(webhookEvent.id, {
-        processing_status: "ignored",
-        processing_message: "Order not found",
-        processed_at: new Date().toISOString(),
-      });
-    }
-
+    await finish("ignored", "Order not found");
     return NextResponse.json({ status: "ok", message: "Order not found" });
   }
+  matchedOrderId = order.id;
 
   const normalizedStatus = normalizeWebhookPaymentStatus(data.payment_status);
 
@@ -346,26 +269,12 @@ export async function POST(request: NextRequest) {
     );
 
     if (verification.status === "unverifiable") {
-      if (webhookEvent) {
-        await updateScalevWebhookEvent(webhookEvent.id, {
-          order_id: order.id,
-          processing_status: "failed",
-          processing_message: `Payment verification unavailable: ${verification.reason}`,
-          processed_at: new Date().toISOString(),
-        });
-      }
+      await finish("failed", `Payment verification unavailable: ${verification.reason}`);
       return retryLater("Payment verification unavailable");
     }
 
     if (verification.status === "rejected") {
-      if (webhookEvent) {
-        await updateScalevWebhookEvent(webhookEvent.id, {
-          order_id: order.id,
-          processing_status: "failed",
-          processing_message: `Payment verification rejected: ${verification.reason}`,
-          processed_at: new Date().toISOString(),
-        });
-      }
+      await finish("failed", `Payment verification rejected: ${verification.reason}`);
       return NextResponse.json({
         status: "ok",
         message: "Payment verification rejected",
@@ -405,15 +314,10 @@ export async function POST(request: NextRequest) {
   });
 
   if (!transition.accepted) {
-    if (webhookEvent) {
-      await updateScalevWebhookEvent(webhookEvent.id, {
-        order_id: order.id,
-        processing_status:
-          transition.reason === "database_error" ? "failed" : "ignored",
-        processing_message: `Payment state update rejected: ${transition.reason}`,
-        processed_at: new Date().toISOString(),
-      });
-    }
+    await finish(
+      transition.reason === "database_error" ? "failed" : "ignored",
+      `Payment state update rejected: ${transition.reason}`
+    );
 
     if (transition.reason === "database_error") {
       return retryLater("Payment state update failed");
@@ -426,14 +330,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (transition.currentStatus === "PENDING") {
-    if (webhookEvent) {
-      await updateScalevWebhookEvent(webhookEvent.id, {
-        order_id: order.id,
-        processing_status: "processed",
-        processing_message: "Pending status recorded",
-        processed_at: new Date().toISOString(),
-      });
-    }
+    await finish("processed", "Pending status recorded");
 
     return NextResponse.json({ status: "ok", message: "Pending status recorded" });
   }
@@ -441,14 +338,7 @@ export async function POST(request: NextRequest) {
   if (transition.currentStatus === "FAILED") {
     const redemptionVoided = await markDiscountRedemptionVoid(order.id);
     if (!redemptionVoided) {
-      if (webhookEvent) {
-        await updateScalevWebhookEvent(webhookEvent.id, {
-          order_id: order.id,
-          processing_status: "failed",
-          processing_message: "Failed to void discount redemption",
-          processed_at: new Date().toISOString(),
-        });
-      }
+      await finish("failed", "Failed to void discount redemption");
 
       return NextResponse.json(
         { status: "ok", message: "Failed to void discount redemption" },
@@ -456,41 +346,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (webhookEvent) {
-      await updateScalevWebhookEvent(webhookEvent.id, {
-        order_id: order.id,
-        processing_status: "processed",
-        processing_message: "Failure status recorded",
-        processed_at: new Date().toISOString(),
-      });
-    }
+    await finish("processed", "Failure status recorded");
 
     return NextResponse.json({ status: "ok", message: "Failure status recorded" });
   }
 
   if (transition.currentStatus === "REFUNDED") {
-    if (webhookEvent) {
-      await updateScalevWebhookEvent(webhookEvent.id, {
-        order_id: order.id,
-        processing_status: "processed",
-        processing_message: "Refund status recorded",
-        processed_at: new Date().toISOString(),
-      });
-    }
+    await finish("processed", "Refund status recorded");
 
     return NextResponse.json({ status: "ok", message: "Refund status recorded" });
   }
 
   const acceptedOrder = await getOrderForStatusById(order.id);
   if (!acceptedOrder || acceptedOrder.payment_status !== "COMPLETED") {
-    if (webhookEvent) {
-      await updateScalevWebhookEvent(webhookEvent.id, {
-        order_id: order.id,
-        processing_status: "failed",
-        processing_message: "Completed order could not be reloaded",
-        processed_at: new Date().toISOString(),
-      });
-    }
+    await finish("failed", "Completed order could not be reloaded");
     reportPaymentAlert("paid_without_voucher", {
       orderId: order.id,
       reason: "completed_order_reload_failed",
@@ -500,14 +369,7 @@ export async function POST(request: NextRequest) {
 
   const redemptionSucceeded = await markDiscountRedemptionSucceeded(order.id);
   if (!redemptionSucceeded) {
-    if (webhookEvent) {
-      await updateScalevWebhookEvent(webhookEvent.id, {
-        order_id: order.id,
-        processing_status: "failed",
-        processing_message: "Failed to synchronize discount redemption",
-        processed_at: new Date().toISOString(),
-      });
-    }
+    await finish("failed", "Failed to synchronize discount redemption");
 
     reportPaymentAlert("paid_without_voucher", {
       orderId: order.id,
@@ -516,11 +378,11 @@ export async function POST(request: NextRequest) {
     return retryLater("Failed to synchronize discount redemption");
   }
 
-  // The sale is final here, whatever happens to voucher issuance below.
-  // Resolves on its own (never throws, 3 s timeout) and dedupes by order id.
-  await sendMetaPurchaseEvent(acceptedOrder);
+  // The sale is final here, whatever happens to voucher issuance below. Sent
+  // after the response; never throws (3 s timeout) and dedupes by order id.
+  after(() => sendMetaPurchaseEvent(acceptedOrder));
 
-  let processingStatus: "processed" | "failed" = "processed";
+  let processingStatus: ProcessingStatus = "processed";
   let processingMessage = "Webhook processed";
 
   try {
@@ -534,14 +396,7 @@ export async function POST(request: NextRequest) {
     processingMessage = "Payment completed, but voucher creation failed";
   }
 
-  if (webhookEvent) {
-    await updateScalevWebhookEvent(webhookEvent.id, {
-      order_id: order.id,
-      processing_status: processingStatus,
-      processing_message: processingMessage,
-      processed_at: new Date().toISOString(),
-    });
-  }
+  await finish(processingStatus, processingMessage);
 
   if (processingStatus === "failed") {
     // Voucher issuance is idempotent (source_order_id / source_order_item_id

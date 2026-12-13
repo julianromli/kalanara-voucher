@@ -25,7 +25,7 @@ import type {
 
 interface PaymentSelectorProps {
   idPrefix: string;
-  paymentConfig: ScalevCheckoutConfig | null;
+  paymentConfig: ScalevCheckoutConfig;
   paymentError: string | null;
   paymentMethod: ScalevPaymentMethod | null;
   subPaymentMethod: ScalevVABankCode | "";
@@ -63,7 +63,7 @@ export function PaymentSelector(props: PaymentSelectorProps) {
       >
         <CreditCard size={20} aria-hidden="true" /> Metode pembayaran
       </h2>
-      {paymentConfig?.paymentNotice ? (
+      {paymentConfig.paymentNotice ? (
         <div className="mb-4 rounded-xl border border-border bg-muted px-4 py-3 text-sm text-foreground">
           {paymentConfig.paymentNotice}
         </div>
@@ -114,7 +114,6 @@ export function PaymentSelector(props: PaymentSelectorProps) {
                 <label
                   key={option.code}
                   htmlFor={radioId}
-                  data-selected={selected ? "true" : "false"}
                   className="choice-option focus-within:outline-none"
                 >
                   <input

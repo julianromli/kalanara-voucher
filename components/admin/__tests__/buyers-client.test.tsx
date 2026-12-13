@@ -10,13 +10,6 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-vi.mock("@/context/AuthContext", () => ({
-  useAuth: () => ({
-    isAuthenticated: true,
-    isLoading: false,
-  }),
-}));
-
 vi.mock("@/components/admin/dashboard-header", () => ({
   DashboardHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
 }));

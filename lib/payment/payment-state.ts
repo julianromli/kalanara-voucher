@@ -1,6 +1,7 @@
 import "server-only";
 
 import { revalidateTag } from "next/cache";
+import { DASHBOARD_STATS_CACHE_TAG } from "@/lib/cache-tags";
 import type { PaymentStatus } from "@/lib/database.types";
 import { getAdminClient } from "@/lib/supabase/admin";
 
@@ -160,7 +161,7 @@ export async function transitionOrderPaymentState(
         stateVersion: row.state_version,
       };
       try {
-        revalidateTag("dashboard-stats", "max");
+        revalidateTag(DASHBOARD_STATS_CACHE_TAG, "max");
       } catch {
         console.error("[Payment State] Cache invalidation failed after transition commit.");
       }

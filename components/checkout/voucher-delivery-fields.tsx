@@ -11,7 +11,8 @@ interface VoucherDeliveryFieldsProps {
   idPrefix: string;
   sendTo: SendTo;
   deliveryMethod: DeliveryMethod;
-  senderMessage: string;
+  /** Opens the message field on mount, e.g. when a message was already typed. */
+  defaultMessageOpen?: boolean;
   registerSendTo: () => UseFormRegisterReturn;
   recipientNameRegistration: UseFormRegisterReturn;
   recipientNameError?: FieldError;
@@ -37,7 +38,7 @@ export function VoucherDeliveryFields({
   idPrefix,
   sendTo,
   deliveryMethod,
-  senderMessage,
+  defaultMessageOpen = false,
   registerSendTo,
   recipientNameRegistration,
   recipientNameError,
@@ -50,7 +51,7 @@ export function VoucherDeliveryFields({
   showRecipientEmail,
   onIncludeWhatsAppChange,
 }: VoucherDeliveryFieldsProps) {
-  const [messageOpen, setMessageOpen] = useState(Boolean(senderMessage.trim()));
+  const [messageOpen, setMessageOpen] = useState(defaultMessageOpen);
   const forSelf = sendTo === SendTo.PURCHASER;
   const includeWhatsApp =
     deliveryMethod === DeliveryMethod.WHATSAPP ||
@@ -89,7 +90,6 @@ export function VoucherDeliveryFields({
               <label
                 key={option.value}
                 htmlFor={radioId}
-                data-selected={sendTo === option.value ? "true" : "false"}
                 className="choice-option focus-within:outline-none text-sm leading-tight sm:text-base"
               >
                 <input

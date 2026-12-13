@@ -14,6 +14,10 @@ const {
   cartCheckoutClientMock: vi.fn(),
 }));
 
+vi.mock("next/server", () => ({
+  connection: vi.fn(async () => undefined),
+}));
+
 vi.mock("next/navigation", () => ({
   notFound: vi.fn(() => {
     throw new Error("not found");

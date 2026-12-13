@@ -1,7 +1,18 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+const { navigation } = vi.hoisted(() => ({
+  navigation: { search: "", replace: vi.fn(), refresh: vi.fn() },
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: navigation.replace, refresh: navigation.refresh }),
+  usePathname: () => "/admin/members",
+  useSearchParams: () => new URLSearchParams(navigation.search),
+}));
+
 import { MemberDirectory } from "@/components/admin/members/member-directory";
-import { buildAdminPage } from "@/lib/actions/admin-pagination";
+import { buildAdminPage, type AdminPage } from "@/lib/actions/admin-pagination";
 import type { MemberListRow } from "@/lib/membership/list";
 
 function row(overrides: Partial<MemberListRow> = {}): MemberListRow {
@@ -20,38 +31,36 @@ function row(overrides: Partial<MemberListRow> = {}): MemberListRow {
   };
 }
 
-const noop = {
-  onQueryChange: vi.fn(),
-  onTierChange: vi.fn(),
-  onPageChange: vi.fn(),
-  onSelect: vi.fn(),
-};
+function renderMembers(
+  page: AdminPage<MemberListRow>,
+  followUp: { nearReward: MemberListRow[]; frequent: MemberListRow[] } = { nearReward: [], frequent: [] },
+) {
+  return render(
+    <MemberDirectory
+      view="members"
+      members={{ status: "ok", page, followUp }}
+      stamps={null}
+      onSelect={vi.fn()}
+    />,
+  );
+}
+
+beforeEach(() => {
+  navigation.search = "";
+  navigation.replace.mockReset();
+  navigation.refresh.mockReset();
+});
 
 describe("MemberDirectory", () => {
   test("treats a whitespace-only query as no filter in the empty state", () => {
-    render(
-      <MemberDirectory
-        page={buildAdminPage([], 1, 0)}
-        followUp={{ nearReward: [], frequent: [] }}
-        query="   "
-        tier="all"
-        {...noop}
-      />,
-    );
+    navigation.search = "query=%20%20%20";
+    renderMembers(buildAdminPage([], 1, 0));
     expect(screen.getByText("Belum ada member")).toBeInTheDocument();
     expect(screen.queryByText("Tidak ada member")).not.toBeInTheDocument();
   });
 
   test("shows why a member is ready to follow up, with last visit and a WhatsApp action", () => {
-    render(
-      <MemberDirectory
-        page={buildAdminPage([row()], 1, 1)}
-        followUp={{ nearReward: [row()], frequent: [] }}
-        query=""
-        tier="all"
-        {...noop}
-      />,
-    );
+    renderMembers(buildAdminPage([row()], 1, 1), { nearReward: [row()], frequent: [] });
 
     expect(screen.getByText("Siap follow up")).toBeInTheDocument();
     expect(screen.getAllByText("1 orang").length).toBeGreaterThan(0);
@@ -68,60 +77,31 @@ describe("MemberDirectory", () => {
 
   test("hides the WhatsApp action when WhatsApp consent is off", () => {
     const declined = row({ waConsent: false });
-    render(
-      <MemberDirectory
-        page={buildAdminPage([declined], 1, 1)}
-        followUp={{ nearReward: [declined], frequent: [] }}
-        query=""
-        tier="all"
-        {...noop}
-      />,
-    );
+    renderMembers(buildAdminPage([declined], 1, 1), { nearReward: [declined], frequent: [] });
     expect(screen.getByText("1 stamp lagi buat Treatment gratis")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Buka WhatsApp/ })).not.toBeInTheDocument();
   });
 
   test("hides the WhatsApp action when the phone cannot be opened in WhatsApp", () => {
     const invalid = row({ phone: "081234564471" });
-    render(
-      <MemberDirectory
-        page={buildAdminPage([invalid], 1, 1)}
-        followUp={{ nearReward: [invalid], frequent: [] }}
-        query=""
-        tier="all"
-        {...noop}
-      />,
-    );
+    renderMembers(buildAdminPage([invalid], 1, 1), { nearReward: [invalid], frequent: [] });
     expect(screen.getByText("1 stamp lagi buat Treatment gratis")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Buka WhatsApp/ })).not.toBeInTheDocument();
   });
 
-  test("hides follow-up when a search or level filter is on", () => {
-    render(
-      <MemberDirectory
-        page={buildAdminPage([row()], 1, 1)}
-        followUp={{ nearReward: [row()], frequent: [] }}
-        query="rina"
-        tier="all"
-        {...noop}
-      />,
-    );
+  test("hides follow-up when the server sent none (search or level filter on)", () => {
+    navigation.search = "query=rina";
+    renderMembers(buildAdminPage([row()], 1, 1));
     expect(screen.queryByText("Siap follow up")).not.toBeInTheDocument();
   });
 
-  test("shows a loading state instead of a blank list", () => {
-    render(
-      <MemberDirectory
-        page={buildAdminPage([], 1, 0)}
-        followUp={{ nearReward: [], frequent: [] }}
-        query=""
-        tier="all"
-        loading
-        {...noop}
-      />,
-    );
-    expect(screen.getByRole("status", { name: "Memuat daftar member" })).toBeInTheDocument();
-    expect(screen.getByText("Memuat daftar member…")).toBeInTheDocument();
+  test("reads the level filter from the URL and offers a retry when the list failed", () => {
+    navigation.search = "tier=1";
+    render(<MemberDirectory view="members" members={null} stamps={null} onSelect={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Bronze" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Daftar member gagal dimuat")).toBeInTheDocument();
+    screen.getByRole("button", { name: "Coba lagi" }).click();
+    expect(navigation.refresh).toHaveBeenCalledTimes(1);
   });
 
   test("shows the visible range and page number", () => {
@@ -131,21 +111,7 @@ describe("MemberDirectory", () => {
         name: `Member ${index + 26}`,
       }),
     );
-    render(
-      <MemberDirectory
-        page={{
-          rows,
-          page: 2,
-          pageSize: 25,
-          totalCount: 1001,
-          totalPages: 41,
-        }}
-        followUp={{ nearReward: [], frequent: [] }}
-        query=""
-        tier="all"
-        {...noop}
-      />,
-    );
+    renderMembers({ rows, page: 2, pageSize: 25, totalCount: 1001, totalPages: 41 });
     expect(screen.getByText("Menampilkan 26–50 dari 1001 member")).toBeInTheDocument();
     expect(screen.getByText("Halaman 2 dari 41")).toBeInTheDocument();
   });

@@ -16,6 +16,8 @@
  * For user-authenticated operations, use the regular server client from ./server.ts
  */
 
+import "server-only";
+
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 
@@ -29,7 +31,7 @@ const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
  * @throws Error if required environment variables are not set
  * @returns Supabase client with admin privileges
  */
-export function createAdminClient() {
+function createAdminClient() {
   if (!supabaseUrl) {
     throw new Error(
       "Missing NEXT_PUBLIC_SUPABASE_URL environment variable. " +
@@ -61,7 +63,7 @@ export function createAdminClient() {
  * Singleton instance for reuse across server operations.
  * Lazy-initialized to avoid errors during build if env vars aren't set.
  */
-let adminClientInstance: ReturnType<typeof createSupabaseClient<Database>> | null = null;
+let adminClientInstance: ReturnType<typeof createAdminClient> | null = null;
 
 /**
  * Gets a singleton admin client instance.
@@ -77,6 +79,3 @@ export function getAdminClient() {
   }
   return adminClientInstance;
 }
-
-// Type export for external use
-export type AdminClient = ReturnType<typeof createAdminClient>;

@@ -14,7 +14,7 @@ function pdfFile(contents: Buffer) {
   };
 }
 
-vi.mock("@/lib/actions/vouchers", () => ({
+vi.mock("@/lib/payment/voucher-reads", () => ({
   getVoucherByCode: getVoucherByCodeMock,
 }));
 

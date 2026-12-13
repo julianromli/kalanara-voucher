@@ -79,7 +79,7 @@ describe("usePaymentOptions", () => {
       await Promise.all([firstRetry, guardedRetry]);
     });
 
-    expect(result.current.isPaymentConfigRetrying).toBe(false);
+    expect(result.current.isPaymentConfigLoading).toBe(false);
   });
 
   it("retains a valid selection and falls back when it disappears", async () => {
@@ -116,6 +116,21 @@ describe("usePaymentOptions", () => {
     );
   });
 
+  it("derives the VA bank: first offered bank until the buyer picks one", () => {
+    const { result } = renderHook(() => usePaymentOptions(initialConfig));
+
+    expect(result.current.subPaymentMethod).toBe("");
+
+    act(() => result.current.setPaymentMethod("va"));
+    expect(result.current.subPaymentMethod).toBe("BCA");
+
+    act(() => result.current.setSubPaymentMethod("BNI"));
+    expect(result.current.subPaymentMethod).toBe("BNI");
+
+    act(() => result.current.setPaymentMethod("qris"));
+    expect(result.current.subPaymentMethod).toBe("");
+  });
+
   it("exposes the exact retry error when loading fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.mocked(fetch).mockResolvedValue({
@@ -130,6 +145,6 @@ describe("usePaymentOptions", () => {
     expect(result.current.paymentError).toBe(
       "Gagal memuat metode pembayaran. Coba muat ulang."
     );
-    expect(result.current.isPaymentConfigRetrying).toBe(false);
+    expect(result.current.isPaymentConfigLoading).toBe(false);
   });
 });

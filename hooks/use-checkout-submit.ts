@@ -1,0 +1,130 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useToast } from "@/context/ToastContext";
+import { useCheckoutDiscount } from "@/hooks/use-checkout-discount";
+import { usePaymentOptions } from "@/hooks/usePaymentOptions";
+import { usePrefetchPaymentStatus } from "@/hooks/use-prefetch-payment-status";
+import {
+  type CompletedPayment,
+  getPaymentStatusPath,
+  POPUP_BLOCKED_MESSAGE,
+  submitCheckoutPayment,
+} from "@/lib/checkout/payment-client";
+import type {
+  ScalevCartCheckoutRequest,
+  ScalevCheckoutConfig,
+  ScalevLegacyCheckoutRequest,
+} from "@/lib/scalev/types";
+
+type PaymentFields = "discountCode" | "paymentMethod" | "subPaymentMethod";
+
+/** A checkout request without the discount and payment fields this hook adds. */
+export type CheckoutRequestBody =
+  | Omit<ScalevLegacyCheckoutRequest, PaymentFields>
+  | Omit<ScalevCartCheckoutRequest, PaymentFields>;
+
+interface UseCheckoutSubmitOptions {
+  initialPaymentConfig: ScalevCheckoutConfig;
+  /** Total before any discount. */
+  baseTotal: number;
+  customerEmail: string;
+  customerPhone: string;
+  serviceIds: string[];
+  /** Prefix for the console error when create-payment fails. */
+  errorLabel: string;
+}
+
+/**
+ * Payment options, discount, totals and submission shared by the
+ * single-voucher and cart checkout pages.
+ */
+export function useCheckoutSubmit({
+  initialPaymentConfig,
+  baseTotal,
+  customerEmail,
+  customerPhone,
+  serviceIds,
+  errorLabel,
+}: UseCheckoutSubmitOptions) {
+  const router = useRouter();
+  usePrefetchPaymentStatus();
+  const { showToast } = useToast();
+  const payment = usePaymentOptions(initialPaymentConfig);
+  const discount = useCheckoutDiscount({
+    customerEmail,
+    customerPhone,
+    serviceIds,
+    showToast,
+  });
+  const [isProcessing, setIsProcessing] = useState(false);
+  // State updates land after the click; the ref stops a second submit
+  // (double click, Enter) that arrives before the button re-renders disabled.
+  const inFlightRef = useRef(false);
+
+  const summarySubtotal = discount.appliedDiscount?.subtotalAmount ?? baseTotal;
+  const summaryTotal = discount.appliedDiscount?.totalAmount ?? baseTotal;
+  const isComplimentary = summaryTotal === 0;
+  // Disabled submit buttons also block Enter-key (implicit) submission, so
+  // onSubmit never runs without a usable payment method.
+  const submitDisabled =
+    isProcessing ||
+    (!isComplimentary &&
+      (!payment.paymentMethod ||
+        (payment.paymentMethod === "va" && !payment.subPaymentMethod) ||
+        payment.isPaymentConfigLoading ||
+        Boolean(payment.paymentError)));
+
+  const submitCheckout = async (
+    body: CheckoutRequestBody,
+    onCreated?: (result: CompletedPayment) => void
+  ) => {
+    if (inFlightRef.current || submitDisabled) return;
+    inFlightRef.current = true;
+    setIsProcessing(true);
+
+    const paymentFields = {
+      discountCode: discount.appliedDiscount?.code,
+      paymentMethod: isComplimentary
+        ? undefined
+        : (payment.paymentMethod ?? undefined),
+      subPaymentMethod:
+        !isComplimentary && payment.paymentMethod === "va"
+          ? payment.subPaymentMethod || undefined
+          : undefined,
+    };
+
+    try {
+      const result = await submitCheckoutPayment({
+        request: { ...body, ...paymentFields },
+        onPopupBlocked: () => showToast(POPUP_BLOCKED_MESSAGE, "info"),
+      });
+      onCreated?.(result);
+      // Stay "processing" while the status page loads: re-enabling the button
+      // here would let a second tap create a second order mid-navigation.
+      router.push(getPaymentStatusPath(result));
+    } catch (error) {
+      console.error(`${errorLabel}:`, error);
+      showToast(
+        error instanceof Error
+          ? error.message
+          : "Gagal memproses pembayaran. Silakan coba lagi.",
+        "error"
+      );
+      inFlightRef.current = false;
+      setIsProcessing(false);
+    }
+  };
+
+  return {
+    payment,
+    discount,
+    isProcessing,
+    summarySubtotal,
+    summaryTotal,
+    isComplimentary,
+    submitDisabled,
+    submitCheckout,
+  };
+}

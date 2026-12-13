@@ -32,8 +32,6 @@ vi.mock("@/lib/payment/payment-state", () => ({
 }));
 
 vi.mock("@/lib/discounts/service", () => ({
-  normalizeCustomerPhone: (phone: string) =>
-    phone.replace(/\D/g, "").replace(/^0/, "62"),
   validateDiscountForCheckout: mocks.validateDiscount,
   createPendingDiscountRedemption: mocks.reserveDiscount,
   markDiscountRedemptionVoid: mocks.voidDiscount,

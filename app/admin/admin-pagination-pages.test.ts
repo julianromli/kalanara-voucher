@@ -91,6 +91,32 @@ describe("paginated admin page wiring", () => {
     expect(result.props).not.toHaveProperty("initialFilter");
   });
 
+  test("reuses the page total for an unfiltered purchases list", async () => {
+    getOrdersPageMock.mockResolvedValue({ ...emptyPage, totalCount: 7 });
+    const { default: AdminPurchasesPage } = await import(
+      "@/app/admin/(protected)/purchases/page"
+    );
+    const result = (await AdminPurchasesPage({
+      searchParams: Promise.resolve({}),
+    })) as ReactElement<Record<string, unknown>>;
+
+    expect(getOrdersTotalCountMock).not.toHaveBeenCalled();
+    expect(result.props).toMatchObject({ initialTotalCount: 7 });
+  });
+
+  test("skips the unfiltered purchases count for admins who cannot delete", async () => {
+    requireAdminRouteAccessMock.mockResolvedValue({ role: "MANAGER" });
+    const { default: AdminPurchasesPage } = await import(
+      "@/app/admin/(protected)/purchases/page"
+    );
+    const result = (await AdminPurchasesPage({
+      searchParams: Promise.resolve({ status: "PENDING" }),
+    })) as ReactElement<Record<string, unknown>>;
+
+    expect(getOrdersTotalCountMock).not.toHaveBeenCalled();
+    expect(result.props).toMatchObject({ canDeletePurchases: false });
+  });
+
   test("passes voucher page and global summary action results to the client", async () => {
     const { default: AdminVouchersPage } = await import(
       "@/app/admin/(protected)/vouchers/page"

@@ -5,19 +5,12 @@ const { getVoucherByCodeMock } = vi.hoisted(() => ({
   getVoucherByCodeMock: vi.fn(),
 }));
 
-vi.mock("@/lib/actions/vouchers", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/actions/vouchers")>(
-    "@/lib/actions/vouchers"
-  );
-  return actual;
-});
-
 vi.mock("@/lib/supabase/admin", () => ({
   getAdminClient: () => ({
     from: () => ({
       select: () => ({
         eq: (_column: string, code: string) => ({
-          single: async () => getVoucherByCodeMock(code),
+          maybeSingle: async () => getVoucherByCodeMock(code),
         }),
       }),
     }),

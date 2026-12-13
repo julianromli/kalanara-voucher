@@ -31,17 +31,17 @@ describe("ReviewPageClient", () => {
       </ToastProvider>
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /beri rating 1 bintang/i }));
-    fireEvent.change(screen.getByPlaceholderText("How should we call you?"), {
+    fireEvent.click(screen.getByRole("radio", { name: /beri rating 1 bintang/i }));
+    fireEvent.change(screen.getByLabelText("Nama Anda (opsional)"), {
       target: { value: "Faiz" },
     });
     fireEvent.change(
-      screen.getByPlaceholderText("What did you enjoy most about your experience?"),
+      screen.getByLabelText("Ceritakan lebih lanjut (opsional)"),
       {
         target: { value: "Great treatment" },
       }
     );
-    fireEvent.click(screen.getByRole("button", { name: /Submit Review/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Kirim Ulasan/i }));
 
     await waitFor(() => {
       expect(submitReview).toHaveBeenCalledWith({
@@ -51,7 +51,7 @@ describe("ReviewPageClient", () => {
       });
     });
 
-    expect(await screen.findByText("Thank You!")).toBeInTheDocument();
+    expect(await screen.findByText("Terima Kasih!")).toBeInTheDocument();
   });
 
   test("shows an error toast when submitReview rejects", async () => {
@@ -72,8 +72,8 @@ describe("ReviewPageClient", () => {
       </ToastProvider>
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /beri rating 1 bintang/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Submit Review/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /beri rating 1 bintang/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Kirim Ulasan/i }));
 
     expect(
       await screen.findByText("Gagal mengirim review. Silakan coba lagi.")

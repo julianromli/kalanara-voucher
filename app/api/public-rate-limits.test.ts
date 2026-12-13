@@ -27,7 +27,7 @@ vi.mock("@/lib/actions/services", () => ({
 vi.mock("@/lib/discounts/service", () => ({
   validateDiscountForCheckout: mocks.validateDiscountForCheckout,
 }));
-vi.mock("@/lib/actions/vouchers", () => ({
+vi.mock("@/lib/payment/voucher-reads", () => ({
   getPublicVoucherLookupByCode: mocks.getPublicVoucherLookupByCode,
 }));
 vi.mock("@/lib/scalev/reconcile", () => ({

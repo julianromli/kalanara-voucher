@@ -2,10 +2,7 @@ import { createHmac } from "node:crypto";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const {
-  getOrderItemsByOrderIdMock,
-  getOrderByScalevOrderIdMock,
-  getOrderByScalevOrderPkMock,
-  getOrderByScalevPgReferenceIdMock,
+  findOrderByScalevReferencesMock,
   getOrderForStatusByIdMock,
   transitionOrderPaymentStateMock,
   markDiscountRedemptionSucceededMock,
@@ -16,10 +13,7 @@ const {
   retrieveScalevOrderMock,
   sendMetaPurchaseEventMock,
 } = vi.hoisted(() => ({
-  getOrderItemsByOrderIdMock: vi.fn(),
-  getOrderByScalevOrderIdMock: vi.fn(),
-  getOrderByScalevOrderPkMock: vi.fn(),
-  getOrderByScalevPgReferenceIdMock: vi.fn(),
+  findOrderByScalevReferencesMock: vi.fn(),
   getOrderForStatusByIdMock: vi.fn(),
   transitionOrderPaymentStateMock: vi.fn(),
   markDiscountRedemptionSucceededMock: vi.fn(),
@@ -39,11 +33,16 @@ vi.mock("@/lib/scalev/client", () => ({
   retrieveScalevOrder: retrieveScalevOrderMock,
 }));
 
-vi.mock("@/lib/actions/orders", () => ({
-  getOrderItemsByOrderId: getOrderItemsByOrderIdMock,
-  getOrderByScalevOrderId: getOrderByScalevOrderIdMock,
-  getOrderByScalevOrderPk: getOrderByScalevOrderPkMock,
-  getOrderByScalevPgReferenceId: getOrderByScalevPgReferenceIdMock,
+vi.mock("@/lib/payment/order-reads", () => ({
+  findOrderByScalevReferences: findOrderByScalevReferencesMock,
+}));
+
+// after() needs a request scope; run the callback inline instead.
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: (callback: () => unknown) => {
+    void callback();
+  },
 }));
 
 vi.mock("@/lib/payment/order-status-reads", () => ({
@@ -96,7 +95,7 @@ describe("POST /api/scalev/webhook", () => {
     markDiscountRedemptionSucceededMock.mockResolvedValue(true);
     markDiscountRedemptionVoidMock.mockResolvedValue(true);
     createVoucherOnPaymentSuccessMock.mockResolvedValue({ success: true, voucherCount: 1 });
-    getOrderByScalevOrderPkMock.mockResolvedValue({
+    findOrderByScalevReferencesMock.mockResolvedValue({
       id: "order-1",
       payment_order_id: "KSP-123",
       payment_transaction_id: null,
@@ -110,15 +109,12 @@ describe("POST /api/scalev/webhook", () => {
       scalev_raw_status: "pending",
       scalev_raw_payment_status: "pending",
     });
-    getOrderByScalevPgReferenceIdMock.mockResolvedValue(null);
-    getOrderByScalevOrderIdMock.mockResolvedValue(null);
     getOrderForStatusByIdMock.mockResolvedValue({
       id: "order-1",
       payment_order_id: "KSP-123",
       payment_provider: "scalev",
       payment_status: "COMPLETED",
     });
-    getOrderItemsByOrderIdMock.mockResolvedValue([]);
     retrieveScalevOrderMock.mockResolvedValue({
       id: "01a0a3c9-8c50-7bd7-9086-9a33c5bcc8e6",
       payment_status: "paid",
@@ -143,7 +139,15 @@ describe("POST /api/scalev/webhook", () => {
 
     expect(response.status).toBe(401);
     expect(createVoucherOnPaymentSuccessMock).not.toHaveBeenCalled();
-    expect(createScalevWebhookEventMock).toHaveBeenCalled();
+    expect(createScalevWebhookEventMock).toHaveBeenCalledTimes(1);
+    expect(createScalevWebhookEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event_type: "invalid_signature",
+        processing_status: "failed",
+        processed_at: expect.any(String),
+      })
+    );
+    expect(updateScalevWebhookEventMock).not.toHaveBeenCalled();
   });
 
   test("fulfills vouchers for a newly completed payment", async () => {
@@ -171,8 +175,12 @@ describe("POST /api/scalev/webhook", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(getOrderByScalevOrderPkMock).toHaveBeenCalledWith(
-      "01a0a3c9-8c50-7bd7-9086-9a33c5bcc8e6"
+    expect(findOrderByScalevReferencesMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scalevOrderPk: "01a0a3c9-8c50-7bd7-9086-9a33c5bcc8e6",
+        pgReferenceId: "pg-1",
+        scalevOrderId: "scalev-1",
+      })
     );
     expect(createScalevWebhookEventMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -211,14 +219,6 @@ describe("POST /api/scalev/webhook", () => {
         payment_method: "qris",
       },
     });
-
-    getOrderItemsByOrderIdMock.mockResolvedValue([
-      {
-        id: "item-1",
-        voucher_id: "voucher-1",
-        vouchers: { id: "voucher-1" },
-      },
-    ]);
 
     const response = await POST(
       new Request("http://localhost/api/scalev/webhook", {

@@ -18,6 +18,7 @@ const {
   servicesUpdateEqMock,
   serviceCategoriesSelectMock,
   serviceCategoriesInMock,
+  insertSelectMock,
 } = vi.hoisted(() => ({
   createClientMock: vi.fn(),
   getAdminClientMock: vi.fn(),
@@ -36,6 +37,7 @@ const {
   servicesUpdateEqMock: vi.fn(),
   serviceCategoriesSelectMock: vi.fn(),
   serviceCategoriesInMock: vi.fn(),
+  insertSelectMock: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({
@@ -58,11 +60,8 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 import {
   createService,
-  deleteService,
-  getActiveServicesForScalevSync,
   getAllServices,
   getServiceById,
-  getServices,
   setServiceActiveState,
   updateService,
 } from "@/lib/actions/services";
@@ -71,11 +70,6 @@ import { AdminPermission, hasPermissionForRole } from "@/lib/auth/admin-rbac";
 import { PUBLIC_SERVICES_CACHE_TAG } from "@/lib/cache-tags";
 
 const joinedSelect = "*, category_relation:service_categories!category_id(*)";
-const baseSelect = "*";
-const pgrst200Error = {
-  code: "PGRST200",
-  message: "Could not find a relationship between services and service_categories",
-};
 
 const categoryRow = {
   id: "category-1",
@@ -112,6 +106,7 @@ function createReadQueryChain() {
     eq: servicesEqMock,
     order: servicesOrderMock,
     single: servicesSingleMock,
+    maybeSingle: servicesSingleMock,
   };
 
   servicesSelectMock.mockReturnValue(query);
@@ -192,10 +187,9 @@ beforeEach(() => {
   serviceCategoriesInMock.mockResolvedValue({ data: [categoryRow], error: null });
 
   servicesInsertMock.mockReturnValue({
-    select: vi.fn(() => ({
-      single: servicesSingleMock,
-    })),
+    select: insertSelectMock,
   });
+  insertSelectMock.mockReturnValue({ single: servicesSingleMock });
 
   servicesUpdateEqMock.mockReturnValue({
     select: vi.fn(() => ({
@@ -234,31 +228,6 @@ describe("service actions", () => {
     expect(hasPermissionForRole("MANAGER", AdminPermission.SERVICE_IMAGES_MANAGE)).toBe(false);
   });
 
-  it("selects joined category data for public service list reads", async () => {
-    const result = await getServices();
-
-    expect(servicesSelectMock).toHaveBeenCalledWith(joinedSelect);
-    expect(servicesEqMock).toHaveBeenCalledWith("is_active", true);
-    expect(result[0]?.category_relation).toEqual(categoryRow);
-  });
-
-  it("preserves the empty public action fallback when service reads fail", async () => {
-    const databaseError = { message: "database unavailable" };
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
-    servicesOrderMock.mockResolvedValueOnce({
-      data: null,
-      error: databaseError,
-    });
-
-    await expect(getServices()).resolves.toEqual([]);
-    expect(consoleError).toHaveBeenCalledWith(
-      "Error fetching services:",
-      databaseError
-    );
-  });
-
   it("requires services manage permission for admin service reads", async () => {
     await getAllServices();
 
@@ -293,14 +262,6 @@ describe("service actions", () => {
     expect(result?.category_relation?.is_active).toBe(false);
   });
 
-  it("returns joined category data for active Scalev sync reads", async () => {
-    const result = await getActiveServicesForScalevSync();
-
-    expect(servicesSelectMock).toHaveBeenCalledWith(joinedSelect);
-    expect(servicesEqMock).toHaveBeenCalledWith("is_active", true);
-    expect(result[0]?.category_relation?.slug).toBe("massage");
-  });
-
   it("revalidates affected surfaces after service create", async () => {
     const result = await createService({
       name: "Hot Stone Massage",
@@ -315,8 +276,8 @@ describe("service actions", () => {
     expect(servicesInsertMock).toHaveBeenCalledWith(
       expect.objectContaining({ category_id: "category-1" })
     );
-    expect(serviceCategoriesSelectMock).toHaveBeenCalledWith(baseSelect);
-    expect(serviceCategoriesInMock).toHaveBeenCalledWith("id", ["category-1"]);
+    expect(insertSelectMock).toHaveBeenCalledWith(joinedSelect);
+    expect(serviceCategoriesFromMock).not.toHaveBeenCalled();
     expect(result?.category_relation).toEqual(categoryRow);
     expect(requireAdminPermissionMock).toHaveBeenCalledWith(
       AdminPermission.SERVICES_CREATE
@@ -383,127 +344,10 @@ describe("service actions", () => {
     expect(revalidatePathMock).toHaveBeenCalledWith("/admin/services", "page");
   });
 
-  it("falls back to stitched categories for public service list reads on PGRST200", async () => {
-    servicesOrderMock
-      .mockResolvedValueOnce({ data: null, error: pgrst200Error })
-      .mockResolvedValueOnce({
-        data: [
-          {
-            ...serviceRow,
-            category_relation: undefined,
-          },
-        ],
-        error: null,
-      });
-
-    const result = await getServices();
-
-    expect(servicesSelectMock).toHaveBeenNthCalledWith(1, joinedSelect);
-    expect(servicesSelectMock).toHaveBeenNthCalledWith(2, baseSelect);
-    expect(serviceCategoriesSelectMock).toHaveBeenCalledWith(baseSelect);
-    expect(serviceCategoriesInMock).toHaveBeenCalledWith("id", ["category-1"]);
-    expect(result).toEqual([
-      expect.objectContaining({
-        id: "service-1",
-        category_relation: categoryRow,
-      }),
-    ]);
-  });
-
-  it("preserves services with null categories when fallback category reads fail", async () => {
-    const categoryError = { message: "category database unavailable" };
-    const consoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => undefined);
-    servicesOrderMock
-      .mockResolvedValueOnce({ data: null, error: pgrst200Error })
-      .mockResolvedValueOnce({
-        data: [serviceRow],
-        error: null,
-      });
-    serviceCategoriesInMock.mockResolvedValueOnce({
-      data: null,
-      error: categoryError,
-    });
-
-    await expect(getServices()).resolves.toEqual([
-      expect.objectContaining({
-        id: "service-1",
-        category_relation: null,
-      }),
-    ]);
-    expect(consoleError).toHaveBeenCalledWith(
-      "Error fetching service categories:",
-      categoryError
-    );
-  });
-
-  it("falls back to stitched category data for service detail reads on PGRST200", async () => {
-    servicesSingleMock
-      .mockResolvedValueOnce({ data: null, error: pgrst200Error })
-      .mockResolvedValueOnce({
-        data: {
-          ...serviceRow,
-          category_relation: undefined,
-        },
-        error: null,
-      });
-
-    const result = await getServiceById("service-1");
-
-    expect(servicesSelectMock).toHaveBeenNthCalledWith(1, joinedSelect);
-    expect(servicesSelectMock).toHaveBeenNthCalledWith(2, baseSelect);
-    expect(serviceCategoriesInMock).toHaveBeenCalledWith("id", ["category-1"]);
-    expect(result?.category_relation).toEqual(categoryRow);
-  });
-
-  it("falls back to stitched category data after service update on PGRST200", async () => {
-    servicesSingleMock
-      .mockResolvedValueOnce({
-        data: {
-          image_url: "https://images.unsplash.com/photo-before",
-        },
-        error: null,
-      })
-      .mockResolvedValueOnce({ data: null, error: pgrst200Error });
-    servicesUpdateEqMock.mockReturnValueOnce({
-      select: vi.fn(() => ({
-        single: servicesSingleMock,
-      })),
-    });
-    servicesSingleMock.mockResolvedValueOnce({
-      data: {
-        ...serviceRow,
-        name: "Aromatherapy Massage",
-        category_id: "category-1",
-        category_relation: undefined,
-      },
-      error: null,
-    });
-
-    const result = await updateService("service-1", {
-      category_id: "category-1",
-      name: "Aromatherapy Massage",
-      image_url: "https://images.unsplash.com/photo-aroma",
-    });
-
-    expect(serviceCategoriesInMock).toHaveBeenCalledWith("id", ["category-1"]);
-    expect(result).toEqual(
-      expect.objectContaining({
-        name: "Aromatherapy Massage",
-        category_relation: categoryRow,
-      })
-    );
-    expect(logAdminAuditMock).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ action: "service.update" })
-    );
-  });
-
   it("soft deactivates services and revalidates", async () => {
-    const result = await deleteService("service-1");
+    const result = await setServiceActiveState("service-1", false);
 
-    expect(result).toBe(true);
+    expect(result?.id).toBe("service-1");
     expect(servicesUpdateMock).toHaveBeenCalledWith({ is_active: false });
     expect(logAdminAuditMock).toHaveBeenCalledWith(
       expect.anything(),

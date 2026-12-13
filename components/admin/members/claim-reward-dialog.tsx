@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/select";
 import { claimReward } from "@/lib/actions/members";
 import { firstName } from "@/lib/membership/format";
+import type { MemberSummary } from "@/lib/membership/summary";
 
 interface ClaimRewardDialogProps {
   open: boolean;
@@ -31,39 +32,18 @@ interface ClaimRewardDialogProps {
   services: Array<{ id: string; name: string }>;
   servicesError?: boolean;
   onOpenChange: (open: boolean) => void;
-  onClaimed: (claimId: string, rewardName: string) => void;
+  /** `summary` is the member after the claim, or null when it could not be loaded. */
+  onClaimed: (claimId: string, rewardName: string, summary: MemberSummary | null) => void;
 }
 
 export function ClaimRewardDialog({
   open,
-  memberId,
-  memberName,
-  milestone,
-  rewardName,
-  stampCount,
-  services,
-  servicesError = false,
   onOpenChange,
-  onClaimed,
+  ...formProps
 }: ClaimRewardDialogProps) {
-  const [serviceName, setServiceName] = useState(services[0]?.name ?? "");
+  // Pending lives here so the dialog can refuse to close mid-claim; the rest
+  // of the form state lives in ClaimRewardForm and resets each time it opens.
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [expectedName, setExpectedName] = useState(rewardName);
-  const [changedName, setChangedName] = useState<string | null>(null);
-  const [syncedOpen, setSyncedOpen] = useState(open);
-  const [syncedReward, setSyncedReward] = useState(rewardName);
-  if (open !== syncedOpen || rewardName !== syncedReward) {
-    setSyncedOpen(open);
-    setSyncedReward(rewardName);
-    if (open) {
-      setExpectedName(rewardName);
-      setChangedName(null);
-      setError(null);
-      setPending(false);
-    }
-  }
-
   return (
     <AlertDialog
       open={open}
@@ -73,6 +53,44 @@ export function ClaimRewardDialog({
       }}
     >
       <AlertDialogContent>
+        <ClaimRewardForm
+          key={`${formProps.milestone}:${formProps.rewardName}`}
+          {...formProps}
+          pending={pending}
+          setPending={setPending}
+          onClose={() => onOpenChange(false)}
+        />
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+type ClaimRewardFormProps = Omit<ClaimRewardDialogProps, "open" | "onOpenChange"> & {
+  pending: boolean;
+  setPending: (pending: boolean) => void;
+  onClose: () => void;
+};
+
+function ClaimRewardForm({
+  memberId,
+  memberName,
+  milestone,
+  rewardName,
+  stampCount,
+  services,
+  servicesError = false,
+  onClaimed,
+  pending,
+  setPending,
+  onClose,
+}: ClaimRewardFormProps) {
+  const [serviceName, setServiceName] = useState(services[0]?.name ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [expectedName, setExpectedName] = useState(rewardName);
+  const [changedName, setChangedName] = useState<string | null>(null);
+
+  return (
+    <>
         <AlertDialogHeader>
           <AlertDialogTitle>
             {changedName
@@ -142,9 +160,8 @@ export function ClaimRewardDialog({
               }).then((result) => {
                 setPending(false);
                 if (result.status === "ok" && result.claimId) {
-                  onClaimed(result.claimId, result.rewardName || expectedName);
-                  setChangedName(null);
-                  onOpenChange(false);
+                  onClaimed(result.claimId, result.rewardName || expectedName, result.summary ?? null);
+                  onClose();
                   return;
                 }
                 if (result.status === "reward_changed" && result.rewardName) {
@@ -171,7 +188,6 @@ export function ClaimRewardDialog({
             {pending ? "Mengklaim…" : changedName ? "Ya, klaim yang baru" : "Klaim reward"}
           </Button>
         </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    </>
   );
 }

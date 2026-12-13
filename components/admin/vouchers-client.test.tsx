@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/context/ToastContext";
@@ -20,14 +20,6 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push, replace, refresh }),
   usePathname: () => "/admin/vouchers",
   useSearchParams: () => new URLSearchParams(),
-}));
-
-vi.mock("@/context/AuthContext", () => ({
-  useAuth: () => ({
-    isAuthenticated: true,
-    isLoading: false,
-    user: { email: "admin@kalanaraspa.com", role: "SUPER_ADMIN" },
-  }),
 }));
 
 vi.mock("@/components/admin/dashboard-header", () => ({
@@ -148,21 +140,20 @@ describe("VouchersClient", () => {
     expect(screen.getByText("52")).toBeInTheDocument();
   });
 
-  it("deletes a voucher from the dropdown menu after confirmation", async () => {
+  it("removes a voucher optimistically after confirmation without a client refresh", async () => {
     const user = userEvent.setup();
-    vi.mocked(deleteVoucher).mockResolvedValue({
-      success: true,
-      message: "Voucher berhasil dihapus permanen.",
-      detachedOrderCount: 1,
-      deletedReviewCount: 0,
-      deletedVoucherCount: 1,
-    });
+    let resolveDelete!: (value: Awaited<ReturnType<typeof deleteVoucher>>) => void;
+    vi.mocked(deleteVoucher).mockReturnValue(
+      new Promise((resolve) => {
+        resolveDelete = resolve;
+      }),
+    );
 
     renderComponent();
 
     await user.click(
       screen.getByRole("button", {
-        name: "Open actions for KSP-2026-ACTIVE01",
+        name: "Buka aksi untuk KSP-2026-ACTIVE01",
       }),
     );
 
@@ -183,18 +174,66 @@ describe("VouchersClient", () => {
       screen.getByRole("button", { name: "Hapus permanen" }),
     );
 
+    expect(deleteVoucher).toHaveBeenCalledWith("voucher-1");
     await waitFor(() => {
-      expect(deleteVoucher).toHaveBeenCalledWith("voucher-1");
+      expect(
+        screen.queryByRole("link", { name: "KSP-2026-ACTIVE01" }),
+      ).not.toBeInTheDocument();
     });
+    expect(screen.getByRole("button", { name: "Hapus permanen" })).toBeDisabled();
 
-    await waitFor(() => {
-      expect(screen.queryByText("KSP-2026-ACTIVE01")).not.toBeInTheDocument();
+    await act(async () => {
+      resolveDelete({
+        success: true,
+        message: "Voucher berhasil dihapus permanen.",
+        detachedOrderCount: 1,
+        deletedReviewCount: 0,
+        deletedVoucherCount: 1,
+      });
     });
 
     expect(
       await screen.findByText("Voucher berhasil dihapus permanen."),
     ).toBeInTheDocument();
-    expect(refresh).toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("voids a voucher with an Indonesian confirmation toast", async () => {
+    const user = userEvent.setup();
+    renderComponent();
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Buka aksi untuk KSP-2026-ACTIVE01",
+      }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Batalkan" }));
+    await user.click(screen.getByRole("button", { name: "Batalkan voucher" }));
+
+    expect(voidVoucher).toHaveBeenCalledWith("voucher-1");
+    expect(
+      await screen.findByText("Voucher berhasil dibatalkan."),
+    ).toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("shows an error toast when voiding fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(voidVoucher).mockResolvedValue(false);
+    renderComponent();
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Buka aksi untuk KSP-2026-ACTIVE01",
+      }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Batalkan" }));
+    await user.click(screen.getByRole("button", { name: "Batalkan voucher" }));
+
+    expect(
+      await screen.findByText("Gagal membatalkan voucher."),
+    ).toBeInTheDocument();
   });
 
   it("restores the voucher row when permanent delete fails", async () => {
@@ -211,7 +250,7 @@ describe("VouchersClient", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: "Open actions for KSP-2026-ACTIVE01",
+        name: "Buka aksi untuk KSP-2026-ACTIVE01",
       }),
     );
     await user.click(screen.getByRole("menuitem", { name: "Hapus" }));
@@ -226,6 +265,8 @@ describe("VouchersClient", () => {
     expect(
       await screen.findByText("Voucher tidak ditemukan."),
     ).toBeInTheDocument();
-    expect(screen.getAllByText("KSP-2026-ACTIVE01").length).toBeGreaterThan(0);
+    await waitFor(() => {
+      expect(screen.getAllByText("KSP-2026-ACTIVE01").length).toBeGreaterThan(0);
+    });
   });
 });

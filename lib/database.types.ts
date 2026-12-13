@@ -1332,6 +1332,18 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      hard_delete_voucher: {
+        Args: {
+          target_voucher_id: string;
+        };
+        Returns: {
+          success: boolean;
+          message: string;
+          detached_order_count: number;
+          deleted_review_count: number;
+          deleted_voucher_count: number;
+        }[];
+      };
       hard_delete_orders: {
         Args: {
           order_ids?: string[] | null;
@@ -1606,6 +1618,46 @@ export type Database = {
           last_stamp_service: string | null;
           last_claim_at: string | null;
           last_claim_name: string | null;
+        }[];
+      };
+      list_admin_members: {
+        Args: {
+          p_query: string;
+          p_phone_exact: string | null;
+          p_phone_fragments: string[];
+          p_tier: number | null;
+          p_page: number;
+          p_page_size: number | null;
+        };
+        Returns: {
+          id: string;
+          name: string;
+          phone: string;
+          effective_tier: number;
+          stamp_count: number;
+          last_visit_at: string | null;
+          created_at: string;
+          next_milestone: number | null;
+          next_reward_name: string | null;
+          wa_consent: boolean;
+          total_count: number;
+          page: number;
+        }[];
+      };
+      list_admin_member_follow_up: {
+        Args: { p_near_limit: number; p_frequent_limit: number };
+        Returns: {
+          follow_up_group: "near" | "frequent";
+          id: string;
+          name: string;
+          phone: string;
+          effective_tier: number;
+          stamp_count: number;
+          last_visit_at: string | null;
+          created_at: string;
+          next_milestone: number | null;
+          next_reward_name: string | null;
+          wa_consent: boolean;
         }[];
       };
       member_reward_reached_counts: {

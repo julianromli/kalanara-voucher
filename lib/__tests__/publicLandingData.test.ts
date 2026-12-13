@@ -47,10 +47,6 @@ describe("getPublicLandingData", () => {
       sort_order: 1,
     },
   ];
-  const pgrst200Error = {
-    code: "PGRST200",
-    message: "relationship unavailable",
-  };
 
   function mockLandingReads({
     serviceResults = [
@@ -59,7 +55,6 @@ describe("getPublicLandingData", () => {
         error: null,
       },
     ],
-    categoryResult = { data: [category], error: null },
     heroResult = {
       data: [{ key: "hero_image_url", value: "https://example.com/hero.webp" }],
       error: null,
@@ -67,7 +62,6 @@ describe("getPublicLandingData", () => {
     testimonialResult = { data: testimonials, error: null },
   }: {
     serviceResults?: Array<{ data: unknown; error: unknown }>;
-    categoryResult?: { data: unknown; error: unknown };
     heroResult?: { data: unknown; error: unknown };
     testimonialResult?: { data: unknown; error: unknown };
   } = {}) {
@@ -80,13 +74,6 @@ describe("getPublicLandingData", () => {
         return {
           select: vi.fn(() => ({
             eq: vi.fn(() => ({ order: serviceOrderMock })),
-          })),
-        };
-      }
-      if (table === "service_categories") {
-        return {
-          select: vi.fn(() => ({
-            in: vi.fn().mockResolvedValue(categoryResult),
           })),
         };
       }
@@ -150,21 +137,6 @@ describe("getPublicLandingData", () => {
     );
   });
 
-  it("stitches categories when the joined service relation is unavailable", async () => {
-    mockLandingReads({
-      serviceResults: [
-        { data: null, error: pgrst200Error },
-        { data: [service], error: null },
-      ],
-    });
-
-    await expect(getPublicLandingData()).resolves.toEqual(
-      expect.objectContaining({
-        services: [{ ...service, category_relation: category }],
-      })
-    );
-  });
-
   it.each([
     [
       "service",
@@ -174,30 +146,6 @@ describe("getPublicLandingData", () => {
         ],
       },
       "service read failed",
-    ],
-    [
-      "fallback service",
-      {
-        serviceResults: [
-          { data: null, error: pgrst200Error },
-          { data: null, error: { message: "fallback read failed" } },
-        ],
-      },
-      "fallback read failed",
-    ],
-    [
-      "fallback category",
-      {
-        serviceResults: [
-          { data: null, error: pgrst200Error },
-          { data: [service], error: null },
-        ],
-        categoryResult: {
-          data: null,
-          error: { message: "category read failed" },
-        },
-      },
-      "category read failed",
     ],
     [
       "settings",

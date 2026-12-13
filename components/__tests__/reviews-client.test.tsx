@@ -8,20 +8,12 @@ import type { ReviewAdminListRow } from "@/lib/actions/reviews";
 import type { AdminPage } from "@/lib/actions/admin-pagination";
 
 const replace = vi.fn();
-const refresh = vi.fn();
 let currentSearchParams = "page=2&query=awal&rating=5";
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace, refresh }),
+  useRouter: () => ({ push: vi.fn(), replace }),
   usePathname: () => "/admin/reviews",
   useSearchParams: () => new URLSearchParams(currentSearchParams),
-}));
-
-vi.mock("@/context/AuthContext", () => ({
-  useAuth: () => ({
-    isAuthenticated: true,
-    isLoading: false,
-  }),
 }));
 
 vi.mock("@/components/admin/dashboard-header", () => ({
@@ -87,7 +79,7 @@ describe("ReviewsClient pagination", () => {
     vi.useFakeTimers();
     renderComponent();
 
-    fireEvent.change(screen.getByPlaceholderText("Search reviews..."), {
+    fireEvent.change(screen.getByPlaceholderText("Cari ulasan..."), {
       target: { value: "ayu spa" },
     });
 
@@ -106,11 +98,11 @@ describe("ReviewsClient pagination", () => {
     const user = userEvent.setup();
     renderComponent();
 
-    fireEvent.change(screen.getByPlaceholderText("Search reviews..."), {
+    fireEvent.change(screen.getByPlaceholderText("Cari ulasan..."), {
       target: { value: "query terbaru" },
     });
     await user.click(screen.getByRole("combobox"));
-    await user.click(screen.getByRole("option", { name: "4 Stars" }));
+    await user.click(screen.getByRole("option", { name: "4 bintang" }));
 
     expect(replace).toHaveBeenCalledWith(
       "/admin/reviews?query=query+terbaru&rating=4",
@@ -129,7 +121,7 @@ describe("ReviewsClient pagination", () => {
       </ToastProvider>,
     );
     await user.click(screen.getByRole("combobox"));
-    await user.click(screen.getByRole("option", { name: "4 Stars" }));
+    await user.click(screen.getByRole("option", { name: "4 bintang" }));
 
     expect(replace).toHaveBeenCalledWith(
       "/admin/reviews?query=hasil+navigasi&rating=4",
@@ -137,9 +129,7 @@ describe("ReviewsClient pagination", () => {
     );
   });
 
-  test("renders only supplied rows, shows count/page controls, and refreshes after mutation", async () => {
-    vi.useFakeTimers();
-    vi.mocked(deleteReview).mockResolvedValue(true);
+  test("renders only supplied rows and shows count/page controls", () => {
     renderComponent();
 
     expect(screen.getByText("Ayu")).toBeInTheDocument();
@@ -158,17 +148,37 @@ describe("ReviewsClient pagination", () => {
     expect(
       screen.getByRole("button", { name: "Berikutnya" }),
     ).toBeDisabled();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  test("hides a deleted review optimistically and relies on server revalidation", async () => {
+    let resolveDelete!: (value: boolean) => void;
+    vi.mocked(deleteReview).mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        resolveDelete = resolve;
+      }),
+    );
+    renderComponent();
 
-    await act(async () => {
-      await vi.runAllTimersAsync();
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Hapus" }));
 
     expect(deleteReview).toHaveBeenCalledWith("review-1");
-    expect(refresh).toHaveBeenCalled();
-    act(() => {
-      vi.clearAllTimers();
+    expect(screen.queryByText("Ayu")).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveDelete(true);
     });
+
+    expect(await screen.findByText("Ulasan berhasil dihapus.")).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  test("restores the review when deletion fails", async () => {
+    vi.mocked(deleteReview).mockResolvedValue(false);
+    renderComponent();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hapus" }));
+
+    expect(await screen.findByText("Gagal menghapus ulasan.")).toBeInTheDocument();
+    expect(await screen.findByText("Ayu")).toBeInTheDocument();
   });
 });

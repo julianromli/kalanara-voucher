@@ -50,48 +50,38 @@ describe("getBuyersPage member match", () => {
       ],
       error: null,
     });
+    const membersIn = vi.fn().mockResolvedValue({
+      data: [
+        {
+          id: MEMBER_ID,
+          phone: "6281234564471",
+          member_code: "7KQ2X9",
+          cycle_start: "2026-01-10",
+          base_tier: 1,
+        },
+      ],
+      error: null,
+    });
+    const stampsIn = vi.fn(() => ({
+      order: () => ({
+        range: rangeResult([
+          {
+            id: "55555555-5555-4555-8555-555555555555",
+            member_id: MEMBER_ID,
+            cycle_start: "2026-01-10",
+            visit_date: "2026-02-01",
+            created_at: "2026-02-01T04:00:00Z",
+            voided_at: null,
+          },
+        ]),
+      }),
+    }));
     const from = vi.fn((table: string) => {
       if (table === "members") {
-        return {
-          select: vi.fn(() => ({
-            order: () => ({
-              range: rangeResult([
-                {
-                  id: MEMBER_ID,
-                  phone: "6281234564471",
-                  member_code: "7KQ2X9",
-                  cycle_start: "2026-01-10",
-                  base_tier: 1,
-                },
-              ]),
-            }),
-          })),
-        };
+        return { select: vi.fn(() => ({ in: membersIn })) };
       }
       if (table === "member_stamps") {
-        return {
-          select: vi.fn(() => ({
-            order: () => ({
-              range: rangeResult([
-                {
-                  id: "55555555-5555-4555-8555-555555555555",
-                  member_id: MEMBER_ID,
-                  cycle_start: "2026-01-10",
-                  visit_date: "2026-02-01",
-                  created_at: "2026-02-01T04:00:00Z",
-                  voided_at: null,
-                },
-              ]),
-            }),
-          })),
-        };
-      }
-      if (table === "orders") {
-        return {
-          select: vi.fn(() => ({
-            in: vi.fn().mockResolvedValue({ data: [], error: null }),
-          })),
-        };
+        return { select: vi.fn(() => ({ in: stampsIn })) };
       }
       throw new Error(`unexpected table ${table}`);
     });
@@ -105,6 +95,19 @@ describe("getBuyersPage member match", () => {
       memberCode: "7KQ2X9",
       effectiveTier: 1,
     });
+    // Only the page's phones and their members' stamps are read.
+    expect(membersIn).toHaveBeenCalledWith("phone", ["6281234564471"]);
+    expect(stampsIn).toHaveBeenCalledWith("member_id", [MEMBER_ID]);
+  });
+
+  test("skips the member lookup when the page has no buyers", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
+    const from = vi.fn();
+    getAdminClientMock.mockReturnValue({ rpc, from });
+
+    const page = await getBuyersPage({ page: 1, query: "", filter: "ALL" });
+    expect(page.rows).toEqual([]);
+    expect(from).not.toHaveBeenCalled();
   });
 
   test("throws when the member lookup fails instead of hiding every badge", async () => {
@@ -126,22 +129,14 @@ describe("getBuyersPage member match", () => {
       if (table === "members") {
         return {
           select: vi.fn(() => ({
-            order: () => ({
-              range: vi.fn().mockResolvedValue({
-                data: null,
-                error: { message: "members unavailable" },
-              }),
+            in: vi.fn().mockResolvedValue({
+              data: null,
+              error: { message: "members unavailable" },
             }),
           })),
         };
       }
-      return {
-        select: vi.fn(() => ({
-          order: () => ({
-            range: vi.fn().mockResolvedValue({ data: [], error: null }),
-          }),
-        })),
-      };
+      throw new Error(`unexpected table ${table}`);
     });
     getAdminClientMock.mockReturnValue({ rpc, from });
     await expect(getBuyersPage({ page: 1, query: "", filter: "ALL" })).rejects.toEqual({

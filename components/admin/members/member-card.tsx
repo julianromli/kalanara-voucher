@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { formatBuyerPhone } from "@/lib/admin/buyer-phone";
 import type { MemberProfileAuditRow } from "@/lib/actions/members";
-import { formatMemberDate, formatMemberTime, memberInitials } from "@/lib/membership/format";
+import { firstName, formatMemberDate, formatMemberTime, memberInitials } from "@/lib/membership/format";
 import { tierBenefitLabel } from "@/lib/membership/rules";
 import { whatsAppLink } from "@/lib/membership/templates";
 import { TierPill } from "@/components/member/tier-pill";
@@ -56,7 +56,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 function MemberFacts({ summary }: { summary: MemberSummary }) {
   const phone = formatBuyerPhone(summary.phone) || summary.phone;
   const waHref =
-    summary.waConsent ? whatsAppLink(summary.phone, `Halo ${summary.name.split(" ")[0] || summary.name}`) : null;
+    summary.waConsent ? whatsAppLink(summary.phone, `Halo ${firstName(summary.name)}`) : null;
   return (
     <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-3">
       <Fact label="WhatsApp">

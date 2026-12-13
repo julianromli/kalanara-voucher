@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getPublicVoucherLookupByCode } from "@/lib/actions/vouchers";
+import { getPublicVoucherLookupByCode } from "@/lib/payment/voucher-reads";
 import { VOUCHER_CODE_PATTERN } from "@/lib/payment/voucher-code";
 import {
   publicRateLimiters,

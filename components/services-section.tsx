@@ -41,23 +41,32 @@ interface Savings {
   percent: number;
 }
 
-/** What the buyer saves against the "Harga normal" line, if there is one. */
-export function serviceSavings(service: Service): Savings | null {
-  const { listPrice } = splitServiceDescription(service.description, service.price);
-  if (!listPrice) {
-    return null;
-  }
-  const amount = listPrice - service.price;
-  return { amount, percent: Math.round((amount / listPrice) * 100) };
+/** A service with its description parsed once: list price, body text, savings. */
+interface PricedService {
+  service: Service;
+  listPrice: number | null;
+  body: string;
+  savings: Savings | null;
+}
+
+function priceService(service: Service): PricedService {
+  const { listPrice, body } = splitServiceDescription(service.description, service.price);
+  // What the buyer saves against the "Harga normal" line, if there is one.
+  const savings = listPrice
+    ? {
+        amount: listPrice - service.price,
+        percent: Math.round(((listPrice - service.price) / listPrice) * 100),
+      }
+    : null;
+  return { service, listPrice, body, savings };
 }
 
 export function ServicesSection({ services, copy }: ServicesSectionProps) {
-  const bundles = services
-    .filter(isBundleService)
-    .sort(
-      (a, b) => (serviceSavings(b)?.amount ?? 0) - (serviceSavings(a)?.amount ?? 0)
-    );
-  const singles = services.filter((service) => !isBundleService(service));
+  const priced = services.map(priceService);
+  const bundles = priced
+    .filter((item) => isBundleService(item.service))
+    .sort((a, b) => (b.savings?.amount ?? 0) - (a.savings?.amount ?? 0));
+  const singles = priced.filter((item) => !isBundleService(item.service));
 
   return (
     <section
@@ -88,8 +97,8 @@ export function ServicesSection({ services, copy }: ServicesSectionProps) {
               </p>
             </div>
             <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              {bundles.map((service) => (
-                <BundleItem key={service.id} service={service} />
+              {bundles.map((item) => (
+                <BundleItem key={item.service.id} item={item} />
               ))}
             </ul>
           </div>
@@ -109,8 +118,8 @@ export function ServicesSection({ services, copy }: ServicesSectionProps) {
 
         {singles.length > 0 ? (
           <ul className="grid grid-cols-1 gap-x-6 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
-            {singles.map((service) => (
-              <ServiceItem key={service.id} service={service} />
+            {singles.map((item) => (
+              <ServiceItem key={item.service.id} item={item} />
             ))}
           </ul>
         ) : bundles.length > 0 ? null : (
@@ -123,15 +132,11 @@ export function ServicesSection({ services, copy }: ServicesSectionProps) {
   );
 }
 
-function ServiceItem({ service }: { service: Service }) {
+function ServiceItem({ item }: { item: PricedService }) {
+  const { service, listPrice, body, savings } = item;
   const name = displayServiceName(service.name, service.duration);
-  const { listPrice, body } = splitServiceDescription(
-    service.description,
-    service.price
-  );
   const categoryName = service.category?.name?.trim();
   const detailHref = `/voucher/${service.id}`;
-  const savings = serviceSavings(service);
 
   return (
     <li className="flex flex-col">
@@ -234,13 +239,9 @@ function SavingsBadge({ savings }: { savings: Savings }) {
   );
 }
 
-function BundleItem({ service }: { service: Service }) {
+function BundleItem({ item }: { item: PricedService }) {
+  const { service, listPrice, body, savings } = item;
   const name = displayServiceName(service.name, service.duration);
-  const { listPrice, body } = splitServiceDescription(
-    service.description,
-    service.price
-  );
-  const savings = serviceSavings(service);
   const detailHref = `/voucher/${service.id}`;
 
   return (

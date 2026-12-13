@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
@@ -16,17 +16,12 @@ import QRCode from "react-qr-code";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/context/ToastContext";
 import { useHasReached } from "@/hooks/use-has-reached";
-import {
-  getQrisPngDataUrl,
-  qrisDownloadFilename,
-  triggerPngDownload,
-} from "@/lib/checkout/download-qris";
-import {
-  clearInitialStatus,
-  readInitialStatus,
-} from "@/lib/checkout/initial-status";
 import { formatCurrency } from "@/lib/constants";
-import { formatJakartaPaymentDeadline, formatVoucherExpiryDate } from "@/lib/format-date";
+import {
+  formatJakartaOrderDateTime,
+  formatJakartaPaymentDeadline,
+  formatVoucherExpiryDate,
+} from "@/lib/format-date";
 import {
   paymentMethodLabel,
   vaBankLabel,
@@ -35,19 +30,19 @@ import type {
   PublicOrderPaymentInstructions,
   PublicOrderQrisInstructions,
   PublicOrderVaInstructions,
-  PublicOrderStatusPayload,
+  PublicOrderVoucherPayload,
 } from "@/lib/scalev/types";
 import { isScalevVABankCode } from "@/lib/scalev/types";
-import { isScalevHostedPublicOrderUrl } from "@/lib/scalev/urls";
 import {
   getSuccessDeliveryCopy,
-  usesEmailDelivery,
   usesWhatsAppDelivery,
 } from "@/lib/checkout/client";
 import { useCartStore } from "@/store/cart-store";
-
-type PublicVoucher = NonNullable<PublicOrderStatusPayload["vouchers"]>[number];
-const INVALID_LINK_MESSAGE = "Link status pembayaran tidak valid atau sudah kedaluwarsa.";
+import {
+  emailPending,
+  useOrderStatus,
+  whatsappLinkPending,
+} from "@/app/checkout/success/use-order-status";
 
 function QrisPaymentCode({
   instructions,
@@ -172,32 +167,6 @@ function QrisPaymentDeadline({
   );
 }
 
-// deliverVoucher records the email result and the wa.me link a moment after
-// the voucher exists, so the first "completed" poll may not have them yet.
-function whatsappLinkPending(voucher: PublicVoucher) {
-  return usesWhatsAppDelivery(voucher.deliveryMethod) && !voucher.whatsappLink;
-}
-
-function emailPending(voucher: PublicVoucher) {
-  return (
-    usesEmailDelivery(voucher.deliveryMethod) &&
-    voucher.emailStatus !== "SENT" &&
-    voucher.emailStatus !== "FAILED"
-  );
-}
-
-function waitingForDelivery(payload: PublicOrderStatusPayload) {
-  if (payload.status !== "completed") return false;
-  const vouchers = payload.vouchers?.length
-    ? payload.vouchers
-    : payload.voucher
-      ? [payload.voucher]
-      : [];
-  return vouchers.some((voucher) => whatsappLinkPending(voucher) || emailPending(voucher));
-}
-
-const DELIVERY_EXTRA_POLLS = 4;
-
 function SuccessContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -206,112 +175,14 @@ function SuccessContent() {
   const statusSessionId = searchParams.get("status_session_id");
   const completePendingCheckout = useCartStore((state) => state.completePendingCheckout);
   const clearPendingCheckout = useCartStore((state) => state.clearPendingCheckout);
-  const hasValidAccessLink = Boolean(orderId && statusSessionId);
-
-  // create-payment hands over a first payload (QR included) so the buyer sees
-  // the payment screen at once; the first poll below then confirms it.
-  const [initialPayload] = useState(() =>
-    hasValidAccessLink ? readInitialStatus(statusSessionId, orderId) : null
-  );
-  const [payload, setPayload] = useState<PublicOrderStatusPayload | null>(
-    initialPayload
-  );
-  const [isLoading, setIsLoading] = useState(
-    hasValidAccessLink && !initialPayload
-  );
-  const [error, setError] = useState<string | null>(
-    hasValidAccessLink ? null : INVALID_LINK_MESSAGE
-  );
-  const [refreshKey, setRefreshKey] = useState(0);
+  const { payload, error, isLoading, isRefreshing, pollStopped, refresh } =
+    useOrderStatus(orderId, statusSessionId);
 
   const paymentLink = payload?.paymentLink;
   const paymentInstructions = payload?.paymentInstructions;
   const paymentExpired = useHasReached(paymentInstructions?.expiresAt);
-  const vouchers = useMemo(() => {
-    if (payload?.vouchers?.length) {
-      return payload.vouchers;
-    }
-
-    return payload?.voucher ? [payload.voucher] : [];
-  }, [payload]);
+  const vouchers = payload?.vouchers ?? [];
   const isMultiVoucher = vouchers.length > 1;
-
-  const fetchStatus = useCallback(async () => {
-    if (!orderId || !statusSessionId) {
-      throw new Error(INVALID_LINK_MESSAGE);
-    }
-
-    const response = await fetch("/api/orders/public-status", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "same-origin",
-      cache: "no-store",
-      body: JSON.stringify({ orderId, statusSessionId }),
-    });
-
-    if (!response.ok) {
-      throw new Error("Gagal memuat status pesanan.");
-    }
-
-    return (await response.json()) as PublicOrderStatusPayload;
-  }, [orderId, statusSessionId]);
-
-  useEffect(() => {
-    if (!hasValidAccessLink) {
-      return;
-    }
-
-    let cancelled = false;
-    let timeoutId: ReturnType<typeof setTimeout> | null = null;
-    let attempts = 0;
-    let linkAttempts = 0;
-    const maxAttempts = 12;
-
-    const poll = async () => {
-      try {
-        const result = await fetchStatus();
-        if (!result || cancelled) return;
-
-        setPayload(result);
-        setError(null);
-        setIsLoading(false);
-        clearInitialStatus(statusSessionId);
-
-        if (result.status === "completed" || result.status === "failed") {
-          if (
-            waitingForDelivery(result) &&
-            linkAttempts < DELIVERY_EXTRA_POLLS
-          ) {
-            linkAttempts += 1;
-            timeoutId = setTimeout(poll, 2500);
-          }
-          return;
-        }
-
-        attempts += 1;
-        if (attempts >= maxAttempts) {
-          setError("Kami belum menerima konfirmasi terbaru. Cek lagi beberapa saat lagi.");
-          setIsLoading(false);
-          return;
-        }
-
-        timeoutId = setTimeout(poll, 2500);
-      } catch (pollError) {
-        console.error("Public status polling failed:", pollError);
-        if (!cancelled) {
-          setError("Kami belum menerima konfirmasi terbaru. Cek lagi beberapa saat lagi.");
-          setIsLoading(false);
-        }
-      }
-    };
-
-    void poll();
-
-    return () => {
-      cancelled = true;
-      if (timeoutId) clearTimeout(timeoutId);
-    };
-  }, [fetchStatus, hasValidAccessLink, refreshKey, statusSessionId]);
 
   useEffect(() => {
     if (!orderId || !payload) {
@@ -328,16 +199,21 @@ function SuccessContent() {
     }
   }, [clearPendingCheckout, completePendingCheckout, orderId, payload]);
 
-  const handleCheckStatusAgain = () => {
-    if (!hasValidAccessLink) {
-      return;
+  const copyToClipboard = async (
+    text: string,
+    successMessage: string,
+    failureMessage: string
+  ) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(successMessage, "success");
+    } catch (copyError) {
+      console.error("Failed to copy to clipboard:", copyError);
+      showToast(failureMessage, "error");
     }
-    setError(null);
-    setIsLoading(true);
-    setRefreshKey((value) => value + 1);
   };
 
-  const handleDownloadPDF = async (voucher: PublicVoucher) => {
+  const handleDownloadPDF = async (voucher: PublicOrderVoucherPayload) => {
     try {
       // jsPDF is heavy and only needed on download, so it loads on demand.
       const { downloadPDF, generateVoucherPDF } = await import("@/lib/pdf");
@@ -356,25 +232,6 @@ function SuccessContent() {
     }
   };
 
-  const handleCopyVaNumber = async (vaNumber: string) => {
-    try {
-      await navigator.clipboard.writeText(vaNumber);
-      showToast("Nomor virtual account disalin.", "success");
-    } catch (copyError) {
-      console.error("Failed to copy virtual account number:", copyError);
-      showToast("Gagal menyalin nomor virtual account.", "error");
-    }
-  };
-
-  const handleOpenPaymentPage = () => {
-    if (!paymentLink) {
-      showToast("Link pembayaran belum tersedia.", "error");
-      return;
-    }
-
-    window.open(paymentLink, "_blank");
-  };
-
   const handleDownloadQris = async () => {
     if (!payload?.orderId || !hasQrisDownloadSource(paymentInstructions)) {
       showToast("QR Code belum tersedia.", "error");
@@ -382,6 +239,9 @@ function SuccessContent() {
     }
 
     try {
+      // The qrcode encoder is only needed for this download.
+      const { getQrisPngDataUrl, qrisDownloadFilename, triggerPngDownload } =
+        await import("@/lib/checkout/download-qris");
       const dataUrl = await getQrisPngDataUrl(paymentInstructions);
       if (!dataUrl) {
         showToast("QR Code belum tersedia.", "error");
@@ -406,14 +266,14 @@ function SuccessContent() {
     );
   }
 
-  if (error && !payload) {
+  if (!payload) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-background p-4 text-center">
         <AlertCircle className="mb-4 size-14 text-destructive" />
         <h1 className="text-2xl font-semibold text-foreground">Status belum tersedia</h1>
         <p className="mt-3 max-w-md text-muted-foreground">{error}</p>
         <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-          <Button onClick={handleCheckStatusAgain}>Cek Lagi</Button>
+          <Button onClick={refresh}>Cek Lagi</Button>
           <Button variant="outline" onClick={() => router.push("/")}>
             Kembali ke Beranda
           </Button>
@@ -422,19 +282,19 @@ function SuccessContent() {
     );
   }
 
-  const isCompleted = payload?.status === "completed" && vouchers.length > 0;
-  const isFailed = payload?.status === "failed";
-  const isHostedPaymentLink =
-    paymentLink && isScalevHostedPublicOrderUrl(paymentLink);
+  const isCompleted = payload.status === "completed" && vouchers.length > 0;
+  const isFailed = payload.status === "failed";
 
-  if (!isCompleted && !isFailed && payload?.orderDetails) {
+  if (!isCompleted && !isFailed) {
+    const { orderDetails } = payload;
+
     return (
       <div className="min-h-screen bg-muted/30 px-4 py-10">
         <div className="mx-auto max-w-2xl">
           {/* Header */}
           <div className="mb-6 flex items-center justify-between px-2">
             <div className="flex items-center gap-2 font-semibold text-primary">
-              <Store className="size-5" />
+              <Store className="size-5" aria-hidden="true" />
               Kalanara Spa
             </div>
             <div className="rounded bg-warning/10 px-3 py-1 text-xs font-semibold text-warning">
@@ -449,50 +309,54 @@ function SuccessContent() {
                 <p className="text-xs font-medium text-muted-foreground">Order ID</p>
                 <div className="mt-1 flex items-center gap-2">
                   <p className="font-semibold text-foreground">{payload.orderId}</p>
-                  <button 
-                    onClick={() => {
-                      navigator.clipboard.writeText(payload.orderId);
-                      showToast("Order ID disalin", "success");
-                    }}
-                    className="text-muted-foreground hover:text-foreground"
-                    title="Salin Order ID"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyToClipboard(
+                        payload.orderId,
+                        "Order ID disalin.",
+                        "Gagal menyalin Order ID."
+                      )
+                    }
+                    className="text-muted-foreground transition-colors hover:text-foreground"
+                    aria-label="Salin Order ID"
                   >
-                    <Copy className="size-3.5" />
+                    <Copy className="size-3.5" aria-hidden="true" />
                   </button>
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {new Date(payload.orderDetails.createdAt).toLocaleString("id-ID", {
-                    day: "numeric",
-                    month: "long",
-                    year: "numeric",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  }).replace(" pukul", ",")}
+                  {formatJakartaOrderDateTime(orderDetails.createdAt)}
                 </p>
               </div>
               <div className="sm:text-right">
                 <p className="text-xs font-medium text-muted-foreground">Total</p>
                 <div className="mt-1 flex items-center gap-1 sm:justify-end">
-                  <button 
-                    onClick={() => {
-                      navigator.clipboard.writeText(payload.orderDetails!.totalAmount.toString());
-                      showToast("Total disalin", "success");
-                    }}
-                    className="text-muted-foreground hover:text-foreground"
-                    title="Salin Total"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyToClipboard(
+                        orderDetails.totalAmount.toString(),
+                        "Total disalin.",
+                        "Gagal menyalin total."
+                      )
+                    }
+                    className="text-muted-foreground transition-colors hover:text-foreground"
+                    aria-label="Salin total pembayaran"
                   >
-                    <Copy className="size-3.5" />
+                    <Copy className="size-3.5" aria-hidden="true" />
                   </button>
                   <p className="font-semibold text-foreground">
-                    {formatCurrency(payload.orderDetails.totalAmount)}
+                    {formatCurrency(orderDetails.totalAmount)}
                   </p>
                 </div>
                 <button
                   type="button"
-                  className="mt-1 text-xs font-medium text-primary underline-offset-4 hover:underline"
-                  onClick={() => window.location.reload()}
+                  className="mt-1 text-xs font-medium text-primary underline-offset-4 hover:underline disabled:opacity-60"
+                  onClick={refresh}
+                  disabled={isRefreshing}
+                  aria-busy={isRefreshing}
                 >
-                  Lihat Riwayat Status Pemesanan
+                  Perbarui Status
                 </button>
               </div>
             </div>
@@ -502,17 +366,17 @@ function SuccessContent() {
               <div className="grid gap-6 sm:grid-cols-2">
                 <div>
                   <p className="text-xs font-medium text-muted-foreground">Nama Pemesan</p>
-                  <p className="mt-1 font-medium text-foreground">{payload.orderDetails.customerName}</p>
+                  <p className="mt-1 font-medium text-foreground">{orderDetails.customerName}</p>
                 </div>
                 <div>
                   <p className="text-xs font-medium text-muted-foreground">No. Telepon Pemesan</p>
                   <p className="mt-1 font-medium text-foreground">
-                    {payload.orderDetails.customerPhone.replace(/(\d{3})\d+(\d{3})/, '$1***$2')}
+                    {orderDetails.customerPhone.replace(/(\d{3})\d+(\d{3})/, '$1***$2')}
                   </p>
                 </div>
                 <div className="sm:col-span-2">
                   <p className="text-xs font-medium text-muted-foreground">Email</p>
-                  <p className="mt-1 font-medium text-foreground">{payload.orderDetails.customerEmail}</p>
+                  <p className="mt-1 font-medium text-foreground">{orderDetails.customerEmail}</p>
                 </div>
               </div>
             </div>
@@ -520,7 +384,7 @@ function SuccessContent() {
             {/* Order Items */}
             <div className="border-b border-border p-6">
               <div className="space-y-4">
-                {payload.orderDetails.items.map((item, idx) => (
+                {orderDetails.items.map((item, idx) => (
                   <div key={idx} className="flex items-start justify-between border-b border-border/50 pb-4 last:border-0 last:pb-0">
                     <div>
                       <p className="font-semibold text-foreground">{item.serviceName}</p>
@@ -534,7 +398,7 @@ function SuccessContent() {
               </div>
               <div className="mt-6 flex items-center justify-between border-t border-border pt-4 font-semibold text-foreground">
                 <p>Total</p>
-                <p>{formatCurrency(payload.orderDetails.totalAmount)}</p>
+                <p>{formatCurrency(orderDetails.totalAmount)}</p>
               </div>
             </div>
 
@@ -586,30 +450,60 @@ function SuccessContent() {
                 <VaPaymentDetails
                   instructions={paymentInstructions}
                   expired={paymentExpired}
-                  onCopy={handleCopyVaNumber}
+                  onCopy={(vaNumber) =>
+                    void copyToClipboard(
+                      vaNumber,
+                      "Nomor virtual account disalin.",
+                      "Gagal menyalin nomor virtual account."
+                    )
+                  }
                 />
               ) : null}
               {paymentLink ? (
                 <div className={paymentInstructions ? "mt-3 text-center" : "mt-6 text-center"}>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="min-h-11 w-full"
-                    onClick={handleOpenPaymentPage}
-                  >
-                    Buka Halaman Pembayaran
+                  <Button asChild variant="outline" className="min-h-11 w-full">
+                    <a href={paymentLink} target="_blank" rel="noopener noreferrer">
+                      Buka Halaman Pembayaran
+                    </a>
                   </Button>
                 </div>
               ) : null}
             </div>
           </div>
-          
+
+          {pollStopped ? (
+            <div
+              role="status"
+              className="mt-6 flex flex-col gap-3 rounded-xl border border-border bg-card p-4 text-sm text-foreground sm:flex-row sm:items-center sm:justify-between"
+            >
+              <p>
+                Kami belum menerima konfirmasi pembayaran. Kalau kamu sudah membayar,
+                cek lagi untuk memperbarui status.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 shrink-0"
+                onClick={refresh}
+                disabled={isRefreshing}
+              >
+                Cek lagi
+              </Button>
+            </div>
+          ) : null}
+
           <Button
             type="button"
             className="mt-6 min-h-11 w-full"
-            onClick={handleCheckStatusAgain}
+            onClick={refresh}
+            disabled={isRefreshing}
+            aria-busy={isRefreshing}
           >
-            <RefreshCcw className="mr-2 size-4" aria-hidden="true" />
+            {isRefreshing ? (
+              <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCcw className="mr-2 size-4" aria-hidden="true" />
+            )}
             Cek Status Pembayaran
           </Button>
         </div>
@@ -624,169 +518,88 @@ function SuccessContent() {
           <div className="text-center">
             {isCompleted ? (
               <CheckCircle className="mx-auto mb-4 size-16 text-success" />
-            ) : isFailed ? (
-              <AlertCircle className="mx-auto mb-4 size-16 text-destructive" />
             ) : (
-              <Loader2 className="mx-auto mb-4 size-16 animate-spin text-primary" />
+              <AlertCircle className="mx-auto mb-4 size-16 text-destructive" />
             )}
 
             <h1 className="font-sans text-3xl font-semibold text-foreground">
-              {isCompleted
-                ? "Voucher Berhasil Dibuat"
-                : isFailed
-                  ? "Pembayaran Tidak Berhasil"
-                  : "Menunggu Pembayaran"}
+              {isCompleted ? "Voucher Berhasil Dibuat" : "Pembayaran Tidak Berhasil"}
             </h1>
             <p className="mx-auto mt-3 max-w-2xl text-muted-foreground">
               {isCompleted
                 ? isMultiVoucher
                   ? "Semua voucher di pesanan ini sudah siap digunakan."
                   : "Voucher kamu sudah siap digunakan."
-                : payload?.message || "Selesaikan pembayaran untuk menerima voucher."}
+                : payload.message || "Pembayaran tidak berhasil diproses."}
             </p>
           </div>
 
-          {error && !isCompleted && !isFailed ? (
-            <div className="mt-6 rounded-2xl border border-border bg-muted px-4 py-3 text-sm text-foreground">
-              {error}
-            </div>
-          ) : null}
-
-          {isHostedPaymentLink && !isCompleted && !isFailed ? (
-            <div className="mt-6 rounded-2xl border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
-              Jika pembayaran belum selesai, buka kembali halaman pembayaran dari tombol di bawah.
-            </div>
-          ) : null}
-
-          {paymentInstructions?.kind === "qris" && !isCompleted && !isFailed ? (
-            <div className="mt-8 rounded-2xl border border-border bg-background p-5 text-center">
-              {!paymentExpired ? (
-                <>
-                  <p className="text-sm font-medium text-foreground">Scan QRIS untuk membayar</p>
-                  <div className="mx-auto mt-4 w-fit rounded-2xl bg-white p-4">
-                    <QrisPaymentCode instructions={paymentInstructions} />
-                  </div>
-                  {paymentInstructions.amount ? (
-                    <p className="mt-4 font-semibold text-foreground">
-                      {formatCurrency(paymentInstructions.amount)}
-                    </p>
-                  ) : null}
-                </>
-              ) : null}
-              <QrisPaymentDeadline
-                expiresAt={paymentInstructions.expiresAt}
-                expired={paymentExpired}
-              />
-              {!paymentExpired && hasQrisDownloadSource(paymentInstructions) ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="mt-6 min-h-11 w-full sm:w-auto"
-                  onClick={handleDownloadQris}
-                >
-                  <Download className="size-4" aria-hidden="true" />
-                  Download QR Code
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-
-          {paymentInstructions?.kind === "va" && !isCompleted && !isFailed ? (
-            <div className="mt-8 rounded-2xl border border-border bg-background p-5">
-              <VaPaymentDetails
-                instructions={paymentInstructions}
-                expired={paymentExpired}
-                onCopy={handleCopyVaNumber}
-              />
-            </div>
-          ) : null}
-
-          {!isCompleted && !isFailed ? (
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center">
-              {paymentLink ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="min-h-11"
-                  onClick={handleOpenPaymentPage}
-                >
-                  Buka Halaman Pembayaran
-                </Button>
-              ) : null}
-              <Button type="button" className="min-h-11" onClick={handleCheckStatusAgain}>
-                Cek Status Lagi
-              </Button>
-            </div>
-          ) : null}
-
           {isCompleted ? (
-            <>
-              <div className="mt-8 space-y-4">
-                {vouchers.map((voucher, index) => (
-                  <article
-                    key={voucher.voucherCode}
-                    className="rounded-2xl border border-border bg-background p-5"
-                  >
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                      <div>
-                        <p className="text-xs font-medium uppercase leading-relaxed tracking-[0.06em] text-muted-foreground">
-                          Voucher {index + 1}
-                        </p>
-                        <h2 className="mt-2 text-xl font-semibold text-foreground">
-                          {voucher.serviceName}
-                        </h2>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                          Untuk {voucher.recipientName} • {voucher.serviceDuration} menit
-                        </p>
-                        <VoucherDeliveryCopy
-                          voucher={voucher}
-                          customerEmail={payload?.orderDetails?.customerEmail}
-                        />
-                      </div>
-                      <div className="shrink-0 rounded-xl bg-primary px-4 py-3 text-center text-primary-foreground">
-                        <p className="text-xs uppercase tracking-[0.16em] opacity-80">
-                          Kode
-                        </p>
-                        <p className="font-mono text-lg font-bold tracking-wider">
-                          {voucher.voucherCode}
-                        </p>
-                      </div>
+            <div className="mt-8 space-y-4">
+              {vouchers.map((voucher, index) => (
+                <article
+                  key={voucher.voucherCode}
+                  className="rounded-2xl border border-border bg-background p-5"
+                >
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <p className="text-xs font-medium uppercase leading-relaxed tracking-[0.06em] text-muted-foreground">
+                        Voucher {index + 1}
+                      </p>
+                      <h2 className="mt-2 text-xl font-semibold text-foreground">
+                        {voucher.serviceName}
+                      </h2>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        Untuk {voucher.recipientName} • {voucher.serviceDuration} menit
+                      </p>
+                      <VoucherDeliveryCopy
+                        voucher={voucher}
+                        customerEmail={payload.orderDetails.customerEmail}
+                      />
                     </div>
-
-                    <div className="mt-4 grid gap-3 border-t border-border pt-4 text-sm sm:grid-cols-3">
-                      <div>
-                        <p className="text-muted-foreground">Nilai</p>
-                        <p className="font-medium text-foreground">
-                          {formatCurrency(voucher.amount)}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-muted-foreground">Berlaku sampai</p>
-                        <p className="font-medium text-foreground">
-                          {formatVoucherExpiryDate(voucher.expiryDate)}
-                        </p>
-                      </div>
-                      <div className="flex flex-col gap-2 sm:items-end">
-                        <VoucherDeliveryActions
-                          voucher={voucher}
-                          onCheckAgain={handleCheckStatusAgain}
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="min-h-11 w-full sm:w-auto"
-                          onClick={() => handleDownloadPDF(voucher)}
-                        >
-                          <Download className="mr-2 size-4" />
-                          Download PDF
-                        </Button>
-                      </div>
+                    <div className="shrink-0 rounded-xl bg-primary px-4 py-3 text-center text-primary-foreground">
+                      <p className="text-xs uppercase tracking-[0.16em] opacity-80">
+                        Kode
+                      </p>
+                      <p className="font-mono text-lg font-bold tracking-wider">
+                        {voucher.voucherCode}
+                      </p>
                     </div>
-                  </article>
-                ))}
-              </div>
+                  </div>
 
-            </>
+                  <div className="mt-4 grid gap-3 border-t border-border pt-4 text-sm sm:grid-cols-3">
+                    <div>
+                      <p className="text-muted-foreground">Nilai</p>
+                      <p className="font-medium text-foreground">
+                        {formatCurrency(voucher.amount)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">Berlaku sampai</p>
+                      <p className="font-medium text-foreground">
+                        {formatVoucherExpiryDate(voucher.expiryDate)}
+                      </p>
+                    </div>
+                    <div className="flex flex-col gap-2 sm:items-end">
+                      <VoucherDeliveryActions
+                        voucher={voucher}
+                        onCheckAgain={refresh}
+                        isRefreshing={isRefreshing}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="min-h-11 w-full sm:w-auto"
+                        onClick={() => handleDownloadPDF(voucher)}
+                      >
+                        <Download className="mr-2 size-4" aria-hidden="true" />
+                        Download PDF
+                      </Button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
           ) : null}
         </div>
       </div>
@@ -798,7 +611,7 @@ function VoucherDeliveryCopy({
   voucher,
   customerEmail,
 }: {
-  voucher: PublicVoucher;
+  voucher: PublicOrderVoucherPayload;
   customerEmail?: string | null;
 }) {
   const copy = getSuccessDeliveryCopy(voucher, customerEmail);
@@ -817,9 +630,11 @@ function VoucherDeliveryCopy({
 function VoucherDeliveryActions({
   voucher,
   onCheckAgain,
+  isRefreshing,
 }: {
-  voucher: PublicVoucher;
+  voucher: PublicOrderVoucherPayload;
   onCheckAgain: () => void;
+  isRefreshing: boolean;
 }) {
   const showCheckAgain = whatsappLinkPending(voucher) || emailPending(voucher);
 
@@ -839,6 +654,8 @@ function VoucherDeliveryActions({
           variant="outline"
           className="min-h-11 w-full sm:w-auto"
           onClick={onCheckAgain}
+          disabled={isRefreshing}
+          aria-busy={isRefreshing}
         >
           <RefreshCcw className="mr-2 size-4" aria-hidden="true" />
           Cek lagi

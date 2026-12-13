@@ -52,8 +52,7 @@ describe("PaymentSelector selected state", () => {
 
     expect(qris).toBeChecked();
     expect(ovo).not.toBeChecked();
-    expect(qris.closest("label")).toHaveAttribute("data-selected", "true");
-    expect(ovo.closest("label")).toHaveAttribute("data-selected", "false");
+    expect(qris.closest("label")).toHaveClass("choice-option");
     expect(screen.getByText("Paling mudah")).toBeInTheDocument();
   });
 
@@ -67,7 +66,6 @@ describe("PaymentSelector selected state", () => {
     await user.click(ovo);
     expect(ovo).toBeChecked();
     expect(qris).not.toBeChecked();
-    expect(ovo.closest("label")).toHaveAttribute("data-selected", "true");
 
     ovo.focus();
     await user.keyboard("{ArrowDown}");

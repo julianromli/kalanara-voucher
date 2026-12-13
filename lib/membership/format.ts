@@ -1,66 +1,59 @@
-import { parseISODate } from "@/lib/membership/rules";
+// Every member date and time reads in Jakarta time, Indonesian style:
+// "13 Des 2026", "Minggu, 13 Des 2026", "14.05".
+const JAKARTA = "Asia/Jakarta";
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "Mei",
-  "Jun",
-  "Jul",
-  "Agu",
-  "Sep",
-  "Okt",
-  "Nov",
-  "Des",
-] as const;
+const ISO_DAY = new Intl.DateTimeFormat("en-CA", {
+  timeZone: JAKARTA,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 
-const WEEKDAYS = [
-  "Minggu",
-  "Senin",
-  "Selasa",
-  "Rabu",
-  "Kamis",
-  "Jumat",
-  "Sabtu",
-] as const;
+const MEMBER_DATE = new Intl.DateTimeFormat("id-ID", {
+  timeZone: JAKARTA,
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
 
+const MEMBER_WEEKDAY = new Intl.DateTimeFormat("id-ID", {
+  timeZone: JAKARTA,
+  weekday: "long",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+const MEMBER_TIME = new Intl.DateTimeFormat("id-ID", {
+  timeZone: JAKARTA,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** Calendar day in Jakarta, `YYYY-MM-DD`. */
 export function jakartaDateISO(value: Date = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(value);
+  return ISO_DAY.format(value);
 }
 
+/** A timestamp, or a `YYYY-MM-DD` calendar day, as "13 Des 2026". */
 export function formatMemberDate(value: string): string {
-  const calendar = value.includes("T")
-    ? jakartaDateISO(new Date(value))
-    : value.slice(0, 10);
-  const date = parseISODate(calendar);
-  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+  // Noon UTC is the same calendar day in Jakarta (UTC+7).
+  const date = value.includes("T") ? new Date(value) : new Date(`${value.slice(0, 10)}T12:00:00Z`);
+  if (Number.isNaN(date.getTime())) return value;
+  return MEMBER_DATE.format(date);
 }
 
+/** "Minggu, 13 Des 2026" for the Jakarta day of `value`. */
 export function formatMemberWeekday(value: Date = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(value);
-  const date = parseISODate(parts);
-  return `${WEEKDAYS[date.getUTCDay()]}, ${formatMemberDate(parts)}`;
+  return MEMBER_WEEKDAY.format(value);
 }
 
+/** "14.05" in Jakarta time. */
 export function formatMemberTime(value: string): string {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Jakarta",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(new Date(value));
-  return parts.replace(":", ".");
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return MEMBER_TIME.format(date);
 }
 
 export function maskMemberPhone(phone: string): string {

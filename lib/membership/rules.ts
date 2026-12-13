@@ -33,7 +33,8 @@ export function clampTier(value: number): Tier {
 }
 
 export function tierFromStamps(count: number): Tier {
-  if (count >= 30) return 3;
+  // Gold comes with a full card.
+  if (count >= STAMP_CAP) return 3;
   if (count >= 20) return 2;
   if (count >= 10) return 1;
   return 0;
@@ -53,12 +54,14 @@ export function tierBenefitLabel(tier: number): string | null {
   return null;
 }
 
-export function parseISODate(value: string): Date {
+/** `YYYY-MM-DD` as UTC midnight. For local-midnight Dates (date pickers) use lib/local-date. */
+export function parseISODateUTC(value: string): Date {
   const [year, month, day] = value.slice(0, 10).split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day));
 }
 
-export function formatISODate(value: Date): string {
+/** UTC calendar day of a Date, `YYYY-MM-DD`. */
+export function formatISODateUTC(value: Date): string {
   const year = value.getUTCFullYear();
   const month = String(value.getUTCMonth() + 1).padStart(2, "0");
   const day = String(value.getUTCDate()).padStart(2, "0");
@@ -66,18 +69,18 @@ export function formatISODate(value: Date): string {
 }
 
 export function addDays(value: string, days: number): string {
-  const date = parseISODate(value);
+  const date = parseISODateUTC(value);
   date.setUTCDate(date.getUTCDate() + days);
-  return formatISODate(date);
+  return formatISODateUTC(date);
 }
 
 export function diffDays(later: string, earlier: string): number {
-  const ms = parseISODate(later).getTime() - parseISODate(earlier).getTime();
+  const ms = parseISODateUTC(later).getTime() - parseISODateUTC(earlier).getTime();
   return Math.round(ms / 86_400_000);
 }
 
 export function addMonths(value: string, months: number): string {
-  const date = parseISODate(value);
+  const date = parseISODateUTC(value);
   const year = date.getUTCFullYear();
   const month = date.getUTCMonth();
   const day = date.getUTCDate();
@@ -86,7 +89,7 @@ export function addMonths(value: string, months: number): string {
     Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0),
   ).getUTCDate();
   target.setUTCDate(Math.min(day, lastDay));
-  return formatISODate(target);
+  return formatISODateUTC(target);
 }
 
 export function nextResetDate(cycleStart: string): string {

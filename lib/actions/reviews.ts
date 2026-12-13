@@ -1,6 +1,7 @@
 "use server";
 
-import { revalidateTag } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
+import { DASHBOARD_STATS_CACHE_TAG } from "@/lib/cache-tags";
 import { AdminPermission } from "@/lib/auth/admin-rbac";
 import {
   logAdminAudit,
@@ -15,7 +16,7 @@ import {
 } from "@/lib/actions/admin-pagination";
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
-import type { Review, ReviewInsert } from "@/lib/database.types";
+import type { ReviewInsert } from "@/lib/database.types";
 import { resolveServiceImageUrl } from "@/lib/utils/serviceImages";
 
 const REVIEW_ADMIN_LIST_SELECT =
@@ -63,37 +64,6 @@ async function getPublicReviewVoucherRecordByCode(
   }
 
   return data as PublicReviewVoucherRow;
-}
-
-export async function getReviews(): Promise<Review[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("reviews")
-    .select("*")
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    console.error("Error fetching reviews:", error);
-    return [];
-  }
-
-  return (data as Review[]) || [];
-}
-
-export async function getReviewsByRating(minRating: number): Promise<Review[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("reviews")
-    .select("*")
-    .gte("rating", minRating)
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    console.error("Error fetching reviews:", error);
-    return [];
-  }
-
-  return (data as Review[]) || [];
 }
 
 export async function getAdminReviewsPage(
@@ -188,7 +158,7 @@ export async function createPublicReview(
     return { success: false, error: "Gagal mengirim review. Silakan coba lagi." };
   }
 
-  revalidateTag("dashboard-stats", "max");
+  revalidateTag(DASHBOARD_STATS_CACHE_TAG, "max");
   return { success: true };
 }
 
@@ -207,18 +177,9 @@ export async function deleteReview(id: string): Promise<boolean> {
       target: id,
     });
 
-    revalidateTag("dashboard-stats", "max");
+    revalidateTag(DASHBOARD_STATS_CACHE_TAG, "max");
+    revalidatePath("/admin/reviews", "page");
   }
 
   return !error;
-}
-
-export async function getAverageRating(): Promise<number> {
-  const supabase = await createClient();
-  const { data, error } = await supabase.from("reviews").select("rating");
-
-  if (error || !data || data.length === 0) return 0;
-
-  const sum = data.reduce((acc, r) => acc + r.rating, 0);
-  return Math.round((sum / data.length) * 10) / 10;
 }

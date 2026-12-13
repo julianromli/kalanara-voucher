@@ -3,6 +3,7 @@
 // functions, so `next.config.ts` adds these files to the trace of every route
 // that renders the voucher PDF. Keep both lists in sync with `lib/pdf.ts`.
 export const VOUCHER_PDF_BACKGROUND_PATH = "/voucher/voucher-pdf-bg.webp";
+export const VOUCHER_PDF_LOGO_PATH = "/voucher/logo.png";
 
 export const VOUCHER_PDF_FONT_PATHS = {
   regular: "/fonts/PlusJakartaSans-Regular.ttf",
@@ -11,11 +12,17 @@ export const VOUCHER_PDF_FONT_PATHS = {
 
 export const VOUCHER_PDF_SERVER_ASSETS = [
   VOUCHER_PDF_BACKGROUND_PATH,
+  VOUCHER_PDF_LOGO_PATH,
   ...Object.values(VOUCHER_PDF_FONT_PATHS),
 ];
 
+// Routes that render the PDF directly or through voucher delivery: the Scalev
+// webhook, checkout and public status reconciliation all create and email
+// vouchers in-process (lib/payment/voucher-service.ts).
 export const VOUCHER_PDF_SERVER_ROUTES = [
   "/api/admin/vouchers/resend",
-  "/api/email/send-voucher",
+  "/api/orders/public-status",
+  "/api/scalev/create-payment",
+  "/api/scalev/webhook",
   "/api/vouchers/pdf",
 ];

@@ -36,7 +36,7 @@ export function CustomerFields({
   emailRegistration,
   phoneRegistration,
   errors,
-  description,
+  description = "Voucher atau salinannya dikirim ke email ini. Nomor WhatsApp untuk kabar soal pesanan ini.",
   className = "",
 }: CustomerFieldsProps) {
   const fields = [

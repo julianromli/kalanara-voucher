@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/admin/dashboard-header";
 import {
@@ -112,7 +112,7 @@ function getPasswordError(password: string, confirmPassword: string) {
 
 export function AdminUsersClient({ initialUsers }: AdminUsersClientProps) {
   const router = useRouter();
-  const { user: currentUser, isAuthenticated, isLoading: authLoading } = useAuth();
+  const { user: currentUser } = useAuth();
   const { showToast } = useToast();
   const [users, setUsers] = useState(initialUsers);
   const [searchQuery, setSearchQuery] = useState("");
@@ -123,12 +123,6 @@ export function AdminUsersClient({ initialUsers }: AdminUsersClientProps) {
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [isUpdatingUser, setIsUpdatingUser] = useState(false);
   const [editUserForm, setEditUserForm] = useState<EditUserFormState>(INITIAL_EDIT_USER_FORM);
-
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      router.push("/admin/login");
-    }
-  }, [authLoading, isAuthenticated, router]);
 
   const filteredUsers = users.filter((user) => {
     const matchesSearch = 
@@ -245,21 +239,17 @@ export function AdminUsersClient({ initialUsers }: AdminUsersClientProps) {
       const result = await updateAdminUserRole(userId, newRole);
       if (!result) {
         setUsers(previousUsers);
-        showToast("Failed to update user role", "error");
+        showToast("Gagal memperbarui role pengguna.", "error");
       }
     } catch {
       setUsers(previousUsers);
-      showToast("Failed to update user role", "error");
+      showToast("Gagal memperbarui role pengguna.", "error");
     }
   };
 
-  if (!isAuthenticated && !authLoading) {
-    return null;
-  }
-
   return (
     <>
-      <DashboardHeader title="User Management" showActions={false} />
+      <DashboardHeader title="Pengguna" showActions={false} />
       <AdminPageBody>
         <AdminPageIntro description="Kelola admin, akses, dan onboarding akun tim.">
           <Button onClick={() => setIsCreateDialogOpen(true)}>
@@ -557,7 +547,7 @@ export function AdminUsersClient({ initialUsers }: AdminUsersClientProps) {
       <Dialog open={isEditDialogOpen} onOpenChange={(open) => (open ? setIsEditDialogOpen(true) : closeEditDialog())}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Edit Admin</DialogTitle>
+            <DialogTitle>Ubah Admin</DialogTitle>
           </DialogHeader>
 
           <div className="space-y-4">

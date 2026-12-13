@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { Check } from "lucide-react";
 import {
   AlertDialog,
@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { MemberQr } from "@/components/member/member-qr";
+import { useCopied } from "@/hooks/use-copied";
 import { regenerateSignupQr } from "@/lib/actions/members";
 import { displayUrl, formatMemberDate, formatMemberTime, memberInitials } from "@/lib/membership/format";
 // Motion: enter/exit animate via the shared ui/dialog (data-[state] animate-in/out), so nothing extra is needed here.
@@ -38,13 +39,9 @@ export function SignupQrPanel({ url, createdAt, monthCount, recent }: SignupQrPa
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [current, setCurrent] = useState({ url, createdAt, monthCount, recent });
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopied();
   const [copyFallbackOpen, setCopyFallbackOpen] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timeout = window.setTimeout(() => setCopied(false), 1500);
-    return () => window.clearTimeout(timeout);
-  }, [copied]);
+  const fallbackInputRef = useRef<HTMLInputElement>(null);
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,0.8fr)]">
@@ -66,15 +63,8 @@ export function SignupQrPanel({ url, createdAt, monthCount, recent }: SignupQrPa
               variant="outline"
               className="mt-2"
               onClick={() => {
-                const write = navigator.clipboard?.writeText.bind(navigator.clipboard);
-                if (!write) {
-                  setCopyFallbackOpen(true);
-                  return;
-                }
-                setCopied(true);
-                void write(current.url).catch(() => {
-                  setCopied(false);
-                  setCopyFallbackOpen(true);
+                void copy(current.url).then((ok) => {
+                  if (!ok) setCopyFallbackOpen(true);
                 });
               }}
             >
@@ -208,14 +198,22 @@ export function SignupQrPanel({ url, createdAt, monthCount, recent }: SignupQrPa
         </AlertDialogContent>
       </AlertDialog>
       <Dialog open={copyFallbackOpen} onOpenChange={setCopyFallbackOpen}>
-        <DialogContent>
+        <DialogContent
+          onOpenAutoFocus={(event) => {
+            // Land on the link, already selected, ready for a manual copy.
+            event.preventDefault();
+            fallbackInputRef.current?.focus();
+            fallbackInputRef.current?.select();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Salin link pendaftaran</DialogTitle>
             <DialogDescription>
-              Link-nya belum tersalin otomatis. Salin teks di bawah, atau tekan Salin lagi.
+              Link-nya belum tersalin otomatis. Teksnya udah dipilih, tinggal salin manual (Ctrl+C, atau tahan lalu Salin di HP).
             </DialogDescription>
           </DialogHeader>
           <Input
+            ref={fallbackInputRef}
             readOnly
             value={current.url}
             aria-label="Link pendaftaran"
@@ -230,17 +228,11 @@ export function SignupQrPanel({ url, createdAt, monthCount, recent }: SignupQrPa
             <Button
               type="button"
               onClick={() => {
-                const write = navigator.clipboard?.writeText.bind(navigator.clipboard);
-                if (!write) return;
-                void write(current.url).then(() => {
-                  setCopied(true);
-                  setCopyFallbackOpen(false);
-                }).catch(() => {
-                  // Keep the dialog open so the link can still be copied by hand.
-                });
+                fallbackInputRef.current?.focus();
+                fallbackInputRef.current?.select();
               }}
             >
-              Salin
+              Pilih teks
             </Button>
           </DialogFooter>
         </DialogContent>

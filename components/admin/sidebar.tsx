@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -39,7 +39,14 @@ import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { useAuth } from "@/context/AuthContext";
 
-const navItems = [
+interface NavItem {
+  icon: typeof DashboardSquare01Icon;
+  label: string;
+  href: string;
+  requiredPermission: AdminPermission;
+}
+
+const primaryNavItems: NavItem[] = [
   {
     icon: DashboardSquare01Icon,
     label: "Dashboard",
@@ -108,6 +115,21 @@ const navItems = [
   },
 ];
 
+const secondaryNavItems: NavItem[] = [
+  {
+    icon: Settings02Icon,
+    label: "Pengaturan",
+    href: "/admin/settings",
+    requiredPermission: AdminPermission.SETTINGS_MANAGE_SENSITIVE,
+  },
+  {
+    icon: HelpCircleIcon,
+    label: "Bantuan",
+    href: "/admin/help",
+    requiredPermission: AdminPermission.DASHBOARD_VIEW_OPERATIONAL,
+  },
+];
+
 function isNavItemActive(href: string, pathname: string) {
   if (href === "/admin/members") {
     return (
@@ -132,7 +154,6 @@ export function AdminSidebar({
   ...props
 }: AdminSidebarProps) {
   const pathname = usePathname();
-  const router = useRouter();
   const { hasPermission, logout, user } = useAuth();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [navQuery, setNavQuery] = useState("");
@@ -144,19 +165,16 @@ export function AdminSidebar({
     optimisticActiveRoute?.sourcePathname === pathname
       ? optimisticActiveRoute.href
       : pathname;
-  const visibleNavItems = navItems.filter((item) =>
-    hasPermission(item.requiredPermission),
-  );
-  const filteredNavItems = useMemo(() => {
-    const query = navQuery.trim().toLowerCase();
-    if (!query) {
-      return visibleNavItems;
-    }
-
-    return visibleNavItems.filter((item) =>
-      item.label.toLowerCase().includes(query),
+  const normalizedNavQuery = navQuery.trim().toLowerCase();
+  const filterNavItems = (items: NavItem[]) =>
+    items.filter(
+      (item) =>
+        hasPermission(item.requiredPermission) &&
+        (!normalizedNavQuery ||
+          item.label.toLowerCase().includes(normalizedNavQuery)),
     );
-  }, [navQuery, visibleNavItems]);
+  const filteredPrimaryItems = filterNavItems(primaryNavItems);
+  const filteredSecondaryItems = filterNavItems(secondaryNavItems);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -170,13 +188,35 @@ export function AdminSidebar({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const activateRouteOptimistically = (href: string) => {
-    setOptimisticActiveRoute({ href, sourcePathname: pathname });
-  };
+  const renderNavItem = (item: NavItem) => {
+    const isActive = isNavItemActive(item.href, activeHref);
+    const showFollowUpCount =
+      item.href === "/admin/members/follow-up" && followUpCount > 0;
 
-  const handleLogout = async () => {
-    await logout();
-    router.push("/admin/login");
+    return (
+      <SidebarMenuItem key={item.href}>
+        <SidebarMenuButton asChild isActive={isActive} className="h-9 text-sm">
+          <Link
+            href={item.href}
+            aria-current={isActive ? "page" : undefined}
+            onClick={() =>
+              setOptimisticActiveRoute({
+                href: item.href,
+                sourcePathname: pathname,
+              })
+            }
+          >
+            <HugeiconsIcon icon={item.icon} size={16} />
+            <span>{item.label}</span>
+            {showFollowUpCount ? (
+              <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-xs font-medium text-muted-foreground">
+                {followUpCount}
+              </span>
+            ) : null}
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    );
   };
 
   return (
@@ -187,7 +227,12 @@ export function AdminSidebar({
             <Link
               href="/admin/dashboard"
               className="flex items-center gap-2.5 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => activateRouteOptimistically("/admin/dashboard")}
+              onClick={() =>
+                setOptimisticActiveRoute({
+                  href: "/admin/dashboard",
+                  sourcePathname: pathname,
+                })
+              }
             >
               <div className="flex size-8 items-center justify-center rounded-lg bg-gradient-to-br from-sage-500 to-sage-700 text-white shadow-sm">
                 <HugeiconsIcon icon={Leaf01Icon} size={18} />
@@ -196,7 +241,7 @@ export function AdminSidebar({
                 <span className="text-sm font-semibold text-sidebar-foreground">
                   Kalanara Spa
                 </span>
-                <span className="text-xs text-muted-foreground">Admin Panel</span>
+                <span className="text-xs text-muted-foreground">Panel Admin</span>
               </div>
             </Link>
           </div>
@@ -237,92 +282,28 @@ export function AdminSidebar({
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {filteredNavItems.length === 0 ? (
+              {filteredPrimaryItems.length === 0 &&
+              filteredSecondaryItems.length === 0 ? (
                 <p className="px-2 py-2 text-xs text-muted-foreground">
                   Tidak ada halaman
                 </p>
               ) : (
-                filteredNavItems.map((item) => {
-                  const isActive = isNavItemActive(item.href, activeHref);
-                  const showFollowUpCount =
-                    item.href === "/admin/members/follow-up" && followUpCount > 0;
-                  return (
-                    <SidebarMenuItem key={item.href}>
-                      <SidebarMenuButton
-                        asChild
-                        isActive={isActive}
-                        className="h-9 text-sm"
-                      >
-                        <Link
-                          href={item.href}
-                          aria-current={isActive ? "page" : undefined}
-                          onClick={() => activateRouteOptimistically(item.href)}
-                        >
-                          <HugeiconsIcon icon={item.icon} size={16} />
-                          <span>{item.label}</span>
-                          {showFollowUpCount ? (
-                            <span className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-xs font-medium text-muted-foreground">
-                              {followUpCount}
-                            </span>
-                          ) : null}
-                        </Link>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  );
-                })
+                filteredPrimaryItems.map(renderNavItem)
               )}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SidebarSeparator />
-
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {hasPermission(AdminPermission.SETTINGS_MANAGE_SENSITIVE) && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={activeHref === "/admin/settings"}
-                    className="h-9 text-sm"
-                  >
-                    <Link
-                      href="/admin/settings"
-                      aria-current={
-                        activeHref === "/admin/settings" ? "page" : undefined
-                      }
-                      onClick={() =>
-                        activateRouteOptimistically("/admin/settings")
-                      }
-                    >
-                      <HugeiconsIcon icon={Settings02Icon} size={16} />
-                      <span>Pengaturan</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  isActive={activeHref === "/admin/help"}
-                  className="h-9 text-sm"
-                >
-                  <Link
-                    href="/admin/help"
-                    aria-current={
-                      activeHref === "/admin/help" ? "page" : undefined
-                    }
-                    onClick={() => activateRouteOptimistically("/admin/help")}
-                  >
-                    <HugeiconsIcon icon={HelpCircleIcon} size={16} />
-                    <span>Bantuan</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {filteredSecondaryItems.length > 0 ? (
+          <>
+            <SidebarSeparator />
+            <SidebarGroup>
+              <SidebarGroupContent>
+                <SidebarMenu>{filteredSecondaryItems.map(renderNavItem)}</SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          </>
+        ) : null}
       </SidebarContent>
 
       <SidebarFooter className="p-4">
@@ -338,15 +319,17 @@ export function AdminSidebar({
           </div>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleLogout}
-          className="w-full justify-start gap-2 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
-        >
-          <HugeiconsIcon icon={Logout01Icon} size={16} />
-          Keluar
-        </Button>
+        <form action={logout}>
+          <Button
+            type="submit"
+            variant="outline"
+            size="sm"
+            className="w-full justify-start gap-2 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+          >
+            <HugeiconsIcon icon={Logout01Icon} size={16} />
+            Keluar
+          </Button>
+        </form>
       </SidebarFooter>
     </Sidebar>
   );

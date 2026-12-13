@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type {
   CheckoutDiscountSummary,
   DiscountCodePreviewResponse,
@@ -13,31 +13,51 @@ interface UseCheckoutDiscountOptions {
   customerEmail: string;
   customerPhone: string;
   serviceIds: string[];
-  resetKey?: number;
   showToast: Toast;
+}
+
+/** The buyer and items a discount preview was asked for. */
+interface DiscountInputs {
+  email: string;
+  phone: string;
+  key: string;
+}
+
+interface DiscountOutcome extends DiscountInputs {
+  pricing: CheckoutDiscountSummary | null;
+  error: string | null;
+}
+
+function sameInputs(a: DiscountInputs, b: DiscountInputs) {
+  return a.email === b.email && a.phone === b.phone && a.key === b.key;
 }
 
 export function useCheckoutDiscount({
   customerEmail,
   customerPhone,
   serviceIds,
-  resetKey,
   showToast,
 }: UseCheckoutDiscountOptions) {
   const [codeInput, setCodeInputState] = useState("");
-  const [appliedDiscount, setAppliedDiscount] =
-    useState<CheckoutDiscountSummary | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<DiscountOutcome | null>(null);
   const [isApplying, setIsApplying] = useState(false);
 
-  useEffect(() => {
-    setAppliedDiscount(null);
-    setError(null);
-  }, [customerEmail, customerPhone, resetKey]);
+  const currentInputs: DiscountInputs = {
+    email: customerEmail.trim(),
+    phone: normalizePhoneInput(customerPhone),
+    key: serviceIds.join(","),
+  };
+  // A preview only counts for the buyer and items it was checked against: if
+  // the email, phone or cart changed since (or changed while the request was
+  // in flight), the result is dropped instead of being applied to new inputs.
+  const currentOutcome =
+    outcome && sameInputs(outcome, currentInputs) ? outcome : null;
+  const appliedDiscount = currentOutcome?.pricing ?? null;
+  const error = currentOutcome?.error ?? null;
 
   const setCodeInput = (value: string) => {
     setCodeInputState(value.toUpperCase());
-    setError(null);
+    setOutcome((current) => (current?.error ? null : current));
   };
 
   const applyDiscount = async () => {
@@ -53,15 +73,16 @@ export function useCheckoutDiscount({
       return;
     }
 
+    const requestInputs = currentInputs;
     setIsApplying(true);
-    setError(null);
+    setOutcome(null);
     try {
       const response = await fetch("/api/discount-codes/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          customerEmail: customerEmail.trim(),
-          customerPhone: normalizePhoneInput(customerPhone),
+          customerEmail: requestInputs.email,
+          customerPhone: requestInputs.phone,
           discountCode: codeInput,
           serviceIds,
         }),
@@ -70,7 +91,7 @@ export function useCheckoutDiscount({
       if (!response.ok || !result.success || !result.pricing) {
         throw new Error(result.error || "Kode diskon belum bisa dipakai.");
       }
-      setAppliedDiscount(result.pricing);
+      setOutcome({ ...requestInputs, pricing: result.pricing, error: null });
       setCodeInputState(result.pricing.code);
       showToast("Kode diskon berhasil diterapkan.", "success");
     } catch (caughtError) {
@@ -78,8 +99,7 @@ export function useCheckoutDiscount({
         caughtError instanceof Error
           ? caughtError.message
           : "Kode diskon belum bisa dipakai.";
-      setAppliedDiscount(null);
-      setError(message);
+      setOutcome({ ...requestInputs, pricing: null, error: message });
       showToast(message, "error");
     } finally {
       setIsApplying(false);
@@ -87,9 +107,8 @@ export function useCheckoutDiscount({
   };
 
   const removeDiscount = () => {
-    setAppliedDiscount(null);
+    setOutcome(null);
     setCodeInputState("");
-    setError(null);
   };
 
   return {

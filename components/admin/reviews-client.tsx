@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useOptimistic, useTransition } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { StarIcon } from "@hugeicons/core-free-icons";
 import { AdminListPagination } from "@/components/admin/admin-list-pagination";
@@ -23,7 +22,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import { useAdminListUrl } from "@/hooks/use-admin-list-url";
 import type { AdminPage } from "@/lib/actions/admin-pagination";
@@ -40,82 +38,66 @@ interface ReviewsClientProps {
 export function ReviewsClient({
   initialPage,
 }: ReviewsClientProps) {
-  const router = useRouter();
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
-  const [reviews, setReviews] = useState(initialPage.rows);
+  const [, startDeleteTransition] = useTransition();
+  const [reviews, removeReviewOptimistically] = useOptimistic(
+    initialPage.rows,
+    (rows, removedId: string) => rows.filter((review) => review.id !== removedId),
+  );
   const {
     query: searchQuery,
     setQuery: setSearchQuery,
     filter: ratingFilter,
     setFilter: setRatingFilter,
     setPage,
+    isPending: isListPending,
   } = useAdminListUrl({
     filterParam: "rating",
   });
 
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      router.push("/admin/login");
-    }
-  }, [authLoading, isAuthenticated, router]);
-
-  useEffect(() => {
-    setReviews(initialPage.rows);
-  }, [initialPage.rows]);
-
-  const handleDeleteReview = async (reviewId: string) => {
-    const previousReviews = reviews;
-    setReviews((currentReviews) =>
-      currentReviews.filter((review) => review.id !== reviewId),
-    );
-
-    try {
-      const success = await deleteReview(reviewId);
-      if (!success) {
-        throw new Error("Failed to delete");
+  // The row disappears immediately; deleteReview revalidates /admin/reviews,
+  // so the new page (clamped server-side if it emptied) replaces it in the same
+  // transition. A failure ends the transition and the row comes back.
+  const handleDeleteReview = (reviewId: string) => {
+    startDeleteTransition(async () => {
+      removeReviewOptimistically(reviewId);
+      try {
+        const success = await deleteReview(reviewId);
+        if (!success) {
+          throw new Error("Failed to delete review");
+        }
+        showToast("Ulasan berhasil dihapus.", "success");
+      } catch {
+        showToast("Gagal menghapus ulasan.", "error");
       }
-
-      showToast("Review deleted successfully", "success");
-      router.refresh();
-      if (reviews.length === 1 && initialPage.page > 1) {
-        setPage(initialPage.page - 1);
-      }
-    } catch {
-      setReviews(previousReviews);
-      showToast("Failed to delete review", "error");
-    }
+    });
   };
-
-  if (!isAuthenticated && !authLoading) {
-    return null;
-  }
 
   return (
     <>
-      <DashboardHeader title="Reviews Management" showActions={false} />
+      <DashboardHeader title="Ulasan" showActions={false} />
       <AdminPageBody>
-        <AdminPageIntro description="Moderate customer reviews and feedback." />
+        <AdminPageIntro description="Moderasi ulasan dan masukan pelanggan." />
 
-        <AdminSurface>
+        <AdminSurface busy={isListPending}>
           <AdminFilterBar className="mb-6">
             <Input
-              placeholder="Search reviews..."
+              placeholder="Cari ulasan..."
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               className="flex-1"
             />
             <Select value={ratingFilter} onValueChange={setRatingFilter}>
               <SelectTrigger className="w-full md:w-40">
-                <SelectValue placeholder="All Ratings" />
+                <SelectValue placeholder="Semua rating" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="ALL">All Ratings</SelectItem>
-                <SelectItem value="5">5 Stars</SelectItem>
-                <SelectItem value="4">4 Stars</SelectItem>
-                <SelectItem value="3">3 Stars</SelectItem>
-                <SelectItem value="2">2 Stars</SelectItem>
-                <SelectItem value="1">1 Star</SelectItem>
+                <SelectItem value="ALL">Semua rating</SelectItem>
+                <SelectItem value="5">5 bintang</SelectItem>
+                <SelectItem value="4">4 bintang</SelectItem>
+                <SelectItem value="3">3 bintang</SelectItem>
+                <SelectItem value="2">2 bintang</SelectItem>
+                <SelectItem value="1">1 bintang</SelectItem>
               </SelectContent>
             </Select>
           </AdminFilterBar>
@@ -164,7 +146,7 @@ export function ReviewsClient({
                       onClick={() => handleDeleteReview(review.id)}
                       className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                     >
-                      Delete
+                      Hapus
                     </Button>
                   </div>
                 </div>
@@ -178,6 +160,7 @@ export function ReviewsClient({
             totalCount={initialPage.totalCount}
             totalPages={initialPage.totalPages}
             onPageChange={setPage}
+            disabled={isListPending}
           />
         </AdminSurface>
       </AdminPageBody>

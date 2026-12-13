@@ -3,8 +3,9 @@
  * @description Generates WhatsApp Web URLs for sending voucher messages
  */
 
-import { APP_CONFIG } from "@/lib/constants";
+import { APP_CONFIG, formatCurrency } from "@/lib/constants";
 import { formatVoucherExpiryDate } from "@/lib/format-date";
+import { normalizeIndonesianPhone } from "@/lib/phone";
 
 export interface WhatsAppVoucherData {
   recipientPhone: string;
@@ -20,50 +21,11 @@ export interface WhatsAppVoucherData {
 }
 
 /**
- * Formats a phone number to international format for WhatsApp
- * Removes spaces, dashes, and ensures proper formatting
- */
-export function formatPhoneNumber(phone: string): string {
-  // Remove all non-digit characters except +
-  let cleaned = phone.replace(/[^\d+]/g, "");
-
-  // If starts with 0, replace with Indonesia country code
-  if (cleaned.startsWith("0")) {
-    cleaned = "62" + cleaned.slice(1);
-  }
-
-  // Remove leading + if present (WhatsApp URL doesn't need it)
-  if (cleaned.startsWith("+")) {
-    cleaned = cleaned.slice(1);
-  }
-
-  return cleaned;
-}
-
-/**
- * Formats currency in Indonesian Rupiah format
- */
-export function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    minimumFractionDigits: 0,
-  }).format(amount);
-}
-
-/**
- * Formats date to a readable format
- */
-export function formatDate(dateString: string): string {
-  return formatVoucherExpiryDate(dateString);
-}
-
-/**
  * Generates the voucher message for WhatsApp
  */
 export function generateVoucherMessage(data: WhatsAppVoucherData): string {
   const formattedAmount = formatCurrency(data.amount);
-  const formattedExpiry = formatDate(data.expiryDate);
+  const formattedExpiry = formatVoucherExpiryDate(data.expiryDate);
 
   const message = `🎁 *Kado Spesial nih!* 
 
@@ -101,7 +63,7 @@ Terima kasih sudah mempercayakan waktu berkualitas Anda bersama kami! 🌸`;
  * Generates a WhatsApp Web URL with pre-filled message
  */
 export function generateWhatsAppUrl(data: WhatsAppVoucherData): string {
-  const formattedPhone = formatPhoneNumber(data.recipientPhone);
+  const formattedPhone = normalizeIndonesianPhone(data.recipientPhone);
   const message = generateVoucherMessage(data);
   const encodedMessage = encodeURIComponent(message);
 

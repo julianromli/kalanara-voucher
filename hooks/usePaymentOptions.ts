@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { preferredPaymentMethod, sortPaymentOptions } from "@/lib/scalev/payment-order";
 import type {
   ScalevCheckoutConfig,
@@ -20,26 +20,33 @@ export function usePaymentOptions(initialPaymentConfig: ScalevCheckoutConfig) {
     initialPaymentConfig.paymentOptions
   );
   const [paymentConfig, setPaymentConfig] =
-    useState<ScalevCheckoutConfig | null>(initialPaymentConfig);
+    useState<ScalevCheckoutConfig>(initialPaymentConfig);
   const [paymentError, setPaymentError] = useState<string | null>(
     initialPaymentMethod ? null : PAYMENT_OPTIONS_UNAVAILABLE
   );
-  const [isPaymentConfigRetrying, setIsPaymentConfigRetrying] = useState(false);
+  const [isPaymentConfigLoading, setIsPaymentConfigLoading] = useState(false);
   const [paymentMethod, setPaymentMethod] =
     useState<ScalevPaymentMethod | null>(initialPaymentMethod);
-  const [subPaymentMethod, setSubPaymentMethod] =
+  // The bank the buyer picked. The bank actually used is derived below, so a
+  // pick that is not offered (or no pick yet) falls back to the first bank.
+  const [pickedSubPaymentMethod, setSubPaymentMethod] =
     useState<ScalevVABankCode | "">("");
 
   const paymentOptions = useMemo(
-    () => sortPaymentOptions(paymentConfig?.paymentOptions ?? []),
+    () => sortPaymentOptions(paymentConfig.paymentOptions),
     [paymentConfig]
   );
   const selectedPaymentOption = useMemo(
     () => paymentOptions.find((option) => option.code === paymentMethod) ?? null,
     [paymentMethod, paymentOptions]
   );
-  const isPaymentConfigLoading =
-    isPaymentConfigRetrying || (!paymentConfig && !paymentError);
+  const subMethods = selectedPaymentOption?.subMethods ?? [];
+  const subPaymentMethod: ScalevVABankCode | "" =
+    paymentMethod === "va"
+      ? pickedSubPaymentMethod && subMethods.includes(pickedSubPaymentMethod)
+        ? pickedSubPaymentMethod
+        : (subMethods[0] ?? "")
+      : "";
 
   const retryPaymentOptions = async () => {
     if (retryInFlightRef.current) {
@@ -47,7 +54,7 @@ export function usePaymentOptions(initialPaymentConfig: ScalevCheckoutConfig) {
     }
 
     retryInFlightRef.current = true;
-    setIsPaymentConfigRetrying(true);
+    setIsPaymentConfigLoading(true);
     setPaymentError(null);
 
     try {
@@ -84,30 +91,13 @@ export function usePaymentOptions(initialPaymentConfig: ScalevCheckoutConfig) {
       setPaymentError(PAYMENT_OPTIONS_RETRY_ERROR);
     } finally {
       retryInFlightRef.current = false;
-      setIsPaymentConfigRetrying(false);
+      setIsPaymentConfigLoading(false);
     }
   };
-
-  useEffect(() => {
-    if (paymentMethod !== "va") {
-      setSubPaymentMethod("");
-      return;
-    }
-
-    if (
-      selectedPaymentOption?.subMethods?.length &&
-      !selectedPaymentOption.subMethods.includes(
-        subPaymentMethod as ScalevVABankCode
-      )
-    ) {
-      setSubPaymentMethod(selectedPaymentOption.subMethods[0]);
-    }
-  }, [paymentMethod, selectedPaymentOption, subPaymentMethod]);
 
   return {
     paymentConfig,
     paymentError,
-    isPaymentConfigRetrying,
     paymentMethod,
     setPaymentMethod,
     subPaymentMethod,

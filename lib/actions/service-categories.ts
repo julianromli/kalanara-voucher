@@ -81,25 +81,6 @@ async function getExistingCategoryOrThrow(id: string) {
   return data as ServiceCategoryRow;
 }
 
-export async function getServiceCategoriesForAssignment(): Promise<ServiceCategoryRow[]> {
-  await requireAdminPermission(AdminPermission.SERVICES_MANAGE);
-
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("service_categories")
-    .select("*")
-    .eq("is_active", true)
-    .order("sort_order", { ascending: true })
-    .order("created_at", { ascending: true });
-
-  if (error) {
-    console.error("Error fetching assignable service categories:", error);
-    return [];
-  }
-
-  return data || [];
-}
-
 export async function getAllServiceCategories(): Promise<ServiceCategoryRow[]> {
   await requireAdminPermission(AdminPermission.SERVICES_MANAGE);
 

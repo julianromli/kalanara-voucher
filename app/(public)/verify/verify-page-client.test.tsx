@@ -61,16 +61,17 @@ describe("VerifyPageClient", () => {
     vi.unstubAllGlobals();
   });
 
-  test("uses the initial code prop to fetch voucher details", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({
+  test("renders the server lookup for the initial code without fetching", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <VerifyPageClient
+        initialCode="KSP-2026-ABCDEFGH"
+        initialResult={{
+          code: "KSP-2026-ABCDEFGH",
           found: true,
           voucher: {
-            id: "voucher-1",
             code: "KSP-2026-ABCDEFGH",
             recipientName: "Faiz",
             expiryDate: "2026-12-31T00:00:00.000Z",
@@ -82,25 +83,63 @@ describe("VerifyPageClient", () => {
               image: "https://images.unsplash.com/photo-1544161515-4ab6ce6db874?w=200&q=80",
             },
           },
-        }),
-      })
+        }}
+      />
     );
 
-    render(<VerifyPageClient initialCode="ksp-2026-abcdefgh" />);
-
-    await waitFor(() => {
-      expect(fetch).toHaveBeenCalledWith(
-        "/api/vouchers/public-lookup?code=KSP-2026-ABCDEFGH",
-        expect.objectContaining({
-          cache: "no-store",
-          signal: expect.any(AbortSignal),
-        })
-      );
-    });
-
-    expect(await screen.findByText("Relaxing Massage")).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByText("Relaxing Massage")).toBeInTheDocument();
     expect(screen.getByText("Faiz")).toBeInTheDocument();
     expect(screen.getByText("31 Desember 2026")).toBeInTheDocument();
+    expect(screen.getByLabelText("Kode voucher")).toHaveValue("KSP-2026-ABCDEFGH");
+  });
+
+  test("fetches the typed code from the public lookup", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(voucherResponse("KSP-2026-ABCDEFGH", "Relaxing Massage"))
+    );
+
+    render(<VerifyPageClient />);
+    await user.type(screen.getByLabelText("Kode voucher"), "ksp-2026-abcdefgh");
+    await user.click(screen.getByRole("button", { name: "Cek" }));
+
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/vouchers/public-lookup?code=KSP-2026-ABCDEFGH",
+      expect.objectContaining({
+        cache: "no-store",
+        signal: expect.any(AbortSignal),
+      })
+    );
+    expect(await screen.findByText("Relaxing Massage")).toBeInTheDocument();
+  });
+
+  test("keeps the previous result visible while the next search is pending", async () => {
+    const user = userEvent.setup();
+    const request = deferred<Response>();
+    vi.stubGlobal("fetch", vi.fn().mockReturnValue(request.promise));
+
+    render(
+      <VerifyPageClient
+        initialCode="KSP-2026-AAAAAAAA"
+        initialResult={{ code: "KSP-2026-AAAAAAAA", found: false }}
+      />
+    );
+    const input = screen.getByLabelText("Kode voucher");
+    await user.clear(input);
+    await user.type(input, "KSP-2026-BBBBBBBB");
+    await user.click(screen.getByRole("button", { name: "Cek" }));
+
+    // Still showing the old miss, for the code that was searched, not the live input.
+    expect(screen.getByText("Voucher Tidak Ditemukan")).toBeInTheDocument();
+    expect(screen.getByText("KSP-2026-AAAAAAAA")).toBeInTheDocument();
+
+    await act(async () => {
+      request.resolve({ ok: false, status: 404 } as Response);
+      await request.promise;
+    });
+    expect(await screen.findByText("KSP-2026-BBBBBBBB", { selector: "span" })).toBeInTheDocument();
   });
 
   test.each([
@@ -118,7 +157,7 @@ describe("VerifyPageClient", () => {
 
     render(<VerifyPageClient />);
     await user.click(screen.getByRole("button", { name: "Scan QR Code" }));
-    await user.click(screen.getByRole("button", { name: "Scan A" }));
+    await user.click(await screen.findByRole("button", { name: "Scan A" }));
     await user.click(screen.getByRole("button", { name: "Scan B" }));
 
     if (resolutionOrder === "a-first") {
@@ -162,7 +201,7 @@ describe("VerifyPageClient", () => {
 
     render(<VerifyPageClient />);
     await user.click(screen.getByRole("button", { name: "Scan QR Code" }));
-    await user.click(screen.getByRole("button", { name: "Scan A" }));
+    await user.click(await screen.findByRole("button", { name: "Scan A" }));
     const firstSignal = fetchMock.mock.calls[0]?.[1]?.signal as AbortSignal;
     expect(firstSignal.aborted).toBe(false);
 
@@ -187,17 +226,20 @@ describe("VerifyPageClient", () => {
   });
 
   test("preserves not-found behavior for a 404 response", async () => {
+    const user = userEvent.setup();
     const request = deferred<Response>();
     vi.stubGlobal("fetch", vi.fn().mockReturnValue(request.promise));
 
-    render(<VerifyPageClient initialCode="missing-code" />);
+    render(<VerifyPageClient />);
+    await user.type(screen.getByLabelText("Kode voucher"), "missing-code");
+    await user.click(screen.getByRole("button", { name: "Cek" }));
     await act(async () => {
       request.resolve({ ok: false, status: 404 } as Response);
       await request.promise;
     });
 
     expect(await screen.findByText("Voucher Tidak Ditemukan")).toBeInTheDocument();
-    expect(screen.getByText("MISSING-CODE")).toBeInTheDocument();
+    expect(screen.getByText("MISSING-CODE", { selector: "span" })).toBeInTheDocument();
   });
 
   test("preserves not-found behavior and logging for a network failure", async () => {
@@ -228,7 +270,10 @@ describe("VerifyPageClient", () => {
     const fetchMock = vi.fn().mockReturnValue(request.promise);
     vi.stubGlobal("fetch", fetchMock);
 
-    const { unmount } = render(<VerifyPageClient initialCode="pending-code" />);
+    const user = userEvent.setup();
+    const { unmount } = render(<VerifyPageClient />);
+    await user.type(screen.getByLabelText("Kode voucher"), "pending-code");
+    await user.click(screen.getByRole("button", { name: "Cek" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
     const signal = fetchMock.mock.calls[0]?.[1]?.signal as AbortSignal;
 

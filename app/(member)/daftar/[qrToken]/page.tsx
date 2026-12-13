@@ -1,4 +1,5 @@
 import { SelfSignupForm } from "@/components/member/self-signup-form";
+import { SignupQrError, SignupQrInvalid } from "@/components/member/signup-qr-status";
 import { loadPublicSignupQr } from "@/lib/actions/members";
 
 interface SignupPageProps {
@@ -8,5 +9,8 @@ interface SignupPageProps {
 export default async function SelfSignupPage({ params }: SignupPageProps) {
   const { qrToken } = await params;
   const qrState = await loadPublicSignupQr(qrToken);
-  return <SelfSignupForm qrToken={qrToken} qrState={qrState} />;
+
+  if (qrState === "invalid") return <SignupQrInvalid />;
+  if (qrState === "error") return <SignupQrError qrToken={qrToken} />;
+  return <SelfSignupForm qrToken={qrToken} />;
 }

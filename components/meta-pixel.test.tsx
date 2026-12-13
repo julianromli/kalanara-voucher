@@ -3,6 +3,19 @@ import { render } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FBEVENTS_SRC, type PixelWindow } from "@/lib/meta-pixel";
 
+const { pathnameMock, scriptMock } = vi.hoisted(() => ({
+  pathnameMock: vi.fn(() => "/"),
+  scriptMock: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({ usePathname: pathnameMock }));
+vi.mock("next/script", () => ({
+  default: (props: { src: string; strategy: string }) => {
+    scriptMock(props);
+    return null;
+  },
+}));
+
 const win = window as PixelWindow;
 
 async function loadComponent(pixelId?: string) {
@@ -15,10 +28,15 @@ async function loadComponent(pixelId?: string) {
   return (await import("@/components/meta-pixel")).MetaPixel;
 }
 
+function queued() {
+  return win.fbq!.queue.map((entry) => Array.from(entry as ArrayLike<unknown>));
+}
+
 beforeEach(() => {
   delete win.fbq;
   delete win._fbq;
-  document.head.innerHTML = "";
+  pathnameMock.mockReturnValue("/");
+  scriptMock.mockClear();
 });
 
 afterEach(() => {
@@ -26,30 +44,34 @@ afterEach(() => {
 });
 
 describe("MetaPixel", () => {
-  test("queues init and PageView immediately but loads fbevents.js only when idle", async () => {
-    let idleRun: () => void = () => {};
-    win.requestIdleCallback = ((cb: () => void) => {
-      idleRun = cb;
-      return 1;
-    }) as unknown as typeof win.requestIdleCallback;
-
+  test("queues init and PageView at once and hands fbevents.js to next/script lazyOnload", async () => {
     const MetaPixel = await loadComponent("999");
     render(<MetaPixel />);
 
-    expect(
-      win.fbq!.queue.map((entry) => Array.from(entry as ArrayLike<unknown>))
-    ).toEqual([
+    expect(queued()).toEqual([
       ["init", "999"],
       ["track", "PageView"],
     ]);
-    expect(document.head.querySelector(`script[src="${FBEVENTS_SRC}"]`)).toBeNull();
-
-    idleRun();
-    expect(document.head.querySelector(`script[src="${FBEVENTS_SRC}"]`)).not.toBeNull();
+    expect(scriptMock).toHaveBeenCalledWith(
+      expect.objectContaining({ src: FBEVENTS_SRC, strategy: "lazyOnload" })
+    );
   });
 
-  test("does not init or track twice when remounted", async () => {
-    win.requestIdleCallback = (() => 1) as unknown as typeof win.requestIdleCallback;
+  test("tracks a PageView for each client-side route change", async () => {
+    const MetaPixel = await loadComponent("999");
+    const view = render(<MetaPixel />);
+
+    pathnameMock.mockReturnValue("/voucher/svc-1");
+    view.rerender(<MetaPixel />);
+
+    expect(queued()).toEqual([
+      ["init", "999"],
+      ["track", "PageView"],
+      ["track", "PageView"],
+    ]);
+  });
+
+  test("does not init or track twice when remounted on the same page", async () => {
     const MetaPixel = await loadComponent("999");
 
     const first = render(<MetaPixel />);
@@ -60,15 +82,12 @@ describe("MetaPixel", () => {
   });
 
   test("renders nothing and loads nothing when the pixel id is empty", async () => {
-    const idle = vi.fn();
-    win.requestIdleCallback = idle as unknown as typeof win.requestIdleCallback;
-
     const MetaPixel = await loadComponent("");
     const { container } = render(<MetaPixel />);
 
     expect(container).toBeEmptyDOMElement();
     expect(win.fbq).toBeUndefined();
-    expect(idle).not.toHaveBeenCalled();
+    expect(scriptMock).not.toHaveBeenCalled();
   });
 
   test("keeps the noscript tracking pixel in server markup", async () => {

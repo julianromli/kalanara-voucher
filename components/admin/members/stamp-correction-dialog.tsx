@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { isNetworkFailure } from "@/components/admin/members/add-stamp-bar";
 import { Button } from "@/components/ui/button";
-import { DatePicker, preventCloseOnDatePickerLayer } from "@/components/ui/date-picker";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Dialog,
   DialogContent,
@@ -27,15 +27,14 @@ import {
   correctStampService,
   correctVoidStamp,
 } from "@/lib/actions/members";
+import { formatLocalISODate, parseLocalISODate } from "@/lib/local-date";
 import { formatMemberDate } from "@/lib/membership/format";
 import {
   STAMP_REASON_MAX,
   addStampBounds,
   claimWarning,
   isStampDateAllowed,
-  isoToLocalDate,
   levelChangeNote,
-  localDateToISO,
   periodForDate,
   periodLabel,
   stampCorrectionMessage,
@@ -73,25 +72,50 @@ const TITLES: Record<StampCorrectionMode, string> = {
 
 export function StampCorrectionDialog({
   open,
+  onOpenChange,
+  ...formProps
+}: StampCorrectionDialogProps) {
+  // Pending lives here so the dialog refuses to close mid-save. The form
+  // mounts with the dialog content, so each open starts from the stamp's data.
+  const [pending, setPending] = useState(false);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (pending && !next) return;
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent className="sm:max-w-[460px]">
+        <StampCorrectionForm
+          key={`${formProps.mode}-${formProps.stamp?.id ?? "new"}`}
+          {...formProps}
+          pending={pending}
+          setPending={setPending}
+          onClose={() => onOpenChange(false)}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type StampCorrectionFormProps = Omit<StampCorrectionDialogProps, "open" | "onOpenChange"> & {
+  pending: boolean;
+  setPending: (pending: boolean) => void;
+  onClose: () => void;
+};
+
+function StampCorrectionForm({
   mode,
   memberId,
   stamp,
   services,
   history,
-  onOpenChange,
   onDone,
-}: StampCorrectionDialogProps) {
-  const [serviceId, setServiceId] = useState("");
-  const [visitDate, setVisitDate] = useState("");
-  const [reason, setReason] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [dateError, setDateError] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<Pending>(null);
-  const [pending, setPending] = useState(false);
-  const [syncKey, setSyncKey] = useState("");
-  const mountedRef = useRef(true);
-  const requestRef = useRef(0);
-
+  pending,
+  setPending,
+  onClose,
+}: StampCorrectionFormProps) {
   // The stamp's own period; a new stamp may go in any period from sign-up to today.
   const stampPeriod = stamp
     ? history.periods.find((item) => item.cycleStart === stamp.cycleStart) ??
@@ -105,29 +129,19 @@ export function StampCorrectionDialog({
       : stampDateBounds({ ...stampPeriod, today: history.today, origin: history.origin });
   const period = stampPeriod ?? { cycleStart: history.cycleStart, resetOn: history.resetOn };
 
-  const key = `${open}-${mode}-${stamp?.id ?? "new"}`;
-  if (key !== syncKey) {
-    setSyncKey(key);
-    if (open) {
-      const matched = stamp?.serviceId && services.some((service) => service.id === stamp.serviceId)
-        ? stamp.serviceId
-        : "";
-      setServiceId(mode === "add" ? services[0]?.id ?? "" : matched);
-      setVisitDate(mode === "add" ? bounds.max : stamp?.visitDate ?? "");
-      setReason("");
-      setError(null);
-      setDateError(null);
-      setConfirm(null);
-      setPending(false);
-    }
-  }
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+  const [serviceId, setServiceId] = useState(() => {
+    if (mode === "add") return services[0]?.id ?? "";
+    return stamp?.serviceId && services.some((service) => service.id === stamp.serviceId)
+      ? stamp.serviceId
+      : "";
+  });
+  const [visitDate, setVisitDate] = useState(() =>
+    mode === "add" ? bounds.max : stamp?.visitDate ?? "",
+  );
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [dateError, setDateError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<Pending>(null);
 
   const needsService = mode === "service" || mode === "add";
   const needsDate = mode === "date" || mode === "add";
@@ -144,8 +158,6 @@ export function StampCorrectionDialog({
       setError("Pilih treatment dulu.");
       return;
     }
-    const requestId = requestRef.current + 1;
-    requestRef.current = requestId;
     setPending(true);
     setError(null);
     const trimmed = reason.trim() || undefined;
@@ -161,7 +173,6 @@ export function StampCorrectionDialog({
         });
         status = result.status;
         if (status === "needs_confirm_claimed") {
-          if (!mountedRef.current || requestId !== requestRef.current) return;
           setPending(false);
           setConfirm({
             kind: "claimed",
@@ -189,7 +200,6 @@ export function StampCorrectionDialog({
         status = result.status;
         if ("cycleStart" in result) context = result;
         if (status === "needs_confirm") {
-          if (!mountedRef.current || requestId !== requestRef.current) return;
           setPending(false);
           setConfirm({ kind: "same_day", serviceName: ("serviceName" in result && result.serviceName) || "treatment" });
           return;
@@ -206,7 +216,6 @@ export function StampCorrectionDialog({
         status = result.status;
         if ("cycleStart" in result) context = result;
         if (status === "needs_confirm") {
-          if (!mountedRef.current || requestId !== requestRef.current) return;
           setPending(false);
           setConfirm({ kind: "same_day", serviceName: ("serviceName" in result && result.serviceName) || "treatment" });
           return;
@@ -222,17 +231,15 @@ export function StampCorrectionDialog({
           message = `${message} ${levelChangeNote(result.tierBefore, result.tierAfter)}`.trim();
         }
       }
-      if (!mountedRef.current || requestId !== requestRef.current) return;
       setPending(false);
       if (status === "ok") {
         onDone(message);
-        onOpenChange(false);
+        onClose();
         return;
       }
       setConfirm(null);
       setError(stampCorrectionMessage(status, context));
     } catch (caught) {
-      if (!mountedRef.current || requestId !== requestRef.current) return;
       setPending(false);
       setError(stampCorrectionMessage(isNetworkFailure(caught) ? "network" : "error"));
     }
@@ -249,8 +256,8 @@ export function StampCorrectionDialog({
         ? `Masuk periode ${datePeriod.current ? "sekarang" : "lalu"}: ${periodLabel(datePeriod)}.`
         : `Pilih tanggal ${formatMemberDate(bounds.min)} sampai ${formatMemberDate(bounds.max)}.`
       : `Periode stamp ini: ${periodLabel(period)}.`;
-  const minDate = isoToLocalDate(bounds.min);
-  const maxDate = isoToLocalDate(bounds.max);
+  const minDate = parseLocalISODate(bounds.min);
+  const maxDate = parseLocalISODate(bounds.max);
   const confirmLabel =
     confirm?.kind === "claimed"
       ? "Tetap hapus"
@@ -263,18 +270,6 @@ export function StampCorrectionDialog({
             : "Simpan";
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (pending && !next) return;
-        onOpenChange(next);
-      }}
-    >
-      <DialogContent
-        className="sm:max-w-[460px]"
-        onPointerDownOutside={preventCloseOnDatePickerLayer}
-        onFocusOutside={preventCloseOnDatePickerLayer}
-      >
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -349,9 +344,9 @@ export function StampCorrectionDialog({
                 <Label htmlFor="stamp-correction-date">Tanggal kunjungan</Label>
                 <DatePicker
                   id="stamp-correction-date"
-                  value={visitDate ? isoToLocalDate(visitDate) : undefined}
+                  value={parseLocalISODate(visitDate)}
                   onChange={(next) => {
-                    setVisitDate(next ? localDateToISO(next) : "");
+                    setVisitDate(next ? formatLocalISODate(next) : "");
                     setDateError(null);
                     setConfirm(null);
                   }}
@@ -417,7 +412,7 @@ export function StampCorrectionDialog({
               variant="outline"
               className="h-11 sm:h-9"
               disabled={pending}
-              onClick={() => onOpenChange(false)}
+              onClick={onClose}
             >
               Batal
             </Button>
@@ -431,7 +426,5 @@ export function StampCorrectionDialog({
             </Button>
           </DialogFooter>
         </form>
-      </DialogContent>
-    </Dialog>
   );
 }

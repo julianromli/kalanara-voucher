@@ -452,7 +452,7 @@ export interface PublicOrderStatusPayload {
   paymentInstructions?: PublicOrderPaymentInstructions;
   voucher?: PublicOrderVoucherPayload;
   vouchers?: PublicOrderVoucherPayload[];
-  orderDetails?: PublicOrderDetailsPayload;
+  orderDetails: PublicOrderDetailsPayload;
 }
 
 export interface ScalevApiEnvelope<T> {

@@ -15,20 +15,9 @@ export default async function AdminMemberFollowUpPage() {
 
   return (
     <FollowUpClient
-      initialRows={
-        followups.status === "ok"
-          ? followups.rows.map((row) => ({
-              member_id: row.member_id,
-              name: row.name,
-              phone: row.phone,
-              stage: row.stage,
-              anchor_date: row.anchor_date,
-              last_service_name: row.last_service_name,
-              stamp_count: row.stamp_count,
-              markedAt: row.markedAt,
-            }))
-          : []
-      }
+      // A retry after a failed load remounts with the fresh rows.
+      key={followups.status}
+      initialRows={followups.status === "ok" ? followups.rows : []}
       loadError={followups.status !== "ok"}
       templates={
         templates.status === "ok"

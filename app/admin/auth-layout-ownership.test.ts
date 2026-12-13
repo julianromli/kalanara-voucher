@@ -15,14 +15,21 @@ describe("admin auth layout ownership", () => {
     expect(layout).not.toContain("@/context/AuthContext");
   });
 
-  test("mounts exactly one non-bootstrap provider for admin login", () => {
+  test("redirects signed-in admins away from login on the server", () => {
     const layout = readLayout("admin/login/layout.tsx");
 
-    expect(layout).toMatch(
-      /import\s*\{\s*AuthProvider\s*\}\s*from\s*["']@\/context\/AuthContext["']/
-    );
-    expect(layout.match(/<AuthProvider\s*>/g)).toHaveLength(1);
-    expect(layout).not.toContain("bootstrapUser");
+    expect(layout).not.toMatch(/^["']use client["']/m);
+    expect(layout).not.toContain("AuthProvider");
+    expect(layout).toMatch(/await\s+getCurrentAdminAccess\(\)/);
+    expect(layout).toMatch(/redirect\(\s*["']\/admin\/dashboard["']\s*\)/);
+  });
+
+  test("signs in through a server action instead of the browser client", () => {
+    const page = readLayout("admin/login/page.tsx");
+
+    expect(page).toMatch(/useActionState\(\s*login\b/);
+    expect(page).not.toContain("@/context/AuthContext");
+    expect(page).not.toContain("@/lib/supabase/client");
   });
 
   test("retains one server-authorized provider for protected admin routes", () => {
@@ -34,14 +41,7 @@ describe("admin auth layout ownership", () => {
     expect(layout).toMatch(
       /redirect\(\s*["']\/admin\/login\?error=unauthorized["']\s*\)\s*;?/
     );
-    expect(
-      layout.match(
-        /<AuthProvider\s+bootstrapUser=\{bootstrapUser\}\s*>/g
-      )
-    )
-      .toHaveLength(1);
-    expect(layout).toMatch(
-      /<AdminShell\s+followUpCount=\{followUpCount\}\s*>\s*\{children\}\s*<\/AdminShell\s*>/
-    );
+    expect(layout.match(/<AuthProvider\s+user=\{user\}\s*>/g)).toHaveLength(1);
+    expect(layout).toMatch(/<AdminShell\b[^>]*followUpCount=\{followUpCount\}/);
   });
 });

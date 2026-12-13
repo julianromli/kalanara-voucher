@@ -1,7 +1,14 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import {
+  startTransition,
+  useEffect,
+  useId,
+  useOptimistic,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import Image from "next/image";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -104,6 +111,19 @@ interface ServicesClientProps {
   initialCategories: ServiceCategoryRow[];
 }
 
+type ServiceRow = ServiceWithCategory & { isSyncing?: boolean };
+
+/** Insert or replace a service row and mark it as syncing with the server. */
+function upsertOptimisticService(
+  rows: ServiceRow[],
+  service: ServiceWithCategory,
+): ServiceRow[] {
+  const syncing: ServiceRow = { ...service, isSyncing: true };
+  return rows.some((row) => row.id === service.id)
+    ? rows.map((row) => (row.id === service.id ? syncing : row))
+    : [...rows, syncing];
+}
+
 function getLegacyCategoryForSlug(slug?: string | null): "MASSAGE" | "FACIAL" | "BODY_TREATMENT" | "PACKAGE" | null {
   if (!slug) return null;
   switch (slug) {
@@ -116,8 +136,7 @@ function getLegacyCategoryForSlug(slug?: string | null): "MASSAGE" | "FACIAL" | 
 }
 
 export function ServicesClient({ initialServices, initialCategories }: ServicesClientProps) {
-  const router = useRouter();
-  const { isAuthenticated, isLoading: authLoading, user } = useAuth();
+  const { user } = useAuth();
   const { showToast } = useToast();
   
   const searchInputId = useId();
@@ -130,7 +149,13 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
   const serviceImageId = useId();
   const uploadErrorId = useId();
 
-  const [services, setServices] = useState<ServiceWithCategory[]>(initialServices);
+  // Services render from server props. Every service action revalidates
+  // /admin/services, so optimistic rows are replaced by fresh server data in
+  // the same transition, or dropped if the action fails.
+  const [services, applyOptimisticService] = useOptimistic<
+    ServiceRow[],
+    ServiceWithCategory
+  >(initialServices, upsertOptimisticService);
   const [categories, setCategories] = useState<ServiceCategoryRow[]>(initialCategories);
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
@@ -140,8 +165,7 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
   const [isEditing, setIsEditing] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formData, setFormData] = useState<ServiceFormData>(DEFAULT_FORM);
-  const [isSaving, setIsSaving] = useState(false);
-  const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
+  const [isSaving, startSaveTransition] = useTransition();
   
   // Category form state
   const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
@@ -152,9 +176,6 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
   const [isCatBusy, setIsCatBusy] = useState(false);
   const categoryDeleteInFlightRef = useRef(false);
 
-  // Layout & sync state
-  const [optimisticIds, setOptimisticIds] = useState<Set<string>>(new Set());
-  
   // Upload state
   const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState("");
@@ -185,24 +206,6 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
     setUploadError(null);
     setFileInputKey((prev) => prev + 1);
   };
-
-  const setOptimistic = (id: string, active: boolean) => {
-    setOptimisticIds((prev) => {
-      const next = new Set(prev);
-      if (active) {
-        next.add(id);
-      } else {
-        next.delete(id);
-      }
-      return next;
-    });
-  };
-
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      router.push("/admin/login");
-    }
-  }, [authLoading, isAuthenticated, router]);
 
   useEffect(() => {
     if (!imagePreviewUrl.startsWith("blob:")) {
@@ -331,22 +334,7 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
     }
   };
 
-  const handleSave = async () => {
-    if (!formData.name || !formData.price) {
-      showToast("Mohon lengkapi field wajib.", "error");
-      return;
-    }
-
-    if (!isEditing && !canCreateService) {
-      showToast("Hanya super admin yang dapat menambahkan layanan baru.", "error");
-      return;
-    }
-
-    if (uploadStatus === "uploading") {
-      return;
-    }
-
-    setIsSaving(true);
+  const saveService = async () => {
     let uploadedImageUrl: string | null = null;
     let nextImageUrl: string | null = removeCurrentImage ? null : originalImageUrl || null;
 
@@ -365,33 +353,29 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
         return;
       }
 
-      if (isEditing && editingId) {
-        const previous = services;
-        const optimisticUpdated = services.map((service) =>
-          service.id === editingId
-            ? {
-                ...service,
-                name: formData.name,
-                description: formData.description || null,
-                duration: formData.duration,
-                price: formData.price,
-                category_id: formData.category_id || null,
-                category_relation: categories.find(c => c.id === formData.category_id) || service.category_relation,
-                image_url: nextImageUrl,
-                updated_at: new Date().toISOString(),
-              }
-            : service
-        );
+      const selectedCategory = categories.find((c) => c.id === formData.category_id);
 
-        setServices(optimisticUpdated);
-        setOptimistic(editingId, true);
+      if (isEditing && editingId) {
+        const previousService = services.find((s) => s.id === editingId);
+
+        if (previousService) {
+          applyOptimisticService({
+            ...previousService,
+            name: formData.name,
+            description: formData.description || null,
+            duration: formData.duration,
+            price: formData.price,
+            category_id: formData.category_id || null,
+            category_relation: selectedCategory || previousService.category_relation,
+            image_url: nextImageUrl,
+            updated_at: new Date().toISOString(),
+          });
+        }
 
         try {
-          const selectedCategory = categories.find(c => c.id === formData.category_id);
-          const previousService = previous.find(s => s.id === editingId);
           const mappedLegacy = getLegacyCategoryForSlug(selectedCategory?.slug);
-          
-          // CRITICAL: For custom categories (mappedLegacy is null), we MUST preserve the 
+
+          // CRITICAL: For custom categories (mappedLegacy is null), we MUST preserve the
           // existing service's legacy category. The database trigger sync_service_category_id_from_legacy
           // overwrites category_id if the legacy category changes. Preserving it prevents this.
           const legacyCategory = mappedLegacy || previousService?.category || "MASSAGE";
@@ -415,7 +399,6 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
             throw new Error("Gagal memperbarui layanan.");
           }
 
-          setServices((prev) => prev.map((service) => (service.id === editingId ? updated : service)));
           setIsDialogOpen(false);
           resetImageState(updated.image_url || "");
           showToast("Layanan berhasil diperbarui.", "success");
@@ -429,28 +412,26 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
             }
           }
         } catch (error) {
-          setServices(previous);
           if (uploadedImageUrl) {
             await cleanupImage(uploadedImageUrl).catch(console.error);
           }
           throw error;
-        } finally {
-          setOptimistic(editingId, false);
         }
         return;
       }
 
-      const tempId = `temp-${Date.now()}`;
-      const previous = services;
-      const optimisticService: ServiceWithCategory = {
-        id: tempId,
+      const legacyCategory =
+        getLegacyCategoryForSlug(selectedCategory?.slug) || "MASSAGE";
+      const now = new Date().toISOString();
+      applyOptimisticService({
+        id: `temp-${Date.now()}`,
         name: formData.name,
         description: formData.description || null,
         duration: formData.duration,
         price: formData.price,
-        category: getLegacyCategoryForSlug(categories.find(c => c.id === formData.category_id)?.slug) || "MASSAGE",
+        category: legacyCategory,
         category_id: formData.category_id || null,
-        category_relation: categories.find(c => c.id === formData.category_id) || null,
+        category_relation: selectedCategory || null,
         image_url: nextImageUrl,
         is_active: true,
         scalev_product_id: null,
@@ -458,12 +439,9 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
         scalev_variant_unique_id: null,
         scalev_sync_status: null,
         scalev_last_synced_at: null,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-
-      setServices((prev) => [...prev, optimisticService]);
-      setOptimistic(tempId, true);
+        created_at: now,
+        updated_at: now,
+      });
 
       try {
         const created = await createService({
@@ -471,7 +449,7 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
           description: formData.description || null,
           duration: formData.duration,
           price: formData.price,
-          category: getLegacyCategoryForSlug(categories.find(c => c.id === formData.category_id)?.slug) || "MASSAGE",
+          category: legacyCategory,
           category_id: formData.category_id || null,
           image_url: nextImageUrl,
         } as ServiceInsert);
@@ -480,66 +458,68 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
           throw new Error("Gagal membuat layanan.");
         }
 
-        setServices((prev) => prev.map((service) => (service.id === tempId ? created : service)));
         setIsDialogOpen(false);
         resetImageState(created.image_url || "");
         setFormData(DEFAULT_FORM);
         showToast("Layanan berhasil dibuat.", "success");
       } catch (error) {
-        setServices(previous);
         if (uploadedImageUrl) {
           await cleanupImage(uploadedImageUrl).catch(console.error);
         }
         throw error;
-      } finally {
-        setOptimistic(tempId, false);
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Gagal menyimpan layanan.";
       setUploadStatus(selectedImageFile ? "error" : "idle");
       setUploadError(selectedImageFile ? message : null);
       showToast(message, "error");
-    } finally {
-      setIsSaving(false);
     }
   };
 
-  const handleToggleService = async (service: ServiceWithCategory) => {
-    setStatusUpdatingId(service.id);
-    setOptimistic(service.id, true);
-    const previous = services;
+  const handleSave = () => {
+    if (!formData.name || !formData.price) {
+      showToast("Mohon lengkapi field wajib.", "error");
+      return;
+    }
+
+    if (!isEditing && !canCreateService) {
+      showToast("Hanya super admin yang dapat menambahkan layanan baru.", "error");
+      return;
+    }
+
+    if (uploadStatus === "uploading" || isSaving) {
+      return;
+    }
+
+    startSaveTransition(saveService);
+  };
+
+  const handleToggleService = (service: ServiceWithCategory) => {
     const nextIsActive = !service.is_active;
 
-    setServices((prev) =>
-      prev.map((item) =>
-        item.id === service.id
-          ? {
-              ...item,
-              is_active: nextIsActive,
-              updated_at: new Date().toISOString(),
-            }
-          : item
-      )
-    );
+    // Each toggle is its own action, so several cards can sync at once; the
+    // row's isSyncing flag drives its disabled/spinner state.
+    startTransition(async () => {
+      applyOptimisticService({
+        ...service,
+        is_active: nextIsActive,
+        updated_at: new Date().toISOString(),
+      });
 
-    try {
-      const updated = await setServiceActiveState(service.id, nextIsActive);
-      if (!updated) {
-        throw new Error("Gagal mengubah status layanan.");
+      try {
+        const updated = await setServiceActiveState(service.id, nextIsActive);
+        if (!updated) {
+          throw new Error("Gagal mengubah status layanan.");
+        }
+
+        showToast(
+          nextIsActive ? "Layanan berhasil diaktifkan." : "Layanan berhasil dinonaktifkan.",
+          "success"
+        );
+      } catch {
+        showToast("Gagal mengubah status layanan.", "error");
       }
-
-      setServices((prev) => prev.map((item) => (item.id === service.id ? updated : item)));
-      showToast(
-        nextIsActive ? "Layanan berhasil diaktifkan." : "Layanan berhasil dinonaktifkan.",
-        "success"
-      );
-    } catch {
-      setServices(previous);
-      showToast("Gagal mengubah status layanan.", "error");
-    } finally {
-      setStatusUpdatingId(null);
-      setOptimistic(service.id, false);
-    }
+    });
   };
 
   const handleSaveCategory = async () => {
@@ -549,15 +529,6 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
       if (editingCatId) {
         const updated = await updateServiceCategory(editingCatId, { name: catName });
         setCategories((prev) => prev.map((c) => (c.id === editingCatId ? updated : c)));
-        
-        // Update optimistic relations in services list
-        setServices(prev => prev.map(s => {
-          if (s.category_id === updated.id) {
-            return { ...s, category_relation: updated };
-          }
-          return s;
-        }));
-        
         showToast("Kategori berhasil diperbarui", "success");
       } else {
         const created = await createServiceCategory({ name: catName, isActive: true });
@@ -579,15 +550,6 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
         isActive: !category.is_active 
       });
       setCategories((prev) => prev.map((c) => (c.id === category.id ? updated : c)));
-      
-      // Update optimistic relations in services list
-      setServices(prev => prev.map(s => {
-        if (s.category_id === updated.id) {
-          return { ...s, category_relation: updated };
-        }
-        return s;
-      }));
-      
       showToast(`Kategori ${updated.is_active ? 'diaktifkan' : 'dinonaktifkan'}`, "success");
     } catch (error: unknown) {
       showToast(error instanceof Error ? error.message : "Gagal mengubah status kategori", "error");
@@ -613,10 +575,6 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
       setIsCatBusy(false);
     }
   };
-
-  if (!isAuthenticated && !authLoading) {
-    return null;
-  }
 
   const isBusy = isSaving || uploadStatus === "uploading" || isUploadThingUploading;
   const previewImageUrl = selectedImageFile
@@ -753,7 +711,7 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
                                   setCatName(cat.name);
                                   setIsCatDialogOpen(true);
                                 }}
-                                title="Edit Kategori"
+                                title="Ubah Kategori"
                               >
                                 <Edit2 className="h-4 w-4 text-muted-foreground hover:text-foreground" />
                               </Button>
@@ -862,7 +820,7 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
           <section aria-label="Daftar layanan" aria-busy={isBusy}>
             <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-2 xl:grid-cols-3">
             {filteredServices.map((service) => {
-              const isOptimistic = optimisticIds.has(service.id);
+              const isOptimistic = Boolean(service.isSyncing);
               const badgeLabel = service.category_relation?.name || "Layanan";
               
               return (
@@ -943,7 +901,7 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
                       <Button
                         variant="outline"
                         onClick={() => handleToggleService(service)}
-                        disabled={statusUpdatingId === service.id || isOptimistic}
+                        disabled={isOptimistic}
                         className={cn(
                           "min-h-11 flex-1",
                           service.is_active
@@ -952,7 +910,7 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
                         )}
                         aria-label={`${service.is_active ? "Nonaktifkan" : "Aktifkan"} ${service.name}`}
                       >
-                        {statusUpdatingId === service.id ? (
+                        {isOptimistic ? (
                           <HugeiconsIcon icon={Loading03Icon} size={14} className="animate-spin" />
                         ) : service.is_active ? (
                           <>
@@ -1043,7 +1001,7 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
               </div>
               <div>
                 <label htmlFor={servicePriceId} className="mb-1.5 block text-sm font-medium text-foreground">
-                  Price (IDR) *
+                  Harga (IDR) *
                 </label>
                 <Input
                   id={servicePriceId}

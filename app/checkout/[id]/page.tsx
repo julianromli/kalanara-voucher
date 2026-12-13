@@ -8,45 +8,16 @@ import {
   getUnavailableScalevCheckoutConfig,
 } from "@/lib/scalev/checkout-config";
 import type { Service } from "@/lib/types";
-import type { ServiceWithCategory } from "@/lib/actions/services";
-import { resolveServiceImageUrl } from "@/lib/utils/serviceImages";
+import { toService } from "@/lib/publicServices";
 
 interface PageProps {
   params: Promise<{ id: string }>;
 }
 
-function toServiceModel(service: ServiceWithCategory | null): Service | null {
-  if (!service || !service.is_active) {
-    return null;
-  }
-
-  return {
-    id: service.id,
-    name: service.name,
-    description: service.description ?? "",
-    duration: service.duration,
-    price: service.price,
-    category: service.category_relation
-      ? {
-          id: service.category_relation.id,
-          slug: service.category_relation.slug,
-          name: service.category_relation.name,
-          isActive: service.category_relation.is_active,
-        }
-      : {
-          id: service.category_id ?? "",
-          slug: "",
-          name: "Layanan",
-          isActive: true,
-        },
-    image: resolveServiceImageUrl(service.image_url),
-  };
-}
-
 export default async function CheckoutPage({ params }: PageProps) {
   const { id } = await params;
   const serviceResult = await getServiceById(id);
-  const service = toServiceModel(serviceResult);
+  const service = serviceResult?.is_active ? toService(serviceResult) : null;
 
   if (!service || !service.id) {
     notFound();

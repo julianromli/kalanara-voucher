@@ -1,32 +1,21 @@
-"use client";
-
-import { useEffect, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import type { ReactNode } from "react";
 import { AdminSidebar } from "@/components/admin/sidebar";
 import { SidebarProvider } from "@/components/ui/sidebar";
-import { useAuth } from "@/context/AuthContext";
 
 interface AdminShellProps {
   children: ReactNode;
   followUpCount?: number;
+  /** Restored from the `sidebar_state` cookie by the protected layout. */
+  sidebarDefaultOpen?: boolean;
 }
 
-export function AdminShell({ children, followUpCount = 0 }: AdminShellProps) {
-  const router = useRouter();
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
-
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      router.push("/admin/login");
-    }
-  }, [authLoading, isAuthenticated, router]);
-
-  if (!isAuthenticated && !authLoading) {
-    return null;
-  }
-
+export function AdminShell({
+  children,
+  followUpCount = 0,
+  sidebarDefaultOpen = true,
+}: AdminShellProps) {
   return (
-    <SidebarProvider className="bg-sidebar">
+    <SidebarProvider defaultOpen={sidebarDefaultOpen} className="bg-sidebar">
       <AdminSidebar followUpCount={followUpCount} />
       <div className="h-svh w-full overflow-hidden lg:p-2">
         <div className="flex h-full w-full flex-col items-center justify-start overflow-hidden bg-background lg:rounded-xl lg:border">

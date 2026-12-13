@@ -5,6 +5,7 @@ import {
   useContext,
   useState,
   useCallback,
+  useMemo,
   type ReactNode,
 } from 'react';
 import { CheckCircle, AlertCircle, Info, X } from 'lucide-react';
@@ -218,9 +219,9 @@ export function ToastProvider({ children }: ToastProviderProps) {
     [dismissToast]
   );
 
-  const value: ToastContextType = {
-    showToast,
-  };
+  // Stable across toast state changes, so consumers of useToast do not
+  // re-render every time a toast appears or closes.
+  const value = useMemo<ToastContextType>(() => ({ showToast }), [showToast]);
 
   return (
     <ToastContext.Provider value={value}>

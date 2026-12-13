@@ -20,7 +20,6 @@ const PAGE_SKELETONS = [
   ["discount-codes", "AdminDiscountCodesSkeleton"],
   ["crm", "AdminCrmSkeleton"],
   ["settings", "AdminSettingsSkeleton"],
-  ["help", "AdminHelpSkeleton"],
 ] as const;
 
 describe("protected admin loading boundaries", () => {
@@ -47,6 +46,14 @@ describe("protected admin loading boundaries", () => {
     expect(skeletonModule).not.toContain("AdminFallbackSkeleton");
     expect(skeletonModule).not.toContain("AdminPageChromeSkeleton");
     expect(skeletonModule).not.toContain("AdminTablePageSkeleton");
+  });
+
+  test("keeps the static help page free of a loader", () => {
+    expect(existsSync(resolve(protectedRoot, "help", "page.tsx"))).toBe(true);
+    expect(existsSync(resolve(protectedRoot, "help", "loading.tsx"))).toBe(false);
+    expect(readFileSync(skeletonModulePath, "utf8")).not.toContain(
+      "AdminHelpSkeleton",
+    );
   });
 
   test("does not keep a generic protected-segment loader", () => {

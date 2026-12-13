@@ -1,6 +1,7 @@
 "use server";
 
 import { cacheLife, cacheTag } from "next/cache";
+import { DASHBOARD_STATS_CACHE_TAG } from "@/lib/cache-tags";
 import {
   AdminPermission,
   hasPermissionForRole,
@@ -76,7 +77,7 @@ function getDayLabel(date: string) {
 export async function getDashboardStats(): Promise<DashboardStats> {
   "use cache: private";
   cacheLife("minutes");
-  cacheTag("dashboard-stats");
+  cacheTag(DASHBOARD_STATS_CACHE_TAG);
 
   const access = await requireAdminPermission(
     AdminPermission.DASHBOARD_VIEW_OPERATIONAL,

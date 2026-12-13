@@ -1,6 +1,17 @@
 import "server-only";
 
+import { appUrl } from "@/lib/app-url";
+import {
+  getEmailIdempotencyKey,
+  renderVoucherEmailHtml,
+  sendVoucherEmailMessage,
+  voucherBuyerCopySubject,
+  voucherGiftSubject,
+  type VoucherEmailSendResult,
+} from "@/lib/email/voucher-email";
+import { isValidEmailAddress, sameEmailAddress } from "@/lib/email-address";
 import { getPublicOrderDetailsWithItems } from "@/lib/payment/order-capability-reads";
+import { generateWhatsAppUrl } from "@/lib/utils/whatsapp";
 
 export interface AuthorizedVoucherDelivery {
   orderId: string;
@@ -29,16 +40,6 @@ function getRecipientPhone(order: PublicOrderWithItems, item: PublicOrderItem) {
   return item.send_to === "RECIPIENT"
     ? item.recipient_phone
     : order.customer_phone;
-}
-
-function getServerAppUrl(): string {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
-
-  if (!appUrl) {
-    throw new Error("Missing required environment variable: NEXT_PUBLIC_APP_URL");
-  }
-
-  return appUrl.replace(/\/+$/, "");
 }
 
 function mapAuthorizedVoucherDelivery(
@@ -104,25 +105,6 @@ function toLegacyDelivery(
   );
 }
 
-export async function getAuthorizedVoucherDeliveries(
-  orderId: string,
-  token: string
-): Promise<AuthorizedVoucherDelivery[]> {
-  const order = await getPublicOrderDetailsWithItems(orderId, token);
-  if (!order || order.payment_status !== "COMPLETED") {
-    return [];
-  }
-
-  if (order.order_items.length === 0) {
-    const legacyDelivery = toLegacyDelivery(order);
-    return legacyDelivery ? [legacyDelivery] : [];
-  }
-
-  return order.order_items
-    .map((item) => toDelivery(order, item))
-    .filter((delivery): delivery is AuthorizedVoucherDelivery => Boolean(delivery));
-}
-
 export async function getAuthorizedVoucherDelivery(
   orderId: string,
   token: string,
@@ -143,85 +125,113 @@ export async function getAuthorizedVoucherDelivery(
   return item ? toDelivery(order, item) : null;
 }
 
-async function postVoucherDelivery(
-  path: "/api/email/send-voucher" | "/api/whatsapp/send-voucher",
+async function requireDelivery(
   orderId: string,
   token: string,
-  orderItemId?: string,
-  audience?: "buyer"
-) {
-  const response = await fetch(`${getServerAppUrl()}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(
-      audience ? { orderId, token, orderItemId, audience } : { orderId, token, orderItemId }
-    ),
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text().catch(() => "");
-    throw new Error(
-      `${path} failed with status ${response.status}${errorText ? `: ${errorText}` : ""}`
-    );
+  orderItemId: string | undefined
+): Promise<AuthorizedVoucherDelivery> {
+  const delivery = await getAuthorizedVoucherDelivery(orderId, token, orderItemId);
+  if (!delivery) {
+    throw new Error("Voucher delivery is not available for this order");
   }
-
-  return response;
+  return delivery;
 }
 
+function throwOnEmailFailure(result: VoucherEmailSendResult): void {
+  if (!result.ok) {
+    throw new Error(
+      result.reason === "pdf" ? "Failed to generate voucher PDF" : `Failed to send email: ${result.message}`
+    );
+  }
+}
+
+/**
+ * Emails the voucher to its recipient, or with audience "buyer" sends the
+ * buyer's copy of a voucher bought for someone else. Callers decide whether a
+ * copy is due (deliverVoucher reserves an EMAIL_BUYER_COPY outbox row first).
+ * Throws when nothing could be sent.
+ */
 export async function sendVoucherEmail(
   orderId: string,
   token: string,
   orderItemId?: string,
   audience?: "buyer"
-) {
-  await postVoucherDelivery("/api/email/send-voucher", orderId, token, orderItemId, audience);
+): Promise<void> {
+  const delivery = await requireDelivery(orderId, token, orderItemId);
+  if (!delivery.recipientEmail) {
+    throw new Error("Voucher recipient email is not available");
+  }
+
+  if (audience !== "buyer") {
+    const html = renderVoucherEmailHtml(delivery);
+    throwOnEmailFailure(
+      await sendVoucherEmailMessage({
+        delivery,
+        to: delivery.recipientEmail,
+        subject: voucherGiftSubject(delivery),
+        html,
+        idempotencyKey: getEmailIdempotencyKey(delivery, html),
+      })
+    );
+    return;
+  }
+
+  if (delivery.sendTo !== "RECIPIENT") {
+    throw new Error("A buyer copy is only sent for vouchers bought for someone else");
+  }
+  const buyerEmail = delivery.buyerEmail?.trim() ?? "";
+  if (!buyerEmail || !isValidEmailAddress(buyerEmail)) {
+    throw new Error("Buyer email is not available");
+  }
+  if (sameEmailAddress(buyerEmail, delivery.recipientEmail)) {
+    // The recipient address is the buyer's: the gift email already reached
+    // them, so there is no copy to send.
+    return;
+  }
+
+  const html = renderVoucherEmailHtml(delivery, {
+    variant: "buyer_copy",
+    recipientEmail: delivery.recipientEmail,
+  });
+  throwOnEmailFailure(
+    await sendVoucherEmailMessage({
+      delivery,
+      to: buyerEmail,
+      subject: voucherBuyerCopySubject(delivery),
+      html,
+      idempotencyKey: getEmailIdempotencyKey(
+        { ...delivery, recipientEmail: buyerEmail },
+        html,
+        "EMAIL_BUYER_COPY"
+      ),
+    })
+  );
 }
 
+/**
+ * Builds the wa.me handoff link that opens WhatsApp with the voucher message
+ * for its recipient.
+ */
 export async function sendVoucherWhatsApp(
   orderId: string,
   token: string,
   orderItemId?: string
 ): Promise<string> {
-  const response = await postVoucherDelivery(
-    "/api/whatsapp/send-voucher",
-    orderId,
-    token,
-    orderItemId
-  );
-  const payload: unknown = await response.json().catch(() => null);
-
-  if (!payload || typeof payload !== "object") {
-    throw new Error("Invalid WhatsApp delivery response");
+  const delivery = await requireDelivery(orderId, token, orderItemId);
+  if (!delivery.recipientPhone) {
+    throw new Error("Voucher recipient phone is not available");
   }
 
-  const { success, whatsappUrl } = payload as Record<string, unknown>;
-  if (
-    success !== true ||
-    typeof whatsappUrl !== "string" ||
-    whatsappUrl.length === 0 ||
-    whatsappUrl.length > 8_192 ||
-    whatsappUrl !== whatsappUrl.trim()
-  ) {
-    throw new Error("Invalid WhatsApp delivery response");
-  }
-
-  try {
-    const parsedUrl = new URL(whatsappUrl);
-    if (
-      parsedUrl.protocol !== "https:" ||
-      parsedUrl.hostname !== "wa.me" ||
-      parsedUrl.port !== "" ||
-      parsedUrl.username !== "" ||
-      parsedUrl.password !== "" ||
-      !/^\/\d+$/.test(parsedUrl.pathname) ||
-      !parsedUrl.searchParams.has("text") ||
-      parsedUrl.hash !== ""
-    ) {
-      throw new Error("Unexpected WhatsApp URL");
-    }
-  } catch {
-    throw new Error("Invalid WhatsApp delivery response");
-  }
-
-  return whatsappUrl;
+  return generateWhatsAppUrl({
+    recipientPhone: delivery.recipientPhone,
+    recipientName: delivery.recipientName,
+    senderName: delivery.senderName,
+    senderMessage: delivery.senderMessage || undefined,
+    voucherCode: delivery.voucherCode,
+    serviceName: delivery.serviceName,
+    serviceDuration: delivery.serviceDuration,
+    amount: delivery.amount,
+    expiryDate: delivery.expiryDate,
+    verifyUrl: `${appUrl()}/verify?code=${encodeURIComponent(delivery.voucherCode)}`,
+  });
 }

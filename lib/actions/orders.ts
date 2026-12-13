@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath, revalidateTag } from "next/cache";
+import { DASHBOARD_STATS_CACHE_TAG } from "@/lib/cache-tags";
 import { AdminPermission } from "@/lib/auth/admin-rbac";
 import {
   logAdminAudit,
@@ -14,16 +15,11 @@ import {
 } from "@/lib/actions/admin-pagination";
 import { getAdminClient } from "@/lib/supabase/admin";
 import type {
-  OrderItemWithService,
   OrderUpdate,
-  OrderWithService,
-  OrderWithVoucher,
   OrderWithVoucherItems,
   PaymentStatus,
 } from "@/lib/database.types";
 
-const ORDER_VOUCHER_SELECT =
-  "*, services(*), vouchers:vouchers!orders_voucher_id_fkey(*, services(*))";
 const ORDER_ADMIN_LIST_SELECT =
   "id, customer_email, customer_name, customer_phone, payment_status, payment_provider, total_amount, created_at, payment_order_id, payment_transaction_id, payment_type, payment_transaction_time, scalev_order_id, scalev_pg_reference_id, scalev_payment_method, vouchers:vouchers!orders_voucher_id_fkey(id, code, services(name, duration)), order_items(id, voucher_id, recipient_name, delivery_method, send_to, sort_order, created_at, unit_price, services(name), vouchers:vouchers!order_items_voucher_id_fkey(code))";
 const ORDER_ADMIN_FILTERS = [
@@ -53,7 +49,7 @@ interface HardDeleteOrdersRpcRow {
 }
 
 function revalidateOrderAdminData() {
-  revalidateTag("dashboard-stats", "max");
+  revalidateTag(DASHBOARD_STATS_CACHE_TAG, "max");
   revalidatePath("/admin/dashboard", "page");
   revalidatePath("/admin/purchases", "page");
 }
@@ -73,9 +69,7 @@ function normalizeHardDeleteResult(
   payload: HardDeleteOrdersRpcRow | null | undefined
 ): DestructiveOrderActionResult {
   if (!payload) {
-    return createDeleteFailureResult(
-      "Fungsi penghapusan permanen belum tersedia di database. Jalankan migration terbaru terlebih dahulu."
-    );
+    return createDeleteFailureResult("Penghapusan permanen tidak mengembalikan hasil.");
   }
 
   return {
@@ -98,13 +92,6 @@ async function hardDeleteOrdersTransactional(
 
   if (error) {
     console.error("Error hard deleting orders transactionally:", error);
-
-    if (error.code === "PGRST202") {
-      return createDeleteFailureResult(
-        "Fungsi penghapusan permanen belum tersedia di database. Jalankan migration terbaru terlebih dahulu."
-      );
-    }
-
     throw error;
   }
 
@@ -202,24 +189,20 @@ export async function getOrdersTotalCount(): Promise<number> {
   return count ?? 0;
 }
 
-export async function getOrderById(id: string): Promise<OrderWithVoucher | null> {
-  await requireAdminPermission(AdminPermission.ORDERS_VIEW);
+const ORDER_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UPDATABLE_PAYMENT_STATUSES: readonly PaymentStatus[] = [
+  "PENDING",
+  "COMPLETED",
+  "FAILED",
+  "REFUNDED",
+];
 
-  const supabase = getAdminClient();
-  const { data, error } = await supabase
-    .from("orders")
-    .select(ORDER_VOUCHER_SELECT)
-    .eq("id", id)
-    .single();
-
-  if (error) {
-    console.error("Error fetching order:", error);
-    return null;
-  }
-
-  return data as OrderWithVoucher;
-}
-
+/**
+ * Manually set an order's payment status (admin "Tandai lunas").
+ * Inputs come straight from the client, so the id and status are validated
+ * here after the permission check.
+ */
 export async function updateOrderStatus(
   id: string,
   status: PaymentStatus
@@ -227,6 +210,14 @@ export async function updateOrderStatus(
   const access = await requireAdminPermission(
     AdminPermission.ORDERS_UPDATE_PAYMENT_STATUS
   );
+
+  if (
+    typeof id !== "string" ||
+    !ORDER_ID_PATTERN.test(id) ||
+    !UPDATABLE_PAYMENT_STATUSES.includes(status)
+  ) {
+    return false;
+  }
 
   const supabase = getAdminClient();
   const { error } = await supabase
@@ -245,7 +236,7 @@ export async function updateOrderStatus(
     details: { status },
   });
 
-  revalidateTag("dashboard-stats", "max");
+  revalidateOrderAdminData();
   return true;
 }
 
@@ -292,144 +283,4 @@ export async function clearAllOrdersHard(): Promise<DestructiveOrderActionResult
   }
 
   return result;
-}
-
-export async function getOrderStats(): Promise<{
-  totalRevenue: number;
-  totalOrders: number;
-  completedOrders: number;
-  pendingOrders: number;
-}> {
-  await requireAdminPermission(AdminPermission.ORDERS_VIEW);
-
-  const supabase = getAdminClient();
-  const { data, error } = await supabase
-    .from("orders")
-    .select("total_amount, payment_status");
-
-  if (error || !data) {
-    return {
-      totalRevenue: 0,
-      totalOrders: 0,
-      completedOrders: 0,
-      pendingOrders: 0,
-    };
-  }
-
-  const completedOrders = data.filter((item) => item.payment_status === "COMPLETED");
-  const pendingOrders = data.filter((item) => item.payment_status === "PENDING");
-
-  return {
-    totalRevenue: completedOrders.reduce((sum, item) => sum + item.total_amount, 0),
-    totalOrders: data.length,
-    completedOrders: completedOrders.length,
-    pendingOrders: pendingOrders.length,
-  };
-}
-
-export async function getOrderByPaymentOrderId(
-  paymentOrderId: string
-): Promise<OrderWithService | null> {
-  const supabase = getAdminClient();
-  const { data, error } = await supabase
-    .from("orders")
-    .select("*, services(*)")
-    .eq("payment_order_id", paymentOrderId)
-    .single();
-
-  if (error) {
-    console.error("Error fetching order by payment order ID:", error);
-    return null;
-  }
-
-  return data as OrderWithService;
-}
-
-export async function getOrderByTransactionId(
-  transactionId: string
-): Promise<OrderWithService | null> {
-  const supabase = getAdminClient();
-  const { data, error } = await supabase
-    .from("orders")
-    .select("*, services(*)")
-    .eq("payment_transaction_id", transactionId)
-    .single();
-
-  if (error) {
-    console.error("Error fetching order by transaction ID:", error);
-    return null;
-  }
-
-  return data as OrderWithService;
-}
-
-export async function getOrderByScalevOrderPk(scalevOrderPk: string): Promise<OrderWithService | null> {
-  const supabase = getAdminClient();
-  const { data, error } = await supabase
-    .from("orders")
-    .select("*, services(*)")
-    .eq("scalev_order_pk", scalevOrderPk)
-    .single();
-
-  if (error) {
-    console.error("Error fetching order by Scalev order pk:", error);
-    return null;
-  }
-
-  return data as OrderWithService;
-}
-
-export async function getOrderByScalevPgReferenceId(
-  pgReferenceId: string
-): Promise<OrderWithService | null> {
-  const supabase = getAdminClient();
-  const { data, error } = await supabase
-    .from("orders")
-    .select("*, services(*)")
-    .eq("scalev_pg_reference_id", pgReferenceId)
-    .single();
-
-  if (error) {
-    console.error("Error fetching order by Scalev pg reference:", error);
-    return null;
-  }
-
-  return data as OrderWithService;
-}
-
-export async function getOrderByScalevOrderId(
-  scalevOrderId: string
-): Promise<OrderWithService | null> {
-  const supabase = getAdminClient();
-  const { data, error } = await supabase
-    .from("orders")
-    .select("*, services(*)")
-    .eq("scalev_order_id", scalevOrderId)
-    .single();
-
-  if (error) {
-    console.error("Error fetching order by Scalev order id:", error);
-    return null;
-  }
-
-  return data as OrderWithService;
-}
-
-export async function getOrderItemsByOrderId(
-  orderId: string
-): Promise<OrderItemWithService[]> {
-  const supabase = getAdminClient();
-  const { data, error } = await supabase
-    .from("order_items")
-    .select("*, services(*), vouchers:vouchers!order_items_voucher_id_fkey(*)")
-    .eq("order_id", orderId)
-    .order("sort_order", { ascending: true })
-    .order("created_at", { ascending: true });
-
-  if (error) {
-    console.error("Error fetching order items:", error);
-    return [];
-  }
-
-  return (data as OrderItemWithService[]) || [];
 }

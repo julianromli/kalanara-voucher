@@ -1,6 +1,9 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
+import { tryAppUrl } from "@/lib/app-url";
+import { canonicalEmailAddress } from "@/lib/email-address";
+import { normalizeIndonesianPhone } from "@/lib/phone";
 
 const GRAPH_API_VERSION = "v21.0";
 const REQUEST_TIMEOUT_MS = 3000;
@@ -25,21 +28,6 @@ function sha256(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
-export function normalizeEmail(email: string): string | null {
-  const normalized = email.trim().toLowerCase();
-  return normalized.includes("@") ? normalized : null;
-}
-
-/** Meta wants digits only with the country code: 0812… and +62812… become 62812…. */
-export function normalizeIndonesianPhone(phone: string): string | null {
-  const digits = phone.replace(/\D/g, "");
-  if (!digits) return null;
-  if (digits.startsWith("62")) return digits;
-  if (digits.startsWith("0")) return `62${digits.slice(1)}`;
-  if (digits.startsWith("8")) return `62${digits}`;
-  return digits;
-}
-
 function toEventTime(value: string | null | undefined, now: Date): number {
   const parsed = value ? Date.parse(value) : Number.NaN;
   const nowSeconds = Math.floor(now.getTime() / 1000);
@@ -49,9 +37,10 @@ function toEventTime(value: string | null | undefined, now: Date): number {
 }
 
 export function buildMetaPurchaseEvent(order: MetaPurchaseOrder, now = new Date()) {
-  const email = normalizeEmail(order.customer_email);
+  // Meta wants a lowercased address and digits with the country code.
+  const email = canonicalEmailAddress(order.customer_email);
   const phone = normalizeIndonesianPhone(order.customer_phone);
-  const siteUrl = process.env.NEXT_PUBLIC_APP_URL || DEFAULT_SITE_URL;
+  const siteUrl = tryAppUrl() || DEFAULT_SITE_URL;
 
   return {
     event_name: "Purchase",
@@ -62,7 +51,7 @@ export function buildMetaPurchaseEvent(order: MetaPurchaseOrder, now = new Date(
     action_source: "website",
     event_source_url: siteUrl,
     user_data: {
-      ...(email ? { em: [sha256(email)] } : {}),
+      ...(email.includes("@") ? { em: [sha256(email)] } : {}),
       ...(phone ? { ph: [sha256(phone)] } : {}),
       external_id: [sha256(order.id)],
     },
@@ -96,12 +85,12 @@ export async function sendMetaPurchaseEvent(
 
   const pixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID || DEFAULT_PIXEL_ID;
   const testEventCode = process.env.META_CAPI_TEST_EVENT_CODE;
-  const body = {
-    data: [buildMetaPurchaseEvent(order)],
-    ...(testEventCode ? { test_event_code: testEventCode } : {}),
-  };
 
   try {
+    const body = {
+      data: [buildMetaPurchaseEvent(order)],
+      ...(testEventCode ? { test_event_code: testEventCode } : {}),
+    };
     const response = await fetchImpl(
       `https://graph.facebook.com/${GRAPH_API_VERSION}/${pixelId}/events?access_token=${encodeURIComponent(accessToken)}`,
       {

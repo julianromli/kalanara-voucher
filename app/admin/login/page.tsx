@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useActionState, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Image from "next/image";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -11,15 +11,13 @@ import {
   Loading03Icon,
   Leaf01Icon,
 } from "@hugeicons/core-free-icons";
-import { useAuth } from "@/context/AuthContext";
-import { useToast } from "@/context/ToastContext";
-import { AdminLoginSkeleton } from "@/components/admin/admin-skeletons";
+import { login, type LoginFormState } from "@/lib/actions/auth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
+
+const INITIAL_LOGIN_STATE: LoginFormState = { error: null, email: "" };
 
 function getLoginNotice(authError: string | null) {
-
   switch (authError) {
     case "invite_invalid":
       return "Link undangan sudah tidak valid atau sudah kedaluwarsa. Minta super admin mengirim ulang undangan.";
@@ -30,53 +28,17 @@ function getLoginNotice(authError: string | null) {
   }
 }
 
+// Signed-in admins are redirected by app/admin/login/layout.tsx before this
+// page renders; a successful sign-in redirects from the `login` server action.
 export default function AdminLoginPage() {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const { login, isAuthenticated, isLoading: authLoading } = useAuth();
-  const { showToast } = useToast();
-
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [state, formAction, isSubmitting] = useActionState(
+    login,
+    INITIAL_LOGIN_STATE,
+  );
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState("");
   const notice = getLoginNotice(searchParams.get("error"));
-
-  // Redirect if already authenticated
-  useEffect(() => {
-    if (!authLoading && isAuthenticated) {
-      router.push("/admin/dashboard");
-    }
-  }, [isAuthenticated, authLoading, router]);
-
-  if (authLoading) {
-    return <AdminLoginSkeleton />;
-  }
-
-  // Don't render form if authenticated (redirect in progress)
-  if (isAuthenticated) {
-    return null;
-  }
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setIsSubmitting(true);
-
-    const result = await login(email, password);
-
-    if (result.success) {
-      showToast("Selamat datang kembali!", "success");
-      router.push("/admin/dashboard");
-    } else {
-      setError(result.error || "Login gagal");
-      showToast(result.error || "Login gagal", "error");
-    }
-
-    setIsSubmitting(false);
-  };
+  const error = state.error;
 
   return (
     <div className="flex min-h-screen">
@@ -106,7 +68,7 @@ export default function AdminLoginPage() {
           </div>
 
           {/* Login Form */}
-          <form onSubmit={handleSubmit} className="mt-10 space-y-5">
+          <form action={formAction} className="mt-10 space-y-5">
             <div
               className="rounded-lg border border-border bg-accent/30 px-4 py-3 text-sm text-muted-foreground"
             >
@@ -123,6 +85,7 @@ export default function AdminLoginPage() {
 
             {error && (
               <div
+                role="alert"
                 className="bg-destructive/10 text-destructive px-4 py-3 rounded-lg text-sm"
               >
                 {error}
@@ -144,9 +107,11 @@ export default function AdminLoginPage() {
                 />
                 <Input
                   id="email"
+                  name="email"
                   type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  // React resets the form after the action; the submitted
+                  // email comes back as the default value.
+                  defaultValue={state.email}
                   placeholder="admin@kalanaraspa.com"
                   className="pl-10 h-10 bg-background border-border ring-1 ring-border focus:ring-2 focus:ring-primary/20 focus:border-primary transition-[border-color,box-shadow]"
                   required
@@ -167,9 +132,8 @@ export default function AdminLoginPage() {
               <div className="relative">
                 <Input
                   id="password"
+                  name="password"
                   type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
                   placeholder="Masukkan password"
                   className="h-10 pr-10 bg-background border-border ring-1 ring-border focus:ring-2 focus:ring-primary/20 focus:border-primary transition-[border-color,box-shadow]"
                   required
@@ -190,25 +154,6 @@ export default function AdminLoginPage() {
                   )}
                 </button>
               </div>
-            </div>
-
-            {/* Remember Me */}
-            <div
-              className="flex items-center gap-2"
-            >
-              <Checkbox
-                id="remember"
-                checked={rememberMe}
-                onCheckedChange={(checked) => setRememberMe(checked as boolean)}
-                disabled={isSubmitting}
-                className="border-border data-[state=checked]:bg-primary data-[state=checked]:border-primary"
-              />
-              <label
-                htmlFor="remember"
-                className="text-sm font-medium text-muted-foreground cursor-pointer select-none"
-              >
-                Ingat saya selama 30 hari
-              </label>
             </div>
 
             {/* Submit Button */}
@@ -234,7 +179,7 @@ export default function AdminLoginPage() {
       <div className="relative hidden lg:block lg:w-2/3 overflow-hidden">
         <Image
           src="https://images.unsplash.com/photo-1600334089648-b0d9d3028eb2?w=1200&q=80"
-          alt="Spa atmosphere"
+          alt="Suasana spa Kalanara"
           fill
           className="object-cover"
           priority

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { act, render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ServicesClient } from "./services-client";
 import { ToastProvider } from "@/context/ToastContext";
@@ -26,8 +26,6 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/context/AuthContext", () => ({
   useAuth: () => ({
-    isAuthenticated: true,
-    isLoading: false,
     user: { email: "admin@kalanaraspa.com", role: authState.role },
   }),
 }));
@@ -239,7 +237,7 @@ describe("ServicesClient", () => {
     const manageCatBtn = screen.getByRole("button", { name: /Buka atau tutup kategori/i });
     await user.click(manageCatBtn);
 
-    const editBtns = await screen.findAllByTitle("Edit Kategori");
+    const editBtns = await screen.findAllByTitle("Ubah Kategori");
     await user.click(editBtns[0]); 
 
     const input = await screen.findByPlaceholderText(/Misal:/i);
@@ -362,46 +360,48 @@ describe("ServicesClient", () => {
 
   });
 
-  it("toggles service active state from the service card", async () => {
+  it("toggles service active state optimistically from the service card", async () => {
     const user = userEvent.setup();
     renderComponent();
 
     const { setServiceActiveState } = await import("@/lib/actions/services");
-    vi.mocked(setServiceActiveState).mockResolvedValue({
-      ...mockServices[0],
-      is_active: false,
-    });
+    let resolveToggle!: (value: ServiceWithCategory | null) => void;
+    vi.mocked(setServiceActiveState).mockReturnValue(
+      new Promise((resolve) => {
+        resolveToggle = resolve;
+      }),
+    );
 
     const toggleBtn = screen.getByRole("button", { name: /Nonaktifkan Balinese Lulur/i });
     await user.click(toggleBtn);
 
-    await waitFor(() => {
-      expect(setServiceActiveState).toHaveBeenCalledWith("test-id-1", false);
+    expect(setServiceActiveState).toHaveBeenCalledWith("test-id-1", false);
+    expect(await screen.findByText("Nonaktif")).toBeInTheDocument();
+    expect(screen.getByText("Menyinkronkan")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Aktifkan Balinese Lulur/i })).toBeDisabled();
+
+    await act(async () => {
+      resolveToggle({ ...mockServices[0], is_active: false });
     });
 
-    expect(await screen.findByText("Nonaktif")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Aktifkan Balinese Lulur/i })).toBeInTheDocument();
+    expect(await screen.findByText("Layanan berhasil dinonaktifkan.")).toBeInTheDocument();
   });
 
-  it("reactivates an inactive service from the service card", async () => {
+  it("reverts a service toggle when the server rejects it", async () => {
     const user = userEvent.setup();
     renderComponent([inactiveService]);
 
     const { setServiceActiveState } = await import("@/lib/actions/services");
-    vi.mocked(setServiceActiveState).mockResolvedValue({
-      ...inactiveService,
-      is_active: true,
-    });
+    vi.mocked(setServiceActiveState).mockResolvedValue(null);
 
-    const toggleBtn = screen.getByRole("button", { name: /Aktifkan Deep Sleep/i });
-    await user.click(toggleBtn);
+    await user.click(screen.getByRole("button", { name: /Aktifkan Deep Sleep/i }));
 
+    expect(setServiceActiveState).toHaveBeenCalledWith("test-id-2", true);
+    expect(await screen.findByText("Gagal mengubah status layanan.")).toBeInTheDocument();
     await waitFor(() => {
-      expect(setServiceActiveState).toHaveBeenCalledWith("test-id-2", true);
+      expect(screen.getByRole("button", { name: /Aktifkan Deep Sleep/i })).toBeEnabled();
     });
-
-    expect(await screen.findByText("Aktif")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Nonaktifkan Deep Sleep/i })).toBeInTheDocument();
+    expect(screen.getByText("Nonaktif")).toBeInTheDocument();
   });
 
   it("blocks creating a service when no image is uploaded", async () => {
@@ -415,7 +415,7 @@ describe("ServicesClient", () => {
     fireEvent.change(screen.getByLabelText("Nama Layanan *"), {
       target: { value: "Service Baru" },
     });
-    fireEvent.change(screen.getByLabelText(/Price \(IDR\) \*/), {
+    fireEvent.change(screen.getByLabelText(/Harga \(IDR\) \*/), {
       target: { value: "200000" },
     });
 
@@ -473,7 +473,7 @@ describe("ServicesClient", () => {
     fireEvent.change(screen.getByLabelText("Nama Layanan *"), {
       target: { value: "Service Baru" },
     });
-    fireEvent.change(screen.getByLabelText(/Price \(IDR\) \*/), {
+    fireEvent.change(screen.getByLabelText(/Harga \(IDR\) \*/), {
       target: { value: "200000" },
     });
 
@@ -496,7 +496,7 @@ describe("ServicesClient", () => {
 
   it("submits correct payload when creating and updating a service", async () => {
     const user = userEvent.setup();
-    renderComponent();
+    const view = renderComponent();
 
     // 1. CREATE SERVICE
     const addServiceBtn = screen.getByRole("button", { name: /Tambah Layanan/i });
@@ -506,7 +506,7 @@ describe("ServicesClient", () => {
     const nameInput = screen.getByLabelText("Nama Layanan *");
     fireEvent.change(nameInput, { target: { value: "New Facial Service" } });
 
-    const priceInput = screen.getByLabelText("Price (IDR) *");
+    const priceInput = screen.getByLabelText("Harga (IDR) *");
     fireEvent.change(priceInput, { target: { value: "150000" } });
 
     const durationInput = screen.getByLabelText("Durasi (menit) *");
@@ -587,6 +587,24 @@ describe("ServicesClient", () => {
         category_id: "cat-1"
       }));
     });
+
+    // The server action revalidates /admin/services; simulate the fresh props.
+    view.rerender(
+      <ToastProvider>
+        <ServicesClient
+          initialServices={[
+            {
+              ...mockServices[0],
+              category_id: "cat-1",
+              category: "BODY_TREATMENT",
+              category_relation: mockCategories[0],
+            },
+          ]}
+          initialCategories={mockCategories}
+        />
+      </ToastProvider>
+    );
+
     // 3. UPDATE SERVICE TO CUSTOM CATEGORY
     const editBtnsAgain = screen.getAllByRole("button", { name: /Ubah Balinese Lulur/i });
     await user.click(editBtnsAgain[0]);

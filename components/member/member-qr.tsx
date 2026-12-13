@@ -1,5 +1,5 @@
-"use client";
-
+// No "use client": react-qr-code is hook-free, so the SVG renders on the
+// server for the member card and inside client components elsewhere.
 import QRCode from "react-qr-code";
 import { cn } from "@/lib/utils";
 

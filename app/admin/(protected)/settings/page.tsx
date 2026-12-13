@@ -6,12 +6,6 @@ import {
   resolveLoadedVoucherExpirationDays,
 } from "@/lib/payment/voucher-expiry";
 
-const mockSettings = {
-  businessHours: { start: "09:00", end: "18:00" },
-  emailTemplates: { confirmation: "Default confirmation template" },
-  paymentMethods: ["BANK_TRANSFER", "E_WALLET"],
-};
-
 export default async function AdminSettingsPage() {
   await requireAdminRouteAccess("/admin/settings");
 
@@ -32,10 +26,7 @@ export default async function AdminSettingsPage() {
 
   return (
     <SettingsClient
-      initialSettings={{
-        ...mockSettings,
-        voucherExpiration,
-      }}
+      initialVoucherExpiration={voucherExpiration}
       voucherExpirationLoadError={voucherExpirationLoadError}
     />
   );
