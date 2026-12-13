@@ -8,7 +8,7 @@ const { requireMock, membersMock, stampsMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/membership/admin-data", () => ({
-  loadMemberListData: membersMock,
+  loadMemberListRows: membersMock,
   loadStampLogRows: stampsMock,
 }));
 
@@ -68,11 +68,10 @@ describe("GET /api/admin/members/export", () => {
   });
 
   test("downloads the filtered member list as CSV", async () => {
-    membersMock.mockResolvedValue({
-      rows: [member, { ...member, id: "m2", name: "Diar", effectiveTier: 2 }],
-      milestones: [5],
-    });
-    const response = await GET(get("type=members&tier=0"));
+    // Search and tier run in the database (list_admin_members).
+    membersMock.mockResolvedValue([member]);
+    const response = await GET(get("type=members&tier=0&q=nan"));
+    expect(membersMock).toHaveBeenCalledWith("nan", "0");
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/csv");
     expect(response.headers.get("content-disposition")).toMatch(/attachment; filename="kalanara-member-\d{4}-\d{2}-\d{2}\.csv"/);

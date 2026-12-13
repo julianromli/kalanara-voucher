@@ -5,10 +5,9 @@ import {
   logAdminAudit,
   requireAdminPermission,
 } from "@/lib/auth/admin-rbac-server";
-import { loadMemberListData, loadStampLogRows } from "@/lib/membership/admin-data";
+import { loadMemberListRows, loadStampLogRows } from "@/lib/membership/admin-data";
 import { csvFileName } from "@/lib/membership/csv";
 import { jakartaDateISO } from "@/lib/membership/format";
-import { filterMemberList } from "@/lib/membership/list";
 import {
   filterStampLog,
   memberListCsv,
@@ -45,9 +44,8 @@ export async function GET(request: NextRequest) {
       const query = (params.get("q") ?? "").trim();
       const tierParam = params.get("tier") ?? "all";
       const tier = TIERS.has(tierParam) ? tierParam : "all";
-      const data = await loadMemberListData();
-      if (!data) return NextResponse.json({ status: "error" }, { status: 500 });
-      const rows = filterMemberList(data.rows, { query, tier });
+      const rows = await loadMemberListRows(query, tier);
+      if (!rows) return NextResponse.json({ status: "error" }, { status: 500 });
       logAdminAudit(access, {
         action: "members.export",
         details: { type, count: rows.length, query: query || null, tier },

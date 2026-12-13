@@ -1,11 +1,11 @@
 import "server-only";
 
-import { jakartaDateISO } from "@/lib/membership/format";
-import { addDays } from "@/lib/membership/rules";
+import { ADMIN_PAGE_SIZE, buildAdminPage, type AdminPage } from "@/lib/actions/admin-pagination";
 import {
-  buildMemberListRow,
-  configuredRewardMilestones,
-  type MemberListRecord,
+  FREQUENT_VISITOR_LIMIT,
+  NEAR_REWARD_LIMIT,
+  memberListSearchTerms,
+  type MemberFollowUpGroups,
   type MemberListRow,
 } from "@/lib/membership/list";
 import {
@@ -19,102 +19,88 @@ import { fetchAllRows } from "@/lib/supabase/fetch-all-rows";
 // Loaders shared by the member server actions and the CSV export route.
 // Callers check admin permission first; these read with the service role.
 
-export interface MemberListData {
-  rows: MemberListRow[];
-  milestones: number[];
+type MemberListDbRow = {
+  id: string;
+  name: string;
+  phone: string;
+  effective_tier: number;
+  stamp_count: number;
+  last_visit_at: string | null;
+  created_at: string;
+  next_milestone: number | null;
+  next_reward_name: string | null;
+  wa_consent: boolean;
+};
+
+function toMemberListRow(row: MemberListDbRow): MemberListRow {
+  return {
+    id: row.id,
+    name: row.name,
+    phone: row.phone,
+    effectiveTier: row.effective_tier,
+    stampCount: row.stamp_count,
+    lastVisitAt: row.last_visit_at,
+    createdAt: row.created_at,
+    nextMilestone: row.next_milestone,
+    nextRewardName: row.next_reward_name,
+    waConsent: row.wa_consent,
+  };
 }
 
-export async function loadMemberListData(): Promise<MemberListData | null> {
-  const supabase = getAdminClient();
-  const today = jakartaDateISO();
-  const [membersResult, stampsResult, rewardsResult, claimsResult] = await Promise.all([
-    fetchAllRows<{
-      id: string;
-      name: string;
-      phone: string;
-      created_at: string;
-      base_tier: number;
-      cycle_start: string;
-      wa_consent: boolean | null;
-    }>(() => supabase.from("members").select("id, name, phone, created_at, base_tier, cycle_start, wa_consent")),
-    // Voided stamps never count toward the total, the tier or the last visit
-    // (buildMemberListRow skips them), so leave them in the database. Older
-    // periods still load: the last visit and the period rollover need them.
-    fetchAllRows<{
-      member_id: string;
-      cycle_start: string;
-      visit_date: string;
-      created_at: string;
-    }>(() =>
-      supabase
-        .from("member_stamps")
-        .select("id, member_id, cycle_start, visit_date, created_at")
-        .is("voided_at", null),
-    ),
-    supabase.from("member_rewards").select("milestone, name").order("milestone"),
-    // Only claims in the member's current period count. That period started
-    // less than 12 months (at most 366 days) ago, so older claims never match.
-    fetchAllRows<{ member_id: string; cycle_start: string; milestone: number }>(() =>
-      supabase
-        .from("member_reward_claims")
-        .select("id, member_id, cycle_start, milestone")
-        .gte("cycle_start", addDays(today, -366)),
-    ),
-  ]);
-  if (membersResult.error || stampsResult.error || rewardsResult.error || claimsResult.error) {
+/**
+ * Members matching the search, sorted (last visit, then join date) and paged
+ * in the database by list_admin_members (migration 042). Tier, stamp count and
+ * next reward follow the same period roll-over as the member summary.
+ * `tier` is "all" or "0".."3"; pageSize null returns every match (CSV export).
+ */
+async function queryMemberList(query: string, tier: string, page: number, pageSize: number | null) {
+  const terms = memberListSearchTerms(query);
+  const tierNumber = tier === "all" ? null : Number(tier);
+  const { data, error } = await getAdminClient().rpc("list_admin_members", {
+    p_query: terms.query,
+    p_phone_exact: terms.phoneExact,
+    p_phone_fragments: terms.phoneFragments,
+    p_tier: Number.isInteger(tierNumber) ? tierNumber : null,
+    p_page: page,
+    p_page_size: pageSize,
+  });
+  if (error) {
+    console.error("[members] list_admin_members failed:", error);
     return null;
   }
-  const members = membersResult.data;
-  const stamps = stampsResult.data;
-  const rewards = rewardsResult.data;
+  return data ?? [];
+}
 
-  const stampsByMember = new Map<string, MemberListRecord["stamps"]>();
-  for (const stamp of stamps ?? []) {
-    const visitAt =
-      (typeof stamp.created_at === "string" && stamp.created_at) ||
-      (typeof stamp.visit_date === "string" && stamp.visit_date) ||
-      "";
-    if (!visitAt) continue;
-    const list = stampsByMember.get(stamp.member_id) ?? [];
-    list.push({
-      cycleStart: stamp.cycle_start,
-      visitAt,
-      voided: false,
-    });
-    stampsByMember.set(stamp.member_id, list);
-  }
+export async function loadMemberListPage(input: {
+  query: string;
+  tier: string;
+  page: number;
+}): Promise<AdminPage<MemberListRow> | null> {
+  const rows = await queryMemberList(input.query, input.tier, input.page, ADMIN_PAGE_SIZE);
+  if (!rows) return null;
+  return buildAdminPage(rows.map(toMemberListRow), rows[0]?.page ?? 1, Number(rows[0]?.total_count ?? 0));
+}
 
-  const claimsByMember = new Map<string, NonNullable<MemberListRecord["claims"]>>();
-  for (const claim of claimsResult.data ?? []) {
-    const list = claimsByMember.get(claim.member_id) ?? [];
-    list.push({ cycleStart: claim.cycle_start, milestone: claim.milestone });
-    claimsByMember.set(claim.member_id, list);
-  }
+export async function loadMemberListRows(query: string, tier: string): Promise<MemberListRow[] | null> {
+  const rows = await queryMemberList(query, tier, 1, null);
+  return rows ? rows.map(toMemberListRow) : null;
+}
 
-  const rewardNames = new Map<number, string>();
-  for (const reward of rewards ?? []) {
-    const name = (reward.name ?? "").trim();
-    if (name) rewardNames.set(reward.milestone, name);
+/** The "Siap follow up" groups (list_admin_member_follow_up, migration 042). */
+export async function loadMemberFollowUp(): Promise<MemberFollowUpGroups | null> {
+  const { data, error } = await getAdminClient().rpc("list_admin_member_follow_up", {
+    p_near_limit: NEAR_REWARD_LIMIT,
+    p_frequent_limit: FREQUENT_VISITOR_LIMIT,
+  });
+  if (error) {
+    console.error("[members] list_admin_member_follow_up failed:", error);
+    return null;
   }
-  const milestones = configuredRewardMilestones(rewards ?? []);
-  const rows = (members ?? []).map((member) =>
-    buildMemberListRow(
-      {
-        id: member.id,
-        name: member.name,
-        phone: member.phone,
-        createdAt: member.created_at,
-        baseTier: member.base_tier,
-        cycleStart: member.cycle_start,
-        waConsent: member.wa_consent === true,
-        stamps: stampsByMember.get(member.id) ?? [],
-        claims: claimsByMember.get(member.id) ?? [],
-      },
-      today,
-      rewardNames,
-    ),
-  );
-  return { rows, milestones };
+  const rows = data ?? [];
+  return {
+    nearReward: rows.filter((row) => row.follow_up_group === "near").map(toMemberListRow),
+    frequent: rows.filter((row) => row.follow_up_group === "frequent").map(toMemberListRow),
+  };
 }
 
 /**

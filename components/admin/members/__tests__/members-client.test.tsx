@@ -623,7 +623,6 @@ describe("MembersClient directory", () => {
             status: "ok",
             page: buildAdminPage([rina, dinda], 1, 2),
             followUp: { nearReward: [rina], frequent: [dinda] },
-            milestones: [5, 10],
           }}
           services={[{ id: SERVICE_ID, name: "Body Massage", duration: 60 }]}
         />
@@ -650,7 +649,6 @@ describe("MembersClient directory", () => {
             status: "ok",
             page: buildAdminPage([rina], 1, 1),
             followUp: { nearReward: [rina], frequent: [] },
-            milestones: [5],
           }}
           services={[{ id: SERVICE_ID, name: "Body Massage", duration: 60 }]}
         />

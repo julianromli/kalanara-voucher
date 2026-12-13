@@ -38,7 +38,7 @@ function renderMembers(
   return render(
     <MemberDirectory
       view="members"
-      members={{ status: "ok", page, followUp, milestones: [10] }}
+      members={{ status: "ok", page, followUp }}
       stamps={null}
       onSelect={vi.fn()}
     />,

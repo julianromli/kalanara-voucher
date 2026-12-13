@@ -14,12 +14,7 @@ import {
   type FollowupTemplateStage,
 } from "@/lib/membership/templates";
 import { memberCardUrl, signupPageUrl, tokenTail, tryAppBaseUrl } from "@/lib/membership/urls";
-import {
-  filterMemberList,
-  paginateMemberList,
-  pickFollowUpMembers,
-  type MemberListRow,
-} from "@/lib/membership/list";
+import type { MemberListRow } from "@/lib/membership/list";
 import { nextUnclaimedMilestone } from "@/lib/membership/copy";
 import { firstName, jakartaDateISO } from "@/lib/membership/format";
 import {
@@ -34,7 +29,11 @@ import {
   requireAdminPermission,
 } from "@/lib/auth/admin-rbac-server";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { loadMemberListData, loadStampLogRows } from "@/lib/membership/admin-data";
+import {
+  loadMemberFollowUp,
+  loadMemberListPage,
+  loadStampLogRows,
+} from "@/lib/membership/admin-data";
 import {
   filterStampLog,
   isCalendarDay,
@@ -180,9 +179,8 @@ export interface ListMembersInput {
 
 export interface ListMembersResult {
   status: "ok";
-  page: ReturnType<typeof paginateMemberList>;
+  page: AdminPage<MemberListRow>;
   followUp: { nearReward: MemberListRow[]; frequent: MemberListRow[] };
-  milestones: number[];
 }
 
 const EMPTY_FOLLOW_UP: ListMembersResult["followUp"] = { nearReward: [], frequent: [] };
@@ -191,19 +189,16 @@ export async function listMembers(
   input: ListMembersInput = {},
 ): Promise<ListMembersResult | MemberActionError> {
   await requireAdminPermission(AdminPermission.MEMBERS_OPERATE);
-  const data = await loadMemberListData();
-  if (!data) return failure();
-  const { rows, milestones } = data;
   const query = (input.query ?? "").trim();
   const tier = input.tier ?? "all";
   // The directory shows "Siap follow up" only on the unfiltered list.
   const showFollowUp = !query && tier === "all";
-  return {
-    status: "ok",
-    page: paginateMemberList(filterMemberList(rows, { query, tier }), input.page ?? 1),
-    followUp: showFollowUp ? pickFollowUpMembers(rows, milestones) : EMPTY_FOLLOW_UP,
-    milestones,
-  };
+  const [page, followUp] = await Promise.all([
+    loadMemberListPage({ query, tier, page: input.page ?? 1 }),
+    showFollowUp ? loadMemberFollowUp() : EMPTY_FOLLOW_UP,
+  ]);
+  if (!page || !followUp) return failure();
+  return { status: "ok", page, followUp };
 }
 
 export interface ListStampLogInput {

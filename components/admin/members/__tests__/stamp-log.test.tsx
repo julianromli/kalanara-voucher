@@ -52,7 +52,6 @@ function renderMembers(onSelect = vi.fn()) {
         status: "ok",
         page: buildAdminPage([member], 1, 1),
         followUp: { nearReward: [], frequent: [] },
-        milestones: [5],
       }}
       stamps={null}
       onSelect={onSelect}

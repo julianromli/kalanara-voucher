@@ -492,320 +492,112 @@ describe("listMembers", () => {
     requireAdminPermissionMock.mockResolvedValue(access);
   });
 
-  function mockListTables(tables: Record<string, { data: unknown; error: unknown }>) {
-    const ranges: Record<string, Array<[number, number]>> = {};
-    const tableFilters: Record<string, Array<[string, string, unknown]>> = {};
-    const from = vi.fn((name: string) => {
-      const result = tables[name] ?? { data: [], error: null };
-      if (name === "member_rewards") {
-        return {
-          select: () => ({
-            order: async () => result,
-          }),
-        };
-      }
-      const rows = Array.isArray(result.data) ? result.data : [];
-      const filters: Array<[string, string, unknown]> = [];
-      tableFilters[name] = filters;
-      const builder = {
-        is: (column: string, value: unknown) => {
-          filters.push(["is", column, value]);
-          return builder;
-        },
-        gte: (column: string, value: unknown) => {
-          filters.push(["gte", column, value]);
-          return builder;
-        },
-        order: () => ({
-          range: (start: number, end: number) => {
-            ranges[name] = ranges[name] ?? [];
-            ranges[name].push([start, end]);
-            if (result.error) return Promise.resolve({ data: null, error: result.error });
-            // Apply the filters like PostgREST would.
-            const matching = rows.filter((row) =>
-              filters.every(([op, column, value]) => {
-                const cell = (row as Record<string, unknown>)[column];
-                if (op === "is") return (cell ?? null) === value;
-                return String(cell) >= String(value);
-              }),
-            );
-            return Promise.resolve({ data: matching.slice(start, end + 1), error: null });
-          },
-        }),
-      };
-      return { select: () => builder };
+  const dbRow = (overrides: Record<string, unknown> = {}) => ({
+    id: "22222222-2222-4222-8222-222222222222",
+    name: "Dinda Salsabilla",
+    phone: "6282212347221",
+    effective_tier: 0,
+    stamp_count: 9,
+    last_visit_at: "2026-09-01T04:00:00+00:00",
+    created_at: "2026-01-10T03:00:00+00:00",
+    next_milestone: 10,
+    next_reward_name: "Treatment gratis",
+    wa_consent: true,
+    ...overrides,
+  });
+
+  function mockListRpc(results: {
+    list?: { data: unknown; error: unknown };
+    followUp?: { data: unknown; error: unknown };
+  }) {
+    const rpc = vi.fn(async (name: string) => {
+      if (name === "list_admin_members") return results.list ?? { data: [], error: null };
+      if (name === "list_admin_member_follow_up") return results.followUp ?? { data: [], error: null };
+      return { data: null, error: { message: `unexpected ${name}` } };
     });
-    mockClient(vi.fn(), from);
-    return { from, ranges, tableFilters };
+    mockClient(rpc);
+    return rpc;
   }
 
-  test("requires MEMBERS_OPERATE and flags a member one stamp short of a named reward", async () => {
-    mockListTables({
-      members: {
+  test("requires MEMBERS_OPERATE and maps the database page and follow-up groups", async () => {
+    const rpc = mockListRpc({
+      list: { data: [{ ...dbRow(), total_count: 26, page: 2 }], error: null },
+      followUp: {
         data: [
-          {
-            id: "22222222-2222-4222-8222-222222222222",
-            name: "Dinda Salsabilla",
-            phone: "6282212347221",
-            created_at: "2026-01-10T03:00:00Z",
-            base_tier: 0,
-            cycle_start: "2026-01-10",
-          },
-        ],
-        error: null,
-      },
-      member_stamps: {
-        data: Array.from({ length: 9 }, (_, index) => ({
-          member_id: "22222222-2222-4222-8222-222222222222",
-          cycle_start: "2026-01-10",
-          visit_date: `2026-0${Math.min(index + 2, 9)}-01`,
-          created_at: `2026-0${Math.min(index + 2, 9)}-01T04:00:00Z`,
-          voided_at: null,
-        })),
-        error: null,
-      },
-      member_rewards: {
-        data: [
-          { milestone: 5, name: "" },
-          { milestone: 10, name: "Treatment gratis" },
+          { follow_up_group: "near", ...dbRow() },
+          { follow_up_group: "frequent", ...dbRow({ id: "33333333-3333-4333-8333-333333333333", name: "Rina" }) },
         ],
         error: null,
       },
     });
 
-    const result = await listMembers();
+    const result = await listMembers({ page: 2 });
 
     expect(requireAdminPermissionMock).toHaveBeenCalledWith(AdminPermission.MEMBERS_OPERATE);
-    expect(result.status).toBe("ok");
+    expect(rpc).toHaveBeenCalledWith("list_admin_members", {
+      p_query: "",
+      p_phone_exact: null,
+      p_phone_fragments: [],
+      p_tier: null,
+      p_page: 2,
+      p_page_size: 25,
+    });
+    expect(rpc).toHaveBeenCalledWith("list_admin_member_follow_up", {
+      p_near_limit: 8,
+      p_frequent_limit: 5,
+    });
+    expect(result).toEqual({
+      status: "ok",
+      page: expect.objectContaining({ page: 2, pageSize: 25, totalCount: 26, totalPages: 2 }),
+      followUp: {
+        nearReward: [expect.objectContaining({ name: "Dinda Salsabilla", stampCount: 9, nextRewardName: "Treatment gratis" })],
+        frequent: [expect.objectContaining({ name: "Rina" })],
+      },
+    });
     if (result.status !== "ok") return;
-    expect(result.milestones).toEqual([10]);
-    expect(result.followUp.nearReward).toHaveLength(1);
-    expect(result.followUp.nearReward[0]?.stampCount).toBe(9);
-    expect(result.followUp.nearReward[0]?.nextRewardName).toBe("Treatment gratis");
-    expect(result.page.totalCount).toBe(1);
-    expect(result.page.rows[0]?.phone).toBe("6282212347221");
-  });
-
-  test("does not flag a member for a reward already claimed this period", async () => {
-    const memberId = "22222222-2222-4222-8222-222222222222";
-    const { from } = mockListTables({
-      members: {
-        data: [
-          {
-            id: memberId,
-            name: "Dinda Salsabilla",
-            phone: "6282212347221",
-            created_at: "2026-01-10T03:00:00Z",
-            base_tier: 0,
-            cycle_start: "2026-01-10",
-          },
-        ],
-        error: null,
-      },
-      // 10 stamps, one voided after the 10× reward was claimed: 9 count.
-      member_stamps: {
-        data: Array.from({ length: 10 }, (_, index) => ({
-          member_id: memberId,
-          cycle_start: "2026-01-10",
-          visit_date: `2026-0${Math.min(index + 2, 9)}-01`,
-          created_at: `2026-0${Math.min(index + 2, 9)}-01T04:00:00Z`,
-          voided_at: index === 0 ? "2026-11-20T04:00:00Z" : null,
-        })),
-        error: null,
-      },
-      member_rewards: {
-        data: [
-          { milestone: 10, name: "Treatment gratis" },
-          { milestone: 20, name: "Facial" },
-        ],
-        error: null,
-      },
-      member_reward_claims: {
-        data: [{ id: "c1", member_id: memberId, cycle_start: "2026-01-10", milestone: 10 }],
-        error: null,
-      },
+    expect(result.page.rows[0]).toEqual({
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Dinda Salsabilla",
+      phone: "6282212347221",
+      effectiveTier: 0,
+      stampCount: 9,
+      lastVisitAt: "2026-09-01T04:00:00+00:00",
+      createdAt: "2026-01-10T03:00:00+00:00",
+      nextMilestone: 10,
+      nextRewardName: "Treatment gratis",
+      waConsent: true,
     });
-
-    const result = await listMembers();
-
-    expect(from).toHaveBeenCalledWith("member_reward_claims");
-    expect(result.status).toBe("ok");
-    if (result.status !== "ok") return;
-    expect(result.followUp.nearReward).toHaveLength(0);
-    expect(result.page.rows[0]?.stampCount).toBe(9);
-    expect(result.page.rows[0]?.nextRewardName).toBe("Facial");
   });
 
-  test("fails closed when reward claims cannot load", async () => {
-    mockListTables({ member_reward_claims: { data: null, error: { message: "boom" } } });
-    const result = await listMembers();
-    expect(result.status).toBe("error");
-  });
+  test("passes search terms and tier to the database and skips follow-up when filtered", async () => {
+    const rpc = mockListRpc({ list: { data: [], error: null } });
 
-  test("searches by name and ignores voided stamps", async () => {
-    mockListTables({
-      members: {
-        data: [
-          {
-            id: "22222222-2222-4222-8222-222222222222",
-            name: "Dinda Salsabilla",
-            phone: "6282212347221",
-            created_at: "2026-01-10T03:00:00Z",
-            base_tier: 0,
-            cycle_start: "2026-01-10",
-          },
-          {
-            id: "33333333-3333-4333-8333-333333333333",
-            name: "Rina Maharani",
-            phone: "6281234564471",
-            created_at: "2026-01-11T03:00:00Z",
-            base_tier: 0,
-            cycle_start: "2026-01-11",
-          },
-        ],
-        error: null,
-      },
-      member_stamps: {
-        data: [
-          {
-            member_id: "22222222-2222-4222-8222-222222222222",
-            cycle_start: "2026-01-10",
-            visit_date: "2026-02-01",
-            created_at: "2026-02-01T04:00:00Z",
-            voided_at: "2026-02-01T04:05:00Z",
-          },
-        ],
-        error: null,
-      },
-      member_rewards: { data: [], error: null },
+    const result = await listMembers({ query: " 0822-1234 ", tier: "2" });
+
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("list_admin_members", {
+      p_query: "0822-1234",
+      p_phone_exact: null,
+      p_phone_fragments: ["628221234", "08221234"],
+      p_tier: 2,
+      p_page: 1,
+      p_page_size: 25,
     });
-
-    const result = await listMembers({ query: "dinda" });
-    expect(result.status).toBe("ok");
-    if (result.status !== "ok") return;
-    expect(result.page.rows).toHaveLength(1);
-    expect(result.page.rows[0]?.name).toBe("Dinda Salsabilla");
-    expect(result.page.rows[0]?.stampCount).toBe(0);
+    expect(result).toEqual({
+      status: "ok",
+      page: expect.objectContaining({ rows: [], page: 1, totalCount: 0 }),
+      followUp: { nearReward: [], frequent: [] },
+    });
   });
 
-  test("pages past the Supabase 1000-row cap and keeps directory paging at 25", async () => {
-    const memberRows = Array.from({ length: 1001 }, (_, index) => ({
-      id: `member-${String(index).padStart(4, "0")}`,
-      name: index === 1000 ? "Zahra Unique" : `Member ${String(index).padStart(4, "0")}`,
-      phone: `62812${String(index).padStart(7, "0")}`,
-      created_at: new Date(Date.UTC(2026, 0, 1, 3, 0, 0) + index * 1000).toISOString(),
-      base_tier: 0,
-      cycle_start: "2026-01-01",
-    }));
-    const { ranges, tableFilters } = mockListTables({
-      members: { data: memberRows, error: null },
-      member_stamps: {
-        data: [
-          ...Array.from({ length: 992 }, (_, index) => ({
-            id: `stamp-void-${String(index).padStart(4, "0")}`,
-            member_id: "member-1000",
-            cycle_start: "2026-01-01",
-            visit_date: "2026-02-01",
-            created_at: "2026-02-01T04:00:00Z",
-            voided_at: "2026-02-01T04:05:00Z",
-          })),
-          ...Array.from({ length: 9 }, (_, index) => ({
-            id: `stamp-${index}`,
-            member_id: "member-1000",
-            cycle_start: "2026-01-01",
-            visit_date: `2026-0${Math.min(index + 2, 9)}-01`,
-            created_at: `2026-0${Math.min(index + 2, 9)}-01T04:00:00Z`,
-            voided_at: null,
-          })),
-        ],
-        error: null,
-      },
-      member_rewards: {
-        data: [{ milestone: 10, name: "Treatment gratis" }],
-        error: null,
-      },
-    });
+  test("fails closed when the list or the follow-up query errors", async () => {
+    mockListRpc({ list: { data: null, error: { message: "boom" } } });
+    expect(await listMembers()).toEqual({ status: "error" });
 
-    const first = await listMembers({ page: 1 });
-    expect(first.status).toBe("ok");
-    if (first.status !== "ok") return;
-    expect(ranges.members).toEqual([
-      [0, 999],
-      [1000, 1999],
-      [1001, 2000],
-    ]);
-    // Voided stamps stay in the database, so only the 9 live ones load.
-    expect(tableFilters.member_stamps).toEqual([["is", "voided_at", null]]);
-    expect(ranges.member_stamps).toEqual([
-      [0, 999],
-      [9, 1008],
-    ]);
-    expect(first.page.totalCount).toBe(1001);
-    expect(first.page.totalPages).toBe(41);
-    expect(first.page.pageSize).toBe(25);
-    expect(first.page.rows).toHaveLength(25);
-    expect(first.page.rows[0]?.name).toBe("Zahra Unique");
-    expect(first.followUp.nearReward.map((row) => row.name)).toContain("Zahra Unique");
-
-    const last = await listMembers({ page: 99 });
-    expect(last.status).toBe("ok");
-    if (last.status !== "ok") return;
-    expect(last.page.page).toBe(41);
-    expect(last.page.rows).toHaveLength(1);
-    expect(last.page.rows[0]?.name).toBe("Member 0000");
-
-    const search = await listMembers({ query: "Zahra Unique" });
-    expect(search.status).toBe("ok");
-    if (search.status !== "ok") return;
-    expect(search.page.totalCount).toBe(1);
-    expect(search.page.rows[0]?.name).toBe("Zahra Unique");
-    expect(search.page.rows[0]?.stampCount).toBe(9);
-  });
-
-  test("fails when a later members page errors", async () => {
-    const from = vi.fn((name: string) => {
-      if (name === "member_rewards") {
-        return { select: () => ({ order: async () => ({ data: [], error: null }) }) };
-      }
-      if (name === "member_stamps" || name === "member_reward_claims") {
-        const empty = {
-          is: () => empty,
-          gte: () => empty,
-          order: () => ({
-            range: async () => ({ data: [], error: null }),
-          }),
-        };
-        return { select: () => empty };
-      }
-      return {
-        select: () => ({
-          order: () => ({
-            range: async (start: number) => {
-              if (start === 0) {
-                return {
-                  data: Array.from({ length: 1000 }, (_, index) => ({
-                    id: `member-${index}`,
-                    name: `Member ${index}`,
-                    phone: `62812${String(index).padStart(7, "0")}`,
-                    created_at: "2026-01-01T03:00:00Z",
-                    base_tier: 0,
-                    cycle_start: "2026-01-01",
-                  })),
-                  error: null,
-                };
-              }
-              return { data: null, error: { message: "timeout" } };
-            },
-          }),
-        }),
-      };
-    });
-    mockClient(vi.fn(), from);
-    const result = await listMembers();
-    expect(result).toEqual({ status: "error" });
+    mockListRpc({ followUp: { data: null, error: { message: "boom" } } });
+    expect(await listMembers()).toEqual({ status: "error" });
   });
 });
-
 
 const MEMBER_ID = "22222222-2222-4222-8222-222222222222";
 
