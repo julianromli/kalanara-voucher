@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 import { PurchasesClient } from "@/components/admin/purchases-client";
 import { ToastProvider } from "@/context/ToastContext";
+import { updateOrderStatus } from "@/lib/actions/orders";
 import type { OrderWithVoucherItems } from "@/lib/database.types";
 
 const mocks = vi.hoisted(() => ({
@@ -22,10 +23,6 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(mocks.search),
 }));
 
-vi.mock("@/context/AuthContext", () => ({
-  useAuth: () => ({ isAuthenticated: true, isLoading: false }),
-}));
-
 vi.mock("@/components/admin/dashboard-header", () => ({
   DashboardHeader: () => <div data-testid="dashboard-header" />,
 }));
@@ -33,6 +30,11 @@ vi.mock("@/components/admin/dashboard-header", () => ({
 vi.mock("@/lib/actions/orders", () => ({
   deleteOrderHard: vi.fn(),
   clearAllOrdersHard: vi.fn(),
+  updateOrderStatus: vi.fn(),
+}));
+
+vi.mock("@/lib/actions/voucher-resend", () => ({
+  getVoucherDeliveryOverview: vi.fn(async () => ({ status: "ok", vouchers: [] })),
 }));
 
 describe("PurchasesClient", () => {
@@ -78,13 +80,15 @@ describe("PurchasesClient", () => {
     expect(screen.getByText("0 pembelian")).toBeInTheDocument();
   });
 
-  test("locks pagination during completion and leaves an emptied pending last page", async () => {
+  test("marks an order paid optimistically through the server action and locks pagination", async () => {
     const user = userEvent.setup();
-    let resolveFetch!: (response: { ok: boolean }) => void;
-    const fetchPromise = new Promise<{ ok: boolean }>((resolve) => {
-      resolveFetch = resolve;
-    });
-    vi.stubGlobal("fetch", vi.fn(() => fetchPromise));
+    let resolveUpdate!: (value: boolean) => void;
+    vi.mocked(updateOrderStatus).mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        resolveUpdate = resolve;
+      }),
+    );
+    vi.stubGlobal("fetch", vi.fn());
     mocks.search = "status=PENDING&page=2";
 
     const pendingOrder = {
@@ -130,17 +134,70 @@ describe("PurchasesClient", () => {
     await user.click(screen.getByRole("menuitem", { name: "Tandai lunas" }));
     await user.click(screen.getByRole("button", { name: "Ya, tandai lunas" }));
 
+    expect(updateOrderStatus).toHaveBeenCalledWith("order-1", "COMPLETED");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(screen.getByText("Lunas")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sebelumnya" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Berikutnya" })).toBeDisabled();
 
-    resolveFetch({ ok: true });
-
-    await waitFor(() => {
-      expect(mocks.replace).toHaveBeenCalledWith(
-        "/admin/purchases?status=PENDING",
-        { scroll: false }
-      );
+    await act(async () => {
+      resolveUpdate(true);
     });
-    expect(mocks.refresh).toHaveBeenCalled();
+
+    expect(
+      await screen.findByText("Status pembayaran diperbarui."),
+    ).toBeInTheDocument();
+    // The action revalidates the page and the server clamps the page number:
+    // the client neither refreshes nor navigates.
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  test("reverts the optimistic status when the update fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateOrderStatus).mockResolvedValue(false);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.search = "";
+
+    render(
+      <ToastProvider>
+        <PurchasesClient
+          initialPage={{
+            rows: [
+              {
+                id: "order-2",
+                customer_name: "Tamu",
+                customer_email: "tamu@example.com",
+                customer_phone: "08123456789",
+                payment_order_id: "PAY-2",
+                payment_status: "PENDING",
+                total_amount: 100000,
+                created_at: "2026-09-15T00:00:00.000Z",
+                order_items: [],
+                vouchers: null,
+              } as unknown as OrderWithVoucherItems,
+            ],
+            page: 1,
+            pageSize: 25,
+            totalCount: 1,
+            totalPages: 1,
+          }}
+          initialTotalCount={1}
+          canUpdatePaymentStatus
+          canDeletePurchases={false}
+        />
+      </ToastProvider>
+    );
+
+    await user.click(screen.getByRole("button", { name: "Buka aksi PAY-2" }));
+    await user.click(screen.getByRole("menuitem", { name: "Tandai lunas" }));
+    await user.click(screen.getByRole("button", { name: "Ya, tandai lunas" }));
+
+    expect(
+      await screen.findByText("Gagal memperbarui status pembayaran."),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText("Lunas")).not.toBeInTheDocument();
+    });
   });
 });

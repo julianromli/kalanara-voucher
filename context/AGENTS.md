@@ -1,120 +1,87 @@
 # Context Directory
 
 ## Purpose
-React Context providers for global state management: authentication, store data, and toast notifications.
+Client-side React contexts. Only two exist; there is no global store context.
 
 ## Structure
 ```
 context/
-├── AuthContext.tsx    # Supabase authentication state
-├── StoreContext.tsx   # Global store data (services, vouchers)
+├── AuthContext.tsx    # Server-resolved admin user + permissions for client components
 └── ToastContext.tsx   # Toast notification system
 ```
 
 ## Providers
 
 ### AuthContext (`AuthContext.tsx`)
+Mounted once, by `app/admin/(protected)/layout.tsx`, with the admin the server
+already resolved (`getCurrentAdminAccess`). It never queries Supabase from the
+browser and has no loading state.
+
 ```tsx
 import { useAuth } from "@/context/AuthContext";
 
-const { user, isAuthenticated, isLoading, login, logout } = useAuth();
+const { user, isAuthenticated, hasPermission, logout } = useAuth();
 ```
 
 | Export | Type | Description |
 |--------|------|-------------|
-| `user` | `User \| null` | Current user with id, email, name, role |
-| `isAuthenticated` | `boolean` | True if logged in |
-| `isLoading` | `boolean` | True during auth check |
-| `login(email, password)` | `Promise<LoginResult>` | Login with Supabase |
-| `logout()` | `Promise<void>` | Sign out and redirect |
+| `user` | `User \| null` | Admin with id, email, name, role |
+| `isAuthenticated` | `boolean` | True when the user has an admin role |
+| `hasPermission(permission)` | `boolean` | Role check via `lib/auth/admin-rbac.ts` |
+| `logout()` | `Promise<void>` | Server action: signs out, redirects to `/admin/login` |
 
-**User Roles**: `SUPER_ADMIN`, `MANAGER`, `STAFF`, `ADMIN`
+**Roles**: `SUPER_ADMIN`, `MANAGER`, `STAFF` (legacy `ADMIN` is normalized to `MANAGER`).
 
-### StoreContext (`StoreContext.tsx`)
-```tsx
-import { useStore } from "@/context/StoreContext";
-
-const { services, vouchers, isLoading, fetchServices } = useStore();
-```
-
-| Export | Type | Description |
-|--------|------|-------------|
-| `services` | `Service[]` | All spa services |
-| `vouchers` | `Voucher[]` | User's vouchers |
-| `isLoading` | `boolean` | Data loading state |
-| `fetchServices()` | `Promise<void>` | Refresh services |
-| `fetchVouchers()` | `Promise<void>` | Refresh vouchers |
+Login is not part of the context: `app/admin/login/page.tsx` posts to the
+`login` server action in `lib/actions/auth.ts` with `useActionState`. That
+action rejects (and signs out) accounts without an admin role.
+`app/admin/login/layout.tsx` redirects signed-in admins to the dashboard on the
+server.
 
 ### ToastContext (`ToastContext.tsx`)
 ```tsx
 import { useToast } from "@/context/ToastContext";
 
-const { toast, showToast } = useToast();
-showToast("Success!", "success");
-showToast("Error occurred", "error");
+const { showToast } = useToast();
+showToast("Berhasil disimpan.", "success");
+showToast("Gagal menyimpan.", "error");
 ```
-
-| Export | Type | Description |
-|--------|------|-------------|
-| `toast` | `Toast \| null` | Current toast |
-| `showToast(message, type)` | `void` | Display toast |
 
 **Toast Types**: `success`, `error`, `warning`, `info`
 
-## Usage in Layout
-
-Providers are wrapped in `app/layout.tsx`:
-```tsx
-<AuthProvider>
-  <StoreProvider>
-    <ToastProvider>
-      {children}
-    </ToastProvider>
-  </StoreProvider>
-</AuthProvider>
-```
-
 ## Patterns
 
-### Protected Routes
-```tsx
-"use client";
-import { useAuth } from "@/context/AuthContext";
-import { redirect } from "next/navigation";
+### Protecting admin pages
+Do it on the server, never with a client redirect:
+1. `middleware.ts` sends signed-out visitors to `/admin/login`.
+2. `app/admin/(protected)/layout.tsx` redirects when `getCurrentAdminAccess()` is null.
+3. Each page calls `requireAdminRouteAccess("/admin/<route>")`.
 
-export default function ProtectedPage() {
-  const { isAuthenticated, isLoading } = useAuth();
-  
-  if (isLoading) return <Loading />;
-  if (!isAuthenticated) redirect("/admin/login");
-  
-  return <Content />;
+Client components must not add `useEffect(() => router.push("/admin/login"))`
+guards or `return null` while "loading".
+
+### Role-based UI
+```tsx
+const { hasPermission } = useAuth();
+
+if (hasPermission(AdminPermission.USERS_MANAGE)) {
+  // render the control
 }
 ```
-
-### Role-Based Access
-```tsx
-const { user } = useAuth();
-
-if (user?.role !== "SUPER_ADMIN") {
-  return <Unauthorized />;
-}
-```
+Prefer passing booleans from the server page (`hasPermissionForRole(access.role, ...)`)
+when the page already has `access`. Server actions still enforce permissions with
+`requireAdminPermission`.
 
 ## JIT Index
 ```bash
 # Find context usage
-rg -n "useAuth|useStore|useToast" app/ components/
+rg -n "useAuth|useToast" app/ components/
 
 # Find provider definition
 rg -n "createContext|Provider" context/
-
-# Find role check
-rg -n "user\.role" app/
 ```
 
 ## Common Gotchas
-- All context hooks require `"use client"` directive
-- `isLoading` should be checked before accessing `user`
-- StoreContext fetches services on mount - don't duplicate in pages
-- Toast auto-dismisses after 3 seconds
+- `useAuth` only works below the protected admin layout; the login page has no provider.
+- A role change or sign-out elsewhere takes effect on the next server render, not live.
+- Toast auto-dismisses after 3 seconds.

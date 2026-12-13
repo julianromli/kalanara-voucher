@@ -1,5 +1,3 @@
-"use client";
-
 import type { ReactNode } from "react";
 
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -7,7 +5,6 @@ import { QrCode01Icon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { useAuth } from "@/context/AuthContext";
 import Link from "next/link";
 
 interface DashboardHeaderProps {
@@ -15,6 +12,8 @@ interface DashboardHeaderProps {
   showActions?: boolean;
   titleSlot?: ReactNode;
   endSlot?: ReactNode;
+  /** Used for the default greeting when no title is given. */
+  userName?: string;
 }
 
 export function DashboardHeader({
@@ -22,9 +21,10 @@ export function DashboardHeader({
   showActions = true,
   titleSlot,
   endSlot,
+  userName,
 }: DashboardHeaderProps) {
-  const { user } = useAuth();
-  const heading = title || `Welcome back, ${user?.name?.split(" ")[0] || "Admin"}`;
+  const heading =
+    title || `Selamat datang kembali, ${userName?.split(" ")[0] || "Admin"}`;
 
   return (
     <header className="sticky top-0 z-10 flex w-full items-center justify-between border-b border-border bg-background px-3 py-2.5 sm:px-4 sm:py-3 md:px-6">

@@ -1,41 +1,32 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
-import { usePrefetchPaymentStatus } from "@/hooks/use-prefetch-payment-status";
-import { type SubmitErrorHandler, useForm } from "react-hook-form";
-import { ChevronLeft, Gift } from "lucide-react";
-import { CustomerFields } from "@/components/checkout/customer-fields";
-import { PaymentSelector } from "@/components/checkout/payment-selector";
-import { VoucherDeliveryFields } from "@/components/checkout/voucher-delivery-fields";
+import { type SubmitErrorHandler, useForm, useWatch } from "react-hook-form";
+import { Gift } from "lucide-react";
 import {
-  MobileCheckoutCta,
-  PricingSummary,
-} from "@/components/checkout/pricing-summary";
-import { useToast } from "@/context/ToastContext";
-import { useCheckoutDiscount } from "@/hooks/use-checkout-discount";
-import { usePaymentOptions } from "@/hooks/usePaymentOptions";
+  CheckoutFormLayout,
+  CheckoutShell,
+} from "@/components/checkout/checkout-shell";
+import { CustomerFields } from "@/components/checkout/customer-fields";
+import { VoucherDeliveryFields } from "@/components/checkout/voucher-delivery-fields";
+import { useCheckoutSubmit } from "@/hooks/use-checkout-submit";
 import { useScreenReaderAnnouncement } from "@/hooks/use-screen-reader-announcement";
 import {
   buildCheckoutLineItem,
   buildConditionalFieldAnnouncement,
   getContactVisibility,
-  normalizePhoneInput,
-  PHONE_PATTERN,
   resolveCheckoutRecipientName,
 } from "@/lib/checkout/client";
 import {
-  getPaymentStatusPath,
-  POPUP_BLOCKED_MESSAGE,
-  submitCheckoutPayment,
-} from "@/lib/checkout/payment-client";
-import type {
-  ScalevCheckoutConfig,
-  ScalevCheckoutRequest,
-  ScalevVABankCode,
-} from "@/lib/scalev/types";
-import { emailFieldProblem } from "@/lib/email-address";
+  customerEmailRules,
+  customerNameRules,
+  customerPhoneRules,
+  customerRequestFields,
+  recipientEmailRules,
+  recipientNameRules,
+  recipientPhoneRules,
+} from "@/lib/checkout/form-rules";
+import type { ScalevCheckoutConfig } from "@/lib/scalev/types";
 import { DeliveryMethod, SendTo, type Service } from "@/lib/types";
 
 interface CheckoutPageClientProps {
@@ -59,16 +50,12 @@ export function CheckoutPageClient({
   service,
   initialPaymentConfig,
 }: CheckoutPageClientProps) {
-  const router = useRouter();
-  usePrefetchPaymentStatus();
-  const { showToast } = useToast();
   const { announcementRef, announce } = useScreenReaderAnnouncement();
-  const [isProcessing, setIsProcessing] = useState(false);
-  const payment = usePaymentOptions(initialPaymentConfig);
   const {
+    control,
     register,
     handleSubmit,
-    watch,
+    getValues,
     clearErrors,
     setFocus,
     setValue,
@@ -88,58 +75,34 @@ export function CheckoutPageClient({
     mode: "onBlur",
   });
 
-  const sendTo = watch("sendTo");
-  const deliveryMethod = watch("deliveryMethod");
-  const customerEmail = watch("customerEmail");
-  const customerPhone = watch("customerPhone");
+  const [sendTo, deliveryMethod, customerEmail, customerPhone] = useWatch({
+    control,
+    name: ["sendTo", "deliveryMethod", "customerEmail", "customerPhone"],
+  });
   const { showRecipientPhone, showRecipientEmail } = getContactVisibility(
     sendTo,
     deliveryMethod
   );
-  const discount = useCheckoutDiscount({
+  const checkout = useCheckoutSubmit({
+    initialPaymentConfig,
+    baseTotal: service.price,
     customerEmail,
     customerPhone,
     serviceIds: [service.id],
-    showToast,
+    errorLabel: "Scalev checkout error",
   });
 
-  useEffect(() => {
+  // Runs when the buyer changes who the voucher is for or how it is sent:
+  // stale recipient errors go, and screen readers hear which fields appeared.
+  const handleConditionalFieldsChange = (
+    nextSendTo: SendTo,
+    nextDeliveryMethod: DeliveryMethod
+  ) => {
     clearErrors(["recipientPhone", "recipientEmail"]);
-    announce(buildConditionalFieldAnnouncement(sendTo, deliveryMethod));
-  }, [announce, clearErrors, deliveryMethod, sendTo]);
-
-  const registerPhone = (
-    fieldName: "customerPhone" | "recipientPhone",
-    required: string | false
-  ) =>
-    register(fieldName, {
-      required,
-      pattern: required
-        ? {
-            value: PHONE_PATTERN,
-            message: "Gunakan format 08xxxxxxxx atau +62xxxxxxxx",
-          }
-        : undefined,
-      setValueAs: (value: unknown) =>
-        typeof value === "string" ? normalizePhoneInput(value) : value,
-    });
+    announce(buildConditionalFieldAnnouncement(nextSendTo, nextDeliveryMethod));
+  };
 
   const onSubmit = async (data: CheckoutForm) => {
-    const payableTotal = discount.appliedDiscount?.totalAmount ?? service.price;
-    const isComplimentary = payableTotal === 0;
-    if (!isComplimentary && !payment.paymentMethod) {
-      showToast("Pilih metode pembayaran terlebih dahulu.", "error");
-      return;
-    }
-    if (
-      !isComplimentary &&
-      payment.paymentMethod === "va" &&
-      !payment.subPaymentMethod
-    ) {
-      showToast("Pilih bank virtual account.", "error");
-      return;
-    }
-
     const lineItem = buildCheckoutLineItem({
       serviceId: service.id,
       ...data,
@@ -149,39 +112,10 @@ export function CheckoutPageClient({
         data.sendTo
       ),
     });
-    const request: ScalevCheckoutRequest = {
+    await checkout.submitCheckout({
       ...lineItem,
-      customerName: data.customerName.trim(),
-      customerEmail: data.customerEmail.trim(),
-      customerPhone: normalizePhoneInput(data.customerPhone),
-      discountCode: discount.appliedDiscount?.code,
-      paymentMethod: isComplimentary
-        ? undefined
-        : payment.paymentMethod ?? undefined,
-      subPaymentMethod:
-        !isComplimentary && payment.paymentMethod === "va"
-          ? (payment.subPaymentMethod as ScalevVABankCode)
-          : undefined,
-    };
-
-    setIsProcessing(true);
-    try {
-      const completed = await submitCheckoutPayment({
-        request,
-        onPopupBlocked: () => showToast(POPUP_BLOCKED_MESSAGE, "info"),
-      });
-      router.push(getPaymentStatusPath(completed));
-    } catch (error) {
-      console.error("Scalev checkout error:", error);
-      showToast(
-        error instanceof Error
-          ? error.message
-          : "Gagal memproses pembayaran. Silakan coba lagi.",
-        "error"
-      );
-    } finally {
-      setIsProcessing(false);
-    }
+      ...customerRequestFields(data),
+    });
   };
 
   const onInvalid: SubmitErrorHandler<CheckoutForm> = (submitErrors) => {
@@ -191,182 +125,114 @@ export function CheckoutPageClient({
     if (firstField) setFocus(firstField);
   };
 
-  const summarySubtotal =
-    discount.appliedDiscount?.subtotalAmount ?? service.price;
-  const summaryTotal = discount.appliedDiscount?.totalAmount ?? service.price;
-  const isComplimentaryCheckout = summaryTotal === 0;
-  const submitDisabled =
-    isProcessing ||
-    (!isComplimentaryCheckout &&
-      (!payment.paymentMethod ||
-        payment.isPaymentConfigLoading ||
-        Boolean(payment.paymentError)));
-
   return (
-    <div className="min-h-screen bg-background pb-28 pt-8 md:pb-8">
-      <div
-        ref={announcementRef}
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-        className="sr-only"
-      />
-      <div className="mx-auto mb-6 max-w-6xl px-4 sm:px-6 lg:px-8">
-        <button
-          onClick={() => router.back()}
-          className="group flex items-center gap-2 text-muted-foreground transition-colors hover:text-foreground"
-          aria-label="Kembali ke halaman sebelumnya"
-        >
-          <ChevronLeft
-            size={20}
-            className="transition-transform group-hover:-translate-x-1"
-          />
-          <span>Kembali</span>
-        </button>
-      </div>
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-2xl text-center">
-          <h1 className="font-sans text-2xl font-semibold text-foreground sm:text-3xl">
-            Selesaikan Pembelian
-          </h1>
-          <p className="mt-3 text-sm text-muted-foreground sm:text-base">
-            Isi data kamu, lalu lanjut ke pembayaran.
-          </p>
-        </div>
-        <form
-          onSubmit={handleSubmit(onSubmit, onInvalid)}
-          className="mt-8 space-y-8"
-          aria-label="Form checkout voucher"
-        >
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px]">
-            <div className="space-y-6">
-              <section className="rounded-2xl border border-border bg-card p-4 sm:p-6">
-                <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-foreground">
-                  <Gift size={20} aria-hidden="true" /> Voucher
-                </h2>
-                <VoucherDeliveryFields
-                  idPrefix="checkout"
-                  sendTo={sendTo}
-                  deliveryMethod={deliveryMethod}
-                  senderMessage={watch("senderMessage")}
-                  registerSendTo={() => register("sendTo", { required: true })}
-                  recipientNameRegistration={register("recipientName", {
-                    validate: (value) =>
-                      sendTo === SendTo.RECIPIENT && !String(value ?? "").trim()
-                        ? "Nama penerima wajib diisi"
-                        : true,
-                  })}
-                  recipientNameError={errors.recipientName}
-                  senderMessageRegistration={register("senderMessage")}
-                  recipientPhoneRegistration={registerPhone(
-                    "recipientPhone",
-                    showRecipientPhone ? "Nomor WhatsApp penerima wajib diisi" : false
-                  )}
-                  recipientPhoneError={errors.recipientPhone}
-                  recipientEmailRegistration={register("recipientEmail", {
-                    required: showRecipientEmail ? "Email penerima wajib diisi" : false,
-                    validate: (value: unknown) =>
-                      showRecipientEmail ? emailFieldProblem(value) ?? true : true,
-                    setValueAs: (value: unknown) =>
-                      typeof value === "string" ? value.trim() : value,
-                  })}
-                  recipientEmailError={errors.recipientEmail}
-                  showRecipientPhone={showRecipientPhone}
-                  showRecipientEmail={showRecipientEmail}
-                  onIncludeWhatsAppChange={(includeWhatsApp) =>
-                    setValue(
-                      "deliveryMethod",
-                      includeWhatsApp ? DeliveryMethod.BOTH : DeliveryMethod.EMAIL,
-                      { shouldValidate: true }
-                    )
+    <CheckoutShell
+      title="Selesaikan Pembelian"
+      description="Isi data kamu, lalu lanjut ke pembayaran."
+      announcementRef={announcementRef}
+    >
+      <CheckoutFormLayout
+        checkout={checkout}
+        idPrefix="checkout"
+        ariaLabel="Form checkout voucher"
+        onSubmit={handleSubmit(onSubmit, onInvalid)}
+        discountHint="Satu kode per checkout."
+        summary={
+          <>
+            <h2 className="text-lg font-semibold text-foreground">
+              Ringkasan Pesanan
+            </h2>
+            <p className="mt-2 text-xs font-medium uppercase tracking-[0.06em] leading-relaxed text-muted-foreground text-pretty">
+              1. Isi data 2. Bayar 3. Voucher dikirim
+            </p>
+            <div className="my-6 flex gap-4">
+              <div className="relative size-20 overflow-hidden rounded-lg bg-muted">
+                <Image
+                  src={
+                    service.image ||
+                    "https://images.unsplash.com/photo-1544161515-4ab6ce6db874?w=200&q=80"
                   }
+                  alt={service.name}
+                  fill
+                  sizes="80px"
+                  className="object-cover"
                 />
-              </section>
-              <CustomerFields
-                idPrefix="checkout"
-                description="Voucher atau salinannya dikirim ke email ini. Nomor WhatsApp untuk kabar soal pesanan ini."
-                nameRegistration={register("customerName", {
-                  required: "Nama lengkap wajib diisi",
-                  setValueAs: (value: unknown) =>
-                    typeof value === "string" ? value.trim() : value,
-                })}
-                emailRegistration={register("customerEmail", {
-                  required: "Email wajib diisi",
-                  validate: (value: unknown) => emailFieldProblem(value) ?? true,
-                  setValueAs: (value: unknown) =>
-                    typeof value === "string" ? value.trim() : value,
-                })}
-                phoneRegistration={registerPhone(
-                  "customerPhone",
-                  "Nomor WhatsApp wajib diisi"
-                )}
-                errors={{
-                  name: errors.customerName,
-                  email: errors.customerEmail,
-                  phone: errors.customerPhone,
-                }}
-              />
-              {isComplimentaryCheckout ? null : (
-              <PaymentSelector
-                idPrefix="checkout"
-                paymentConfig={payment.paymentConfig}
-                paymentError={payment.paymentError}
-                paymentMethod={payment.paymentMethod}
-                subPaymentMethod={payment.subPaymentMethod}
-                paymentOptions={payment.paymentOptions}
-                selectedPaymentOption={payment.selectedPaymentOption}
-                isLoading={payment.isPaymentConfigLoading}
-                onPaymentMethodChange={payment.setPaymentMethod}
-                onSubPaymentMethodChange={payment.setSubPaymentMethod}
-                onRetry={payment.retryPaymentOptions}
-              />
-              )}
-            </div>
-            <PricingSummary
-              subtotal={summarySubtotal}
-              total={summaryTotal}
-              discount={discount}
-              discountHint="Satu kode per checkout."
-              isProcessing={isProcessing}
-              isSubmitDisabled={submitDisabled}
-            >
-              <h2 className="text-lg font-semibold text-foreground">
-                Ringkasan Pesanan
-              </h2>
-              <p className="mt-2 text-xs font-medium uppercase tracking-[0.06em] leading-relaxed text-muted-foreground text-pretty">
-                1. Isi data 2. Bayar 3. Voucher dikirim
-              </p>
-              <div className="my-6 flex gap-4">
-                <div className="relative size-20 overflow-hidden rounded-lg bg-muted">
-                  <Image
-                    src={
-                      service.image ||
-                      "https://images.unsplash.com/photo-1544161515-4ab6ce6db874?w=200&q=80"
-                    }
-                    alt={service.name}
-                    fill
-                    sizes="80px"
-                    className="object-cover"
-                  />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="line-clamp-2 font-medium text-foreground">
-                    {service.name}
-                  </h3>
-                  <p className="text-sm text-muted-foreground">
-                    {service.duration} menit
-                  </p>
-                </div>
               </div>
-            </PricingSummary>
-          </div>
-          <MobileCheckoutCta
-            total={summaryTotal}
-            isProcessing={isProcessing}
-            disabled={submitDisabled}
+              <div className="min-w-0">
+                <h3 className="line-clamp-2 font-medium text-foreground">
+                  {service.name}
+                </h3>
+                <p className="text-sm text-muted-foreground">
+                  {service.duration} menit
+                </p>
+              </div>
+            </div>
+          </>
+        }
+      >
+        <section className="rounded-2xl border border-border bg-card p-4 sm:p-6">
+          <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-foreground">
+            <Gift size={20} aria-hidden="true" /> Voucher
+          </h2>
+          <VoucherDeliveryFields
+            idPrefix="checkout"
+            sendTo={sendTo}
+            deliveryMethod={deliveryMethod}
+            defaultMessageOpen={Boolean(getValues("senderMessage").trim())}
+            registerSendTo={() =>
+              register("sendTo", {
+                required: true,
+                onChange: (event: { target: { value: string } }) =>
+                  handleConditionalFieldsChange(
+                    event.target.value as SendTo,
+                    getValues("deliveryMethod")
+                  ),
+              })
+            }
+            recipientNameRegistration={register(
+              "recipientName",
+              recipientNameRules(sendTo)
+            )}
+            recipientNameError={errors.recipientName}
+            senderMessageRegistration={register("senderMessage")}
+            recipientPhoneRegistration={register(
+              "recipientPhone",
+              recipientPhoneRules(showRecipientPhone)
+            )}
+            recipientPhoneError={errors.recipientPhone}
+            recipientEmailRegistration={register(
+              "recipientEmail",
+              recipientEmailRules(showRecipientEmail)
+            )}
+            recipientEmailError={errors.recipientEmail}
+            showRecipientPhone={showRecipientPhone}
+            showRecipientEmail={showRecipientEmail}
+            onIncludeWhatsAppChange={(includeWhatsApp) => {
+              const nextDeliveryMethod = includeWhatsApp
+                ? DeliveryMethod.BOTH
+                : DeliveryMethod.EMAIL;
+              setValue("deliveryMethod", nextDeliveryMethod, {
+                shouldValidate: true,
+              });
+              handleConditionalFieldsChange(
+                getValues("sendTo"),
+                nextDeliveryMethod
+              );
+            }}
           />
-        </form>
-      </div>
-    </div>
+        </section>
+        <CustomerFields
+          idPrefix="checkout"
+          nameRegistration={register("customerName", customerNameRules)}
+          emailRegistration={register("customerEmail", customerEmailRules)}
+          phoneRegistration={register("customerPhone", customerPhoneRules)}
+          errors={{
+            name: errors.customerName,
+            email: errors.customerEmail,
+            phone: errors.customerPhone,
+          }}
+        />
+      </CheckoutFormLayout>
+    </CheckoutShell>
   );
 }

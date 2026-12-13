@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatMemberDate, formatMemberTime, firstName } from "@/lib/membership/format";
+import { STAMP_CAP } from "@/lib/membership/rules";
 
 interface AddStampBarProps {
   services: Array<{ id: string; name: string }>;
@@ -139,7 +140,7 @@ export function AddStampBar({
 }
 
 export function cappedReason(resetOn: string): string {
-  return `Stamp udah maksimal 30. Reset di ${formatMemberDate(resetOn)}.`;
+  return `Stamp udah maksimal ${STAMP_CAP}. Reset di ${formatMemberDate(resetOn)}.`;
 }
 
 export const STAMP_NETWORK_ERROR = "Stamp belum tersimpan. Koneksi putus.";

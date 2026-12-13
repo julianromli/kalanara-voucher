@@ -1,14 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { startTransition, useOptimistic, useState, useTransition } from "react";
 import { Edit2, Loader2, Plus, TicketPercent } from "lucide-react";
 import { DashboardHeader } from "@/components/admin/dashboard-header";
 import { DiscountCheckoutLimitNotice } from "@/components/admin/discount-checkout-limit-notice";
 import { AdminPageBody, AdminPageIntro, AdminSurface } from "@/components/admin/admin-page";
 import { Button } from "@/components/ui/button";
 import { DateTimePicker, formatDateTimeLocal, parseDateTimeLocal } from "@/components/ui/date-time-picker";
-import { preventCloseOnDatePickerLayer } from "@/components/ui/date-picker";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
@@ -26,7 +24,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import { createDiscountCode, setDiscountCodeActiveState, updateDiscountCode } from "@/lib/actions/discount-codes";
 import { formatCurrency } from "@/lib/constants";
@@ -37,6 +34,8 @@ import type { CheckoutDiscountType } from "@/lib/scalev/types";
 interface DiscountCodeWithStats extends DiscountCode {
   successful_redemption_count: number;
 }
+
+type DiscountCodeRow = DiscountCodeWithStats & { isSyncing?: boolean };
 
 interface DiscountCodesClientProps {
   initialDiscountCodes: DiscountCodeWithStats[];
@@ -134,11 +133,17 @@ function toFormState(code?: DiscountCodeWithStats | null): DiscountCodeFormState
 export function DiscountCodesClient({
   initialDiscountCodes,
 }: DiscountCodesClientProps) {
-  const router = useRouter();
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
-  const [discountCodes, setDiscountCodes] =
-    useState<DiscountCodeWithStats[]>(initialDiscountCodes);
+  // Codes render from server props; the discount-code actions revalidate
+  // /admin/discount-codes, so saves and toggles arrive as fresh props.
+  const [discountCodes, setOptimisticActiveState] = useOptimistic<
+    DiscountCodeRow[],
+    { id: string; isActive: boolean }
+  >(initialDiscountCodes, (codes, { id, isActive }) =>
+    codes.map((code) =>
+      code.id === id ? { ...code, is_active: isActive, isSyncing: true } : code
+    )
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">(
     "ALL"
@@ -146,29 +151,17 @@ export function DiscountCodesClient({
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingCode, setEditingCode] = useState<DiscountCodeWithStats | null>(null);
   const [formState, setFormState] = useState<DiscountCodeFormState>(DEFAULT_FORM);
-  const [isSaving, setIsSaving] = useState(false);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [isSaving, startSaveTransition] = useTransition();
 
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      router.push("/admin/login");
-    }
-  }, [authLoading, isAuthenticated, router]);
+  const normalizedQuery = searchQuery.toLowerCase();
+  const filteredCodes = discountCodes.filter((code) => {
+    const matchesSearch = code.code.toLowerCase().includes(normalizedQuery);
+    const matchesStatus =
+      statusFilter === "ALL" ||
+      (statusFilter === "ACTIVE" ? code.is_active : !code.is_active);
 
-  const filteredCodes = useMemo(
-    () =>
-      discountCodes.filter((code) => {
-        const matchesSearch = code.code
-          .toLowerCase()
-          .includes(searchQuery.toLowerCase());
-        const matchesStatus =
-          statusFilter === "ALL" ||
-          (statusFilter === "ACTIVE" ? code.is_active : !code.is_active);
-
-        return matchesSearch && matchesStatus;
-      }),
-    [discountCodes, searchQuery, statusFilter]
-  );
+    return matchesSearch && matchesStatus;
+  });
 
   const openCreateDialog = () => {
     setEditingCode(null);
@@ -182,114 +175,80 @@ export function DiscountCodesClient({
     setIsDialogOpen(true);
   };
 
-  const handleSave = async () => {
+  const handleSave = () => {
     if (!formState.code.trim() || !formState.discountValue.trim()) {
       showToast("Kode dan nilai diskon wajib diisi.", "error");
       return;
     }
 
-    setIsSaving(true);
+    const payload = {
+      code: formState.code,
+      discountType: formState.discountType,
+      discountValue: Number(formState.discountValue),
+      isActive: formState.isActive,
+      startsAt: toIsoDateTimeValue(formState.startsAt),
+      endsAt: toIsoDateTimeValue(formState.endsAt),
+      maxTotalUses: formState.maxTotalUses ? Number(formState.maxTotalUses) : null,
+      maxUsesPerCustomer: formState.maxUsesPerCustomer
+        ? Number(formState.maxUsesPerCustomer)
+        : null,
+    } as const;
+    const codeBeingEdited = editingCode;
 
-    try {
-      const payload = {
-        code: formState.code,
-        discountType: formState.discountType,
-        discountValue: Number(formState.discountValue),
-        isActive: formState.isActive,
-        startsAt: toIsoDateTimeValue(formState.startsAt),
-        endsAt: toIsoDateTimeValue(formState.endsAt),
-        maxTotalUses: formState.maxTotalUses ? Number(formState.maxTotalUses) : null,
-        maxUsesPerCustomer: formState.maxUsesPerCustomer
-          ? Number(formState.maxUsesPerCustomer)
-          : null,
-      } as const;
-
-      const saved = editingCode
-        ? await updateDiscountCode(editingCode.id, payload)
-        : await createDiscountCode(payload);
-
-      setDiscountCodes((current) => {
-        if (editingCode) {
-          return current.map((code) =>
-            code.id === editingCode.id
-              ? {
-                  ...code,
-                  ...saved,
-                }
-              : code
-          );
+    startSaveTransition(async () => {
+      try {
+        if (codeBeingEdited) {
+          await updateDiscountCode(codeBeingEdited.id, payload);
+        } else {
+          await createDiscountCode(payload);
         }
 
-        return [
-          {
-            ...saved,
-            successful_redemption_count: 0,
-          },
-          ...current,
-        ];
-      });
-
-      showToast(
-        editingCode
-          ? "Kode diskon berhasil diperbarui."
-          : "Kode diskon berhasil dibuat.",
-        "success"
-      );
-      setIsDialogOpen(false);
-      setEditingCode(null);
-      setFormState(DEFAULT_FORM);
-    } catch (error) {
-      showToast(
-        error instanceof Error
-          ? error.message
-          : "Gagal menyimpan kode diskon.",
-        "error"
-      );
-    } finally {
-      setIsSaving(false);
-    }
+        showToast(
+          codeBeingEdited
+            ? "Kode diskon berhasil diperbarui."
+            : "Kode diskon berhasil dibuat.",
+          "success"
+        );
+        setIsDialogOpen(false);
+        setEditingCode(null);
+        setFormState(DEFAULT_FORM);
+      } catch (error) {
+        showToast(
+          error instanceof Error
+            ? error.message
+            : "Gagal menyimpan kode diskon.",
+          "error"
+        );
+      }
+    });
   };
 
-  const handleToggleActive = async (code: DiscountCodeWithStats) => {
-    setTogglingId(code.id);
+  const handleToggleActive = (code: DiscountCodeWithStats) => {
+    const nextIsActive = !code.is_active;
 
-    try {
-      const updated = await setDiscountCodeActiveState(code.id, !code.is_active);
-      setDiscountCodes((current) =>
-        current.map((item) =>
-          item.id === code.id
-            ? {
-                ...item,
-                ...updated,
-              }
-            : item
-        )
-      );
-      showToast(
-        updated.is_active
-          ? "Kode diskon diaktifkan."
-          : "Kode diskon dinonaktifkan.",
-        "success"
-      );
-    } catch (error) {
-      showToast(
-        error instanceof Error
-          ? error.message
-          : "Gagal mengubah status kode diskon.",
-        "error"
-      );
-    } finally {
-      setTogglingId(null);
-    }
+    startTransition(async () => {
+      setOptimisticActiveState({ id: code.id, isActive: nextIsActive });
+
+      try {
+        await setDiscountCodeActiveState(code.id, nextIsActive);
+        showToast(
+          nextIsActive ? "Kode diskon diaktifkan." : "Kode diskon dinonaktifkan.",
+          "success"
+        );
+      } catch (error) {
+        showToast(
+          error instanceof Error
+            ? error.message
+            : "Gagal mengubah status kode diskon.",
+          "error"
+        );
+      }
+    });
   };
-
-  if (!isAuthenticated && !authLoading) {
-    return null;
-  }
 
   return (
     <>
-      <DashboardHeader title="Promo Codes" showActions={false} />
+      <DashboardHeader title="Kode Promo" showActions={false} />
       <AdminPageBody>
         <AdminPageIntro
           title="Kelola kode diskon"
@@ -383,16 +342,17 @@ export function DiscountCodesClient({
                           onClick={() => openEditDialog(code)}
                         >
                           <Edit2 className="mr-2 size-4" />
-                          Edit
+                          Ubah
                         </Button>
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
                           onClick={() => handleToggleActive(code)}
-                          disabled={togglingId === code.id}
+                          disabled={code.isSyncing}
+                          aria-busy={code.isSyncing || undefined}
                         >
-                          {togglingId === code.id ? (
+                          {code.isSyncing ? (
                             <Loader2 className="size-4 animate-spin" />
                           ) : code.is_active ? (
                             "Nonaktifkan"
@@ -413,8 +373,6 @@ export function DiscountCodesClient({
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
         <DialogContent
           className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
-          onPointerDownOutside={preventCloseOnDatePickerLayer}
-          onFocusOutside={preventCloseOnDatePickerLayer}
         >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">

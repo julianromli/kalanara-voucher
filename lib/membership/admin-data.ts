@@ -1,13 +1,18 @@
 import "server-only";
 
 import { jakartaDateISO } from "@/lib/membership/format";
+import { addDays } from "@/lib/membership/rules";
 import {
   buildMemberListRow,
   configuredRewardMilestones,
   type MemberListRecord,
   type MemberListRow,
 } from "@/lib/membership/list";
-import type { StampLogRow } from "@/lib/membership/stamp-log";
+import {
+  DEFAULT_STAMP_LOG_FILTER,
+  type StampLogFilter,
+  type StampLogRow,
+} from "@/lib/membership/stamp-log";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { fetchAllRows } from "@/lib/supabase/fetch-all-rows";
 
@@ -21,6 +26,7 @@ export interface MemberListData {
 
 export async function loadMemberListData(): Promise<MemberListData | null> {
   const supabase = getAdminClient();
+  const today = jakartaDateISO();
   const [membersResult, stampsResult, rewardsResult, claimsResult] = await Promise.all([
     fetchAllRows<{
       id: string;
@@ -31,20 +37,28 @@ export async function loadMemberListData(): Promise<MemberListData | null> {
       cycle_start: string;
       wa_consent: boolean | null;
     }>(() => supabase.from("members").select("id, name, phone, created_at, base_tier, cycle_start, wa_consent")),
+    // Voided stamps never count toward the total, the tier or the last visit
+    // (buildMemberListRow skips them), so leave them in the database. Older
+    // periods still load: the last visit and the period rollover need them.
     fetchAllRows<{
       member_id: string;
       cycle_start: string;
       visit_date: string;
       created_at: string;
-      voided_at: string | null;
     }>(() =>
       supabase
         .from("member_stamps")
-        .select("id, member_id, cycle_start, visit_date, created_at, voided_at"),
+        .select("id, member_id, cycle_start, visit_date, created_at")
+        .is("voided_at", null),
     ),
     supabase.from("member_rewards").select("milestone, name").order("milestone"),
+    // Only claims in the member's current period count. That period started
+    // less than 12 months (at most 366 days) ago, so older claims never match.
     fetchAllRows<{ member_id: string; cycle_start: string; milestone: number }>(() =>
-      supabase.from("member_reward_claims").select("id, member_id, cycle_start, milestone"),
+      supabase
+        .from("member_reward_claims")
+        .select("id, member_id, cycle_start, milestone")
+        .gte("cycle_start", addDays(today, -366)),
     ),
   ]);
   if (membersResult.error || stampsResult.error || rewardsResult.error || claimsResult.error) {
@@ -65,7 +79,7 @@ export async function loadMemberListData(): Promise<MemberListData | null> {
     list.push({
       cycleStart: stamp.cycle_start,
       visitAt,
-      voided: stamp.voided_at != null,
+      voided: false,
     });
     stampsByMember.set(stamp.member_id, list);
   }
@@ -83,7 +97,6 @@ export async function loadMemberListData(): Promise<MemberListData | null> {
     if (name) rewardNames.set(reward.milestone, name);
   }
   const milestones = configuredRewardMilestones(rewards ?? []);
-  const today = jakartaDateISO();
   const rows = (members ?? []).map((member) =>
     buildMemberListRow(
       {
@@ -104,7 +117,14 @@ export async function loadMemberListData(): Promise<MemberListData | null> {
   return { rows, milestones };
 }
 
-export async function loadStampLogRows(): Promise<StampLogRow[] | null> {
+/**
+ * Stamp log rows, newest first. The status and visit-day bounds run in the
+ * database; the name/phone/service search still runs on the returned rows
+ * (it needs the member's name and phone, which live on another table).
+ */
+export async function loadStampLogRows(
+  filter: Pick<StampLogFilter, "status" | "from" | "to"> = DEFAULT_STAMP_LOG_FILTER,
+): Promise<StampLogRow[] | null> {
   const supabase = getAdminClient();
   const [stampsResult, membersResult, adminsResult] = await Promise.all([
     fetchAllRows<{
@@ -116,11 +136,16 @@ export async function loadStampLogRows(): Promise<StampLogRow[] | null> {
       created_by: string | null;
       created_at: string;
       voided_at: string | null;
-    }>(() =>
-      supabase
+    }>(() => {
+      let query = supabase
         .from("member_stamps")
-        .select("id, member_id, cycle_start, visit_date, service_name, created_by, created_at, voided_at"),
-    ),
+        .select("id, member_id, cycle_start, visit_date, service_name, created_by, created_at, voided_at");
+      if (filter.status === "active") query = query.is("voided_at", null);
+      if (filter.status === "voided") query = query.not("voided_at", "is", null);
+      if (filter.from) query = query.gte("visit_date", filter.from);
+      if (filter.to) query = query.lte("visit_date", filter.to);
+      return query;
+    }),
     fetchAllRows<{ id: string; name: string; phone: string }>(() =>
       supabase.from("members").select("id, name, phone"),
     ),

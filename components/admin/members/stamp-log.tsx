@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { HugeiconsIcon } from "@hugeicons/react";
-import { Search01Icon, StampIcon } from "@hugeicons/core-free-icons";
+import { useTransition } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Search, Stamp } from "lucide-react";
 import { AdminListPagination } from "@/components/admin/admin-list-pagination";
 import {
   AdminEmptyState,
@@ -12,11 +12,11 @@ import {
 import { MembersExportLink } from "@/components/admin/members/members-export-link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { listStampLog } from "@/lib/actions/members";
+import { useAdminListUrl } from "@/hooks/use-admin-list-url";
 import type { AdminPage } from "@/lib/actions/admin-pagination";
 import { formatBuyerPhone } from "@/lib/admin/buyer-phone";
-import { formatMemberDate } from "@/lib/membership/format";
-import type { StampLogFilter, StampLogRow, StampLogStatus } from "@/lib/membership/stamp-log";
+import { formatMemberDate, formatMemberTime } from "@/lib/membership/format";
+import type { StampLogRow, StampLogStatus } from "@/lib/membership/stamp-log";
 import { cn } from "@/lib/utils";
 
 const STATUS_FILTERS: Array<{ id: StampLogStatus; label: string }> = [
@@ -25,30 +25,10 @@ const STATUS_FILTERS: Array<{ id: StampLogStatus; label: string }> = [
   { id: "voided", label: "Dibatalkan" },
 ];
 
-const EMPTY_PAGE: AdminPage<StampLogRow> = {
-  rows: [],
-  page: 1,
-  pageSize: 25,
-  totalCount: 0,
-  totalPages: 1,
-};
-
 interface StampLogProps {
-  /** Filters and page live with the parent so they survive opening a member. */
-  filter: StampLogFilter;
-  pageNumber: number;
-  onChange: (filter: StampLogFilter, pageNumber: number) => void;
+  /** The page the server rendered for the URL filters; null when it failed to load. */
+  page: AdminPage<StampLogRow> | null;
   onSelect: (memberId: string) => void;
-}
-
-function recordedTime(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat("id-ID", {
-    timeZone: "Asia/Jakarta",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
 }
 
 function StatusLabel({ voided }: { voided: boolean }) {
@@ -59,54 +39,57 @@ function StatusLabel({ voided }: { voided: boolean }) {
   );
 }
 
-export function StampLog({ filter, pageNumber, onChange, onSelect }: StampLogProps) {
-  const { query, status, from, to } = filter;
-  const [page, setPage] = useState(EMPTY_PAGE);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
-  const request = useRef(0);
+/**
+ * Every stamp, newest first. Search, status, dates and page live in the URL
+ * (`query`, `status`, `from`, `to`, `page`); the server renders the rows.
+ */
+export function StampLog({ page, onSelect }: StampLogProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const {
+    query,
+    setQuery,
+    filter: statusParam,
+    setFilter: setStatusParam,
+    setPage,
+    isPending: isListPending,
+  } = useAdminListUrl({ filterParam: "status" });
+  const [isDatePending, startDateTransition] = useTransition();
+  const loading = isListPending || isDatePending;
+  const status: StampLogStatus =
+    statusParam === "active" || statusParam === "voided" ? statusParam : "all";
+  const from = searchParams.get("from") ?? "";
+  const to = searchParams.get("to") ?? "";
+  const error = page == null;
 
-  useEffect(() => {
-    const timeout = window.setTimeout(() => {
-      const requestId = request.current + 1;
-      request.current = requestId;
-      setLoading(true);
-      listStampLog({ query, status, from, to, page: pageNumber })
-        .then((result) => {
-          if (requestId !== request.current) return;
-          setLoading(false);
-          if (result.status !== "ok") {
-            setError(true);
-            return;
-          }
-          setError(false);
-          setPage(result.page);
-        })
-        .catch(() => {
-          if (requestId !== request.current) return;
-          setLoading(false);
-          setError(true);
-        });
-    }, 250);
-    return () => {
-      window.clearTimeout(timeout);
-      // Drop answers for the previous filters still on the way.
-      request.current += 1;
-    };
-  }, [query, status, from, to, pageNumber, reloadKey]);
-
-  // Any filter change goes back to page 1.
-  function setFilter(patch: Partial<StampLogFilter>) {
-    onChange({ ...filter, ...patch }, 1);
+  function replaceSearch(update: (params: URLSearchParams) => void) {
+    const params = new URLSearchParams(searchParams.toString());
+    update(params);
+    params.delete("page");
+    const search = params.toString();
+    startDateTransition(() => {
+      router.replace(search ? `${pathname}?${search}` : pathname, { scroll: false });
+    });
   }
 
-  function setPageNumber(next: number) {
-    onChange(filter, next);
+  function setDate(key: "from" | "to", value: string) {
+    replaceSearch((params) => {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    });
+  }
+
+  function resetFilters() {
+    // The search box follows the URL once this lands.
+    replaceSearch((params) => {
+      for (const key of ["query", "status", "from", "to"]) params.delete(key);
+    });
   }
 
   const filtered = Boolean(query.trim() || status !== "all" || from || to);
-  const rows = page.rows;
+  const rows = page?.rows ?? [];
+  const totalCount = page?.totalCount ?? 0;
 
   return (
     <div className="space-y-3">
@@ -116,15 +99,14 @@ export function StampLog({ filter, pageNumber, onChange, onSelect }: StampLogPro
             <label htmlFor="stamp-log-search" className="sr-only">
               Cari nama, nomor HP, atau layanan
             </label>
-            <HugeiconsIcon
-              icon={Search01Icon}
-              size={18}
-              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-3 size-[18px] -translate-y-1/2 text-muted-foreground"
             />
             <Input
               id="stamp-log-search"
               value={query}
-              onChange={(event) => setFilter({ query: event.target.value })}
+              onChange={(event) => setQuery(event.target.value)}
               placeholder="Cari nama, nomor HP, atau layanan"
               className="h-11 pl-10"
               autoComplete="off"
@@ -139,7 +121,7 @@ export function StampLog({ filter, pageNumber, onChange, onSelect }: StampLogPro
                 key={item.id}
                 type="button"
                 aria-pressed={status === item.id}
-                onClick={() => setFilter({ status: item.id })}
+                onClick={() => setStatusParam(item.id === "all" ? "ALL" : item.id)}
                 className={cn(
                   "inline-flex min-h-11 items-center rounded-full px-3 text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                   status === item.id
@@ -158,7 +140,7 @@ export function StampLog({ filter, pageNumber, onChange, onSelect }: StampLogPro
                 type="date"
                 value={from}
                 max={to || undefined}
-                onChange={(event) => setFilter({ from: event.target.value })}
+                onChange={(event) => setDate("from", event.target.value)}
                 className="h-11 w-40"
               />
             </label>
@@ -168,7 +150,7 @@ export function StampLog({ filter, pageNumber, onChange, onSelect }: StampLogPro
                 type="date"
                 value={to}
                 min={from || undefined}
-                onChange={(event) => setFilter({ to: event.target.value })}
+                onChange={(event) => setDate("to", event.target.value)}
                 className="h-11 w-40"
               />
             </label>
@@ -177,7 +159,7 @@ export function StampLog({ filter, pageNumber, onChange, onSelect }: StampLogPro
                 type="button"
                 variant="ghost"
                 className="h-11"
-                onClick={() => onChange({ query: "", status: "all", from: "", to: "" }, 1)}
+                onClick={resetFilters}
               >
                 Reset
               </Button>
@@ -188,30 +170,30 @@ export function StampLog({ filter, pageNumber, onChange, onSelect }: StampLogPro
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
-          {loading && rows.length === 0 ? "Memuat stamp…" : `${page.totalCount} stamp`}
+          {`${totalCount} stamp`}
         </p>
         <MembersExportLink
           params={{ type: "stamps", q: query.trim(), status, from, to }}
-          disabled={error || page.totalCount === 0}
+          disabled={error || totalCount === 0}
         />
       </div>
 
       {error ? (
         <AdminSurface padded={false}>
           <AdminEmptyState
-            icon={<HugeiconsIcon icon={StampIcon} size={22} />}
+            icon={<Stamp className="size-[22px]" aria-hidden="true" />}
             title="Riwayat stamp gagal dimuat"
             description="Coba muat ulang. Kalau masih gagal, cek koneksi dulu."
           >
-            <Button type="button" variant="outline" onClick={() => setReloadKey((key) => key + 1)}>
+            <Button type="button" variant="outline" onClick={() => router.refresh()}>
               Coba lagi
             </Button>
           </AdminEmptyState>
         </AdminSurface>
-      ) : rows.length === 0 && !loading ? (
+      ) : rows.length === 0 ? (
         <AdminSurface padded={false}>
           <AdminEmptyState
-            icon={<HugeiconsIcon icon={StampIcon} size={22} />}
+            icon={<Stamp className="size-[22px]" aria-hidden="true" />}
             title={filtered ? "Tidak ada stamp" : "Belum ada stamp"}
             description={
               filtered
@@ -226,12 +208,7 @@ export function StampLog({ filter, pageNumber, onChange, onSelect }: StampLogPro
             padded={false}
             className={cn("min-w-0 overflow-x-auto", loading && "opacity-70")}
           >
-            {rows.length === 0 ? (
-              <div role="status" className="p-6 text-sm text-muted-foreground">
-                Memuat riwayat stamp…
-              </div>
-            ) : (
-              <>
+            <>
                 <ul className="divide-y divide-border md:hidden">
                   {rows.map((row) => (
                     <li key={row.id}>
@@ -295,7 +272,7 @@ export function StampLog({ filter, pageNumber, onChange, onSelect }: StampLogPro
                         </td>
                         <td className="px-4 py-2.5 text-sm text-muted-foreground">
                           <span className="block tabular-nums">
-                            {formatMemberDate(row.recordedAt)} · {recordedTime(row.recordedAt)}
+                            {formatMemberDate(row.recordedAt)} · {formatMemberTime(row.recordedAt)}
                           </span>
                           {row.recordedBy ? (
                             <span className="block truncate text-xs">{row.recordedBy}</span>
@@ -308,17 +285,16 @@ export function StampLog({ filter, pageNumber, onChange, onSelect }: StampLogPro
                     ))}
                   </tbody>
                 </table>
-              </>
-            )}
+            </>
           </AdminSurface>
-          {page.totalCount > 0 ? (
+          {page && page.totalCount > 0 ? (
             <AdminListPagination
               itemLabel="stamp"
               page={page.page}
               pageSize={page.pageSize}
               totalCount={page.totalCount}
               totalPages={page.totalPages}
-              onPageChange={setPageNumber}
+              onPageChange={setPage}
               disabled={loading}
               className="border-0 px-0 pt-1"
             />

@@ -48,7 +48,10 @@ describe("admin page skeletons", () => {
       "data-admin-skeleton",
       "purchases",
     );
-    expect(container.querySelector("[style*='repeat(9']")).not.toBeNull();
+    // Matches the real page: description-only intro, 7 table columns.
+    expect(container.querySelector("[style*='repeat(7']")).not.toBeNull();
+    expect(container.querySelector("[style*='repeat(9']")).toBeNull();
+    expect(container.querySelectorAll(".h-10.w-36")).toHaveLength(0);
     expect(container.querySelectorAll(".h-11.w-full.rounded-lg")).toHaveLength(0);
   });
 });

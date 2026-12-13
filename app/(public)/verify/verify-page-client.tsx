@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import {
   Search,
@@ -16,23 +17,39 @@ import { formatCurrency } from "@/lib/constants";
 import { formatVoucherExpiryDate } from "@/lib/format-date";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import QRScanner from "@/components/qr-scanner";
 import type { PublicVoucherLookup } from "@/lib/types";
+
+// The manual tab is the default, so the camera code (and jsQR) only loads
+// once someone opens the scanner tab.
+const QRScanner = dynamic(() => import("@/components/qr-scanner"), {
+  ssr: false,
+  loading: () => (
+    <div className="mx-auto aspect-square w-full max-w-md rounded-2xl bg-primary" aria-hidden />
+  ),
+});
 
 export const VOUCHER_CODE_PLACEHOLDER = "Contoh: KSP-2026-XXXXXXXX";
 
-interface VerifyPageClientProps {
-  initialCode?: string;
+export interface VoucherSearchResult {
+  /** The code that was searched, normalised to upper case. */
+  code: string;
+  found: boolean;
+  voucher?: PublicVoucherLookup;
 }
 
-export function VerifyPageClient({ initialCode }: VerifyPageClientProps) {
+interface VerifyPageClientProps {
+  initialCode?: string;
+  /** Server lookup for `?code=`; rendered without an entrance animation. */
+  initialResult?: VoucherSearchResult | null;
+}
+
+export function VerifyPageClient({ initialCode, initialResult = null }: VerifyPageClientProps) {
   const [code, setCode] = useState(initialCode?.toUpperCase() ?? "");
   const [isSearching, setIsSearching] = useState(false);
   const [inputMode, setInputMode] = useState<"scanner" | "manual">("manual");
-  const [searchResult, setSearchResult] = useState<{
-    found: boolean;
-    voucher?: PublicVoucherLookup;
-  } | null>(null);
+  const [searchResult, setSearchResult] = useState<
+    (VoucherSearchResult & { fromSearch?: boolean }) | null
+  >(initialResult);
   const activeRequestRef = useRef<AbortController | null>(null);
   const requestIdRef = useRef(0);
 
@@ -46,15 +63,14 @@ export function VerifyPageClient({ initialCode }: VerifyPageClientProps) {
     const isStale = () =>
       controller.signal.aborted || requestId !== requestIdRef.current;
 
+    const searchedCode = voucherCode.trim().toUpperCase();
+    // The previous result stays on screen (dimmed) until this one lands.
     setIsSearching(true);
-    setSearchResult(null);
     setCode(voucherCode.toUpperCase());
 
     try {
       const response = await fetch(
-        `/api/vouchers/public-lookup?code=${encodeURIComponent(
-          voucherCode.trim().toUpperCase()
-        )}`,
+        `/api/vouchers/public-lookup?code=${encodeURIComponent(searchedCode)}`,
         {
           cache: "no-store",
           signal: controller.signal,
@@ -64,7 +80,7 @@ export function VerifyPageClient({ initialCode }: VerifyPageClientProps) {
       if (isStale()) return;
 
       if (response.status === 404) {
-        setSearchResult({ found: false });
+        setSearchResult({ code: searchedCode, found: false, fromSearch: true });
         return;
       }
 
@@ -80,9 +96,9 @@ export function VerifyPageClient({ initialCode }: VerifyPageClientProps) {
       if (isStale()) return;
 
       if (result.found && result.voucher) {
-        setSearchResult({ found: true, voucher: result.voucher });
+        setSearchResult({ code: searchedCode, found: true, voucher: result.voucher, fromSearch: true });
       } else {
-        setSearchResult({ found: false });
+        setSearchResult({ code: searchedCode, found: false, fromSearch: true });
       }
     } catch (error) {
       if (
@@ -93,7 +109,7 @@ export function VerifyPageClient({ initialCode }: VerifyPageClientProps) {
       }
 
       console.error("Voucher verification failed:", error);
-      setSearchResult({ found: false });
+      setSearchResult({ code: searchedCode, found: false, fromSearch: true });
     } finally {
       if (!isStale()) {
         setIsSearching(false);
@@ -103,14 +119,10 @@ export function VerifyPageClient({ initialCode }: VerifyPageClientProps) {
   }, []);
 
   useEffect(() => {
-    if (initialCode) {
-      void verifyCode(initialCode);
-    }
-
     return () => {
       activeRequestRef.current?.abort();
     };
-  }, [initialCode, verifyCode]);
+  }, []);
 
   const handleVerify = (event: React.FormEvent) => {
     event.preventDefault();
@@ -175,7 +187,7 @@ export function VerifyPageClient({ initialCode }: VerifyPageClientProps) {
               type="button"
               aria-pressed={inputMode === "manual"}
               onClick={() => setInputMode("manual")}
-              className={`flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap px-3 py-4 text-base font-medium transition-colors sm:px-6 ${
+              className={`flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap px-3 py-4 text-base font-medium transition-colors duration-150 sm:px-6 ${
                 inputMode === "manual"
                   ? "bg-muted text-foreground border-b-2 border-primary"
                   : "text-muted-foreground hover:text-foreground"
@@ -188,7 +200,7 @@ export function VerifyPageClient({ initialCode }: VerifyPageClientProps) {
               type="button"
               aria-pressed={inputMode === "scanner"}
               onClick={() => setInputMode("scanner")}
-              className={`flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap px-3 py-4 text-base font-medium transition-colors sm:px-6 ${
+              className={`flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap px-3 py-4 text-base font-medium transition-colors duration-150 sm:px-6 ${
                 inputMode === "scanner"
                   ? "bg-muted text-foreground border-b-2 border-primary"
                   : "text-muted-foreground hover:text-foreground"
@@ -249,96 +261,110 @@ export function VerifyPageClient({ initialCode }: VerifyPageClientProps) {
 
       <div className="max-w-2xl mx-auto px-4 py-12">
         {searchResult ? (
-          <div className="animate-in fade-in slide-in-from-bottom-2 duration-250 ease-out">
-            {searchResult.found && searchResult.voucher ? (
-              <div className="bg-card rounded-2xl overflow-hidden shadow-spa-lg">
-                {(() => {
-                  const status = getStatusDisplay(searchResult.voucher);
-                  return (
-                    <div className={`${status.bg} px-6 py-4 flex items-center justify-between`}>
-                      <div className="flex items-center gap-3">
-                        {status.icon ? (
-                          <status.icon size={24} className={status.color} />
-                        ) : null}
-                        <span className={`font-semibold ${status.color}`}>
-                          Voucher{" "}
-                          {status.text === "Valid"
-                            ? "Aktif"
-                            : status.text === "Redeemed"
-                              ? "Sudah Digunakan"
-                              : "Kadaluarsa"}
-                        </span>
+          <div
+            aria-busy={isSearching}
+            className={`transition-opacity duration-150 ease-out ${
+              isSearching ? "opacity-60" : "opacity-100"
+            }`}
+          >
+            <div
+              key={`${searchResult.code}:${searchResult.found}`}
+              className={
+                searchResult.fromSearch
+                  ? "animate-in fade-in slide-in-from-bottom-2 duration-250 ease-out"
+                  : undefined
+              }
+            >
+              {searchResult.found && searchResult.voucher ? (
+                <div className="bg-card rounded-2xl overflow-hidden shadow-spa-lg">
+                  {(() => {
+                    const status = getStatusDisplay(searchResult.voucher);
+                    return (
+                      <div className={`${status.bg} px-6 py-4 flex items-center justify-between`}>
+                        <div className="flex items-center gap-3">
+                          {status.icon ? (
+                            <status.icon size={24} className={status.color} />
+                          ) : null}
+                          <span className={`font-semibold ${status.color}`}>
+                            Voucher{" "}
+                            {status.text === "Valid"
+                              ? "Aktif"
+                              : status.text === "Redeemed"
+                                ? "Sudah Digunakan"
+                                : "Kadaluarsa"}
+                          </span>
+                        </div>
+                        <span className="font-mono text-sm">{searchResult.voucher.code}</span>
                       </div>
-                      <span className="font-mono text-sm">{searchResult.voucher.code}</span>
-                    </div>
-                  );
-                })()}
+                    );
+                  })()}
 
-                <div className="p-6 space-y-6">
-                  <div className="flex gap-4">
-                    <div className="relative h-24 w-24 overflow-hidden rounded-xl">
-                      <Image
-                        src={
-                          searchResult.voucher.service.image ||
-                          "https://images.unsplash.com/photo-1544161515-4ab6ce6db874?w=200&q=80"
-                        }
-                        alt={searchResult.voucher.service.name}
-                        fill
-                        sizes="96px"
-                        className="object-cover"
-                      />
+                  <div className="p-6 space-y-6">
+                    <div className="flex gap-4">
+                      <div className="relative h-24 w-24 overflow-hidden rounded-xl">
+                        <Image
+                          src={
+                            searchResult.voucher.service.image ||
+                            "https://images.unsplash.com/photo-1544161515-4ab6ce6db874?w=200&q=80"
+                          }
+                          alt={searchResult.voucher.service.name}
+                          fill
+                          sizes="96px"
+                          className="object-cover"
+                        />
+                      </div>
+                      <div>
+                        <h2 className="font-sans font-semibold text-2xl text-foreground">
+                          {searchResult.voucher.service.name}
+                        </h2>
+                        <p className="text-muted-foreground flex items-center gap-2 mt-1">
+                          <Clock size={16} />
+                          {searchResult.voucher.service.duration} menit
+                        </p>
+                        <p className="text-foreground font-semibold mt-2">
+                          {formatCurrency(searchResult.voucher.amount)}
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <h2 className="font-sans font-semibold text-2xl text-foreground">
-                        {searchResult.voucher.service.name}
-                      </h2>
-                      <p className="text-muted-foreground flex items-center gap-2 mt-1">
-                        <Clock size={16} />
-                        {searchResult.voucher.service.duration} menit
-                      </p>
-                      <p className="text-foreground font-semibold mt-2">
-                        {formatCurrency(searchResult.voucher.amount)}
-                      </p>
-                    </div>
-                  </div>
 
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="bg-background p-4 rounded-xl">
-                      <p className="text-xs text-muted-foreground mb-1 flex items-center gap-1">
-                        <Gift size={12} /> Penerima
-                      </p>
-                      <p className="font-medium text-foreground">
-                        {searchResult.voucher.recipientName}
-                      </p>
-                    </div>
-                    <div className="bg-background p-4 rounded-xl">
-                      <p className="text-xs text-muted-foreground mb-1 flex items-center gap-1">
-                        <Calendar size={12} /> Berlaku Sampai
-                      </p>
-                      <p className="font-medium text-foreground">
-                        {formatVoucherExpiryDate(searchResult.voucher.expiryDate)}
-                      </p>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div className="bg-background p-4 rounded-xl">
+                        <p className="text-xs text-muted-foreground mb-1 flex items-center gap-1">
+                          <Gift size={12} /> Penerima
+                        </p>
+                        <p className="font-medium text-foreground">
+                          {searchResult.voucher.recipientName}
+                        </p>
+                      </div>
+                      <div className="bg-background p-4 rounded-xl">
+                        <p className="text-xs text-muted-foreground mb-1 flex items-center gap-1">
+                          <Calendar size={12} /> Berlaku Sampai
+                        </p>
+                        <p className="font-medium text-foreground">
+                          {formatVoucherExpiryDate(searchResult.voucher.expiryDate)}
+                        </p>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            ) : (
-              <div className="bg-card rounded-2xl p-12 text-center shadow-spa">
-                <div className="w-16 h-16 bg-destructive/10 rounded-full flex items-center justify-center mx-auto mb-4">
-                  <XCircle size={32} className="text-destructive" />
+              ) : (
+                <div className="bg-card rounded-2xl p-12 text-center shadow-spa">
+                  <div className="w-16 h-16 bg-destructive/10 rounded-full flex items-center justify-center mx-auto mb-4">
+                    <XCircle size={32} className="text-destructive" />
+                  </div>
+                  <h2 className="font-sans font-semibold text-2xl text-foreground mb-2">
+                    Voucher Tidak Ditemukan
+                  </h2>
+                  <p className="text-muted-foreground">
+                    Kami tidak menemukan voucher dengan kode{" "}
+                    <span className="font-mono font-bold">{searchResult.code}</span>
+                  </p>
+                  <p className="text-muted-foreground text-sm mt-4">
+                    Pastikan kode yang kamu masukkan sudah benar
+                  </p>
                 </div>
-                <h2 className="font-sans font-semibold text-2xl text-foreground mb-2">
-                  Voucher Tidak Ditemukan
-                </h2>
-                <p className="text-muted-foreground">
-                  Kami tidak menemukan voucher dengan kode{" "}
-                  <span className="font-mono font-bold">{code}</span>
-                </p>
-                <p className="text-muted-foreground text-sm mt-4">
-                  Pastikan kode yang kamu masukkan sudah benar
-                </p>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         ) : (
           <div className="text-center py-12 text-muted-foreground">

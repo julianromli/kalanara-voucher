@@ -84,8 +84,7 @@ describe("crm actions", () => {
       { onConflict: "key" }
     );
     expect(result.value).toBe("Promo baru");
-    expect(revalidatePathMock).toHaveBeenCalledWith("/", "layout");
-    expect(revalidatePathMock).toHaveBeenCalledWith("/", "page");
+    expect(revalidatePathMock).not.toHaveBeenCalledWith("/", "layout");
     expect(revalidatePathMock).toHaveBeenCalledWith("/admin/crm", "page");
     expect(updateTagMock).toHaveBeenCalledWith(
       ANNOUNCEMENT_SETTINGS_CACHE_TAG
@@ -299,8 +298,7 @@ describe("crm actions", () => {
       AdminPermission.CRM_MANAGE
     );
     expect(eqMock).toHaveBeenCalledWith("key", "announcement_countdown_end_at");
-    expect(revalidatePathMock).toHaveBeenCalledWith("/", "layout");
-    expect(revalidatePathMock).toHaveBeenCalledWith("/", "page");
+    expect(revalidatePathMock).not.toHaveBeenCalledWith("/", "layout");
     expect(revalidatePathMock).toHaveBeenCalledWith("/admin/crm", "page");
     expect(updateTagMock).toHaveBeenCalledWith(
       ANNOUNCEMENT_SETTINGS_CACHE_TAG
@@ -424,8 +422,7 @@ describe("crm actions", () => {
     await expect(deleteTestimonial("testimonial-3")).resolves.toBe(true);
     expect(eqMock).toHaveBeenCalledWith("id", "testimonial-3");
     expect(updateTagMock).toHaveBeenCalledWith(LANDING_CMS_CACHE_TAG);
-    expect(revalidatePathMock).toHaveBeenCalledWith("/", "layout");
-    expect(revalidatePathMock).toHaveBeenCalledWith("/", "page");
+    expect(revalidatePathMock).not.toHaveBeenCalledWith("/", "layout");
     expect(revalidatePathMock).toHaveBeenCalledWith("/admin/crm", "page");
   });
 
@@ -496,8 +493,7 @@ describe("crm actions", () => {
     expect(updateTagMock).not.toHaveBeenCalledWith(
       ANNOUNCEMENT_SETTINGS_CACHE_TAG
     );
-    expect(revalidatePathMock).toHaveBeenCalledWith("/", "layout");
-    expect(revalidatePathMock).toHaveBeenCalledWith("/", "page");
+    expect(revalidatePathMock).not.toHaveBeenCalledWith("/", "layout");
   });
 
   it("rejects unknown landing copy sections before writing", async () => {

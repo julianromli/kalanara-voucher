@@ -4,9 +4,8 @@ import { describe, expect, test, vi } from "vitest";
 import {
   DatePicker,
   formatDateLabel,
-  formatISODate,
-  parseISODate,
 } from "@/components/ui/date-picker";
+import { formatLocalISODate, parseLocalISODate } from "@/lib/local-date";
 
 class MockPointerEvent extends Event {
   button: number;
@@ -27,24 +26,41 @@ window.HTMLElement.prototype.hasPointerCapture = vi.fn();
 window.HTMLElement.prototype.releasePointerCapture = vi.fn();
 window.HTMLElement.prototype.setPointerCapture = vi.fn();
 
-describe("parseISODate / formatISODate", () => {
+describe("parseLocalISODate / formatLocalISODate", () => {
   test("round-trips a calendar date without a UTC shift", () => {
-    const date = parseISODate("1994-03-12");
+    const date = parseLocalISODate("1994-03-12");
     expect(date).toBeDefined();
     expect(date?.getFullYear()).toBe(1994);
     expect(date?.getMonth()).toBe(2);
     expect(date?.getDate()).toBe(12);
-    expect(formatISODate(date!)).toBe("1994-03-12");
+    expect(formatLocalISODate(date!)).toBe("1994-03-12");
     expect(formatDateLabel(date!)).toBe("12 Maret 1994");
   });
 
   test("rejects an impossible date", () => {
-    expect(parseISODate("2026-02-31")).toBeUndefined();
-    expect(parseISODate("")).toBeUndefined();
+    expect(parseLocalISODate("2026-02-31")).toBeUndefined();
+    expect(parseLocalISODate("")).toBeUndefined();
   });
 });
 
 describe("DatePicker", () => {
+  test("stops the month list at max and the year list at min", async () => {
+    const user = userEvent.setup();
+    render(
+      <DatePicker
+        value={parseLocalISODate("2026-11-20")}
+        onChange={vi.fn()}
+        min={parseLocalISODate("2020-01-01")}
+        max={parseLocalISODate("2026-11-26")}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "20 November 2026" }));
+    const years = screen.getByRole("combobox", { name: "Tahun" });
+    expect(years.querySelectorAll("option")[0]).toHaveTextContent("2020");
+    expect(screen.queryByRole("option", { name: "2027" })).toBeNull();
+    expect(screen.getByRole("option", { name: "Desember" })).toBeDisabled();
+  });
+
   test("uses a custom trigger, not a native date input", () => {
     render(<DatePicker id="birth" value={undefined} onChange={vi.fn()} />);
     expect(document.querySelector("input[type=date]")).toBeNull();
@@ -59,34 +75,33 @@ describe("DatePicker", () => {
   test("shows an Indonesian date and lets the user pick another day", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
-    render(<DatePicker value={parseISODate("1994-03-12")} onChange={onChange} />);
+    render(<DatePicker value={parseLocalISODate("1994-03-12")} onChange={onChange} />);
 
     const trigger = screen.getByRole("button", { name: "12 Maret 1994" });
     await user.click(trigger);
-    expect(screen.getByRole("combobox", { name: "Bulan" })).toHaveTextContent("Maret");
-    expect(screen.getByRole("combobox", { name: "Tahun" })).toHaveTextContent("1994");
+    expect(screen.getByRole("combobox", { name: "Bulan" })).toHaveDisplayValue("Maret");
+    expect(screen.getByRole("combobox", { name: "Tahun" })).toHaveDisplayValue("1994");
 
     await user.click(screen.getByRole("button", { name: /15 Maret 1994/ }));
     expect(onChange).toHaveBeenCalledTimes(1);
     const next = onChange.mock.calls[0][0] as Date;
-    expect(formatISODate(next)).toBe("1994-03-15");
+    expect(formatLocalISODate(next)).toBe("1994-03-15");
   });
 
   test("jumps years from the year dropdown", async () => {
     const user = userEvent.setup();
     render(
       <DatePicker
-        value={parseISODate("1994-03-12")}
+        value={parseLocalISODate("1994-03-12")}
         onChange={vi.fn()}
-        min={parseISODate("1900-01-01")}
-        max={parseISODate("2026-11-26")}
+        min={parseLocalISODate("1900-01-01")}
+        max={parseLocalISODate("2026-11-26")}
       />,
     );
 
     await user.click(screen.getByRole("button", { name: "12 Maret 1994" }));
-    await user.click(screen.getByRole("combobox", { name: "Tahun" }));
-    await user.click(await screen.findByRole("option", { name: "2000" }));
-    expect(screen.getByRole("combobox", { name: "Tahun" })).toHaveTextContent("2000");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Tahun" }), "2000");
+    expect(screen.getByRole("combobox", { name: "Tahun" })).toHaveDisplayValue("2000");
     expect(screen.getByRole("button", { name: /15 Maret 2000/ })).toBeInTheDocument();
   });
 
@@ -95,9 +110,9 @@ describe("DatePicker", () => {
     const onChange = vi.fn();
     render(
       <DatePicker
-        value={parseISODate("2026-11-20")}
+        value={parseLocalISODate("2026-11-20")}
         onChange={onChange}
-        max={parseISODate("2026-11-20")}
+        max={parseLocalISODate("2026-11-20")}
         clearable
       />,
     );
@@ -109,19 +124,18 @@ describe("DatePicker", () => {
   test("includes future years when max is omitted", async () => {
     const user = userEvent.setup();
     const nextYear = String(new Date().getFullYear() + 1);
-    render(<DatePicker value={parseISODate("2026-11-26")} onChange={vi.fn()} />);
+    render(<DatePicker value={parseLocalISODate("2026-11-26")} onChange={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "26 November 2026" }));
-    await user.click(screen.getByRole("combobox", { name: "Tahun" }));
-    expect(await screen.findByRole("option", { name: nextYear })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: nextYear })).toBeInTheDocument();
   });
 
   test("disables days after max", async () => {
     const user = userEvent.setup();
     render(
       <DatePicker
-        value={parseISODate("2026-11-20")}
+        value={parseLocalISODate("2026-11-20")}
         onChange={vi.fn()}
-        max={parseISODate("2026-11-20")}
+        max={parseLocalISODate("2026-11-20")}
       />,
     );
     await user.click(screen.getByRole("button", { name: "20 November 2026" }));

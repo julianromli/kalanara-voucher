@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown, MoreHorizontal, Plus } from "lucide-react";
 import {
   StampCorrectionDialog,
@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { listStampHistory } from "@/lib/actions/members";
 import { firstName, formatMemberDate, formatMemberTime, jakartaDateISO } from "@/lib/membership/format";
+import { createLatestRequestGate } from "@/lib/membership/latest-request";
 import {
   levelChangeNote,
   periodLabel,
@@ -28,6 +29,12 @@ import type { MemberSummary } from "@/lib/membership/summary";
 
 interface VisitHistoryProps {
   summary: MemberSummary;
+  /**
+   * Bump after every write to this member (stamp, claim, correction). The
+   * stamp history reloads once per member and once per bump, not on every
+   * new summary object.
+   */
+  version?: number;
   services?: Array<{ id: string; name: string }>;
   /** Called after a correction is saved, with the message to show. */
   onCorrected?: (message: string) => void;
@@ -46,7 +53,7 @@ interface VisitEvent {
 const VISIBLE_EVENTS = 8;
 const VISIBLE_AUDIT = 5;
 
-export function VisitHistory({ summary, services = [], onCorrected }: VisitHistoryProps) {
+export function VisitHistory({ summary, version = 0, services = [], onCorrected }: VisitHistoryProps) {
   // Each loaded result carries its member id, so a late answer for the
   // previous member can never show on the current one.
   const [loaded, setLoaded] = useState<{
@@ -58,7 +65,7 @@ export function VisitHistory({ summary, services = [], onCorrected }: VisitHisto
   const [showAllAudit, setShowAllAudit] = useState(false);
   const [dialog, setDialog] = useState<{ mode: StampCorrectionMode; stamp: StampHistoryStamp | null } | null>(null);
   const [viewedMemberId, setViewedMemberId] = useState(summary.id);
-  const requestRef = useRef(0);
+  const [historyGate] = useState(createLatestRequestGate);
   const canCorrect = Boolean(onCorrected);
   const current = loaded?.memberId === summary.id ? loaded : null;
   const history = current?.history ?? null;
@@ -73,15 +80,14 @@ export function VisitHistory({ summary, services = [], onCorrected }: VisitHisto
     setDialog(null);
   }
 
+  const memberId = summary.id;
   useEffect(() => {
     if (!canCorrect) return;
-    const requestId = requestRef.current + 1;
-    requestRef.current = requestId;
-    const memberId = summary.id;
+    const ticket = historyGate.begin();
     void Promise.resolve()
       .then(() => listStampHistory(memberId))
       .then((result) => {
-        if (requestId !== requestRef.current) return;
+        if (!historyGate.isLatest(ticket)) return;
         setLoaded(
           result.status === "ok"
             ? { memberId, status: "ok", history: result.history }
@@ -89,12 +95,10 @@ export function VisitHistory({ summary, services = [], onCorrected }: VisitHisto
         );
       })
       .catch(() => {
-        if (requestId !== requestRef.current) return;
+        if (!historyGate.isLatest(ticket)) return;
         setLoaded({ memberId, status: "error", history: null });
       });
-    // Reload whenever the summary object changes: every stamp, claim or
-    // correction reloads the summary first.
-  }, [summary, canCorrect]);
+  }, [memberId, version, canCorrect, historyGate]);
 
   const today = history?.today ?? jakartaDateISO();
   // A new stamp may go anywhere from sign-up to today; the dialog works out the period.

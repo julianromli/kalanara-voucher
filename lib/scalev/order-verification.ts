@@ -52,7 +52,7 @@ function parseStore(value: unknown): string | null {
  * and must retry later, so a response-shape change can never silently skip
  * the check.
  */
-export function verifyScalevOrderForLocalOrder(
+function verifyScalevOrderForLocalOrder(
   localOrder: Omit<LocalOrderForVerification, "id">,
   scalevOrder: ScalevOrderRecord,
   fallbackStoreUniqueId?: string

@@ -14,7 +14,6 @@ function Harness() {
       idPrefix="test"
       sendTo={sendTo}
       deliveryMethod={DeliveryMethod.EMAIL}
-      senderMessage=""
       registerSendTo={() => register("sendTo")}
       recipientNameRegistration={register("name")}
       senderMessageRegistration={register("msg")}
@@ -28,7 +27,7 @@ function Harness() {
 }
 
 describe("VoucherDeliveryFields recipient selector", () => {
-  it("uses the shared choice-option selected state and keeps the other neutral", async () => {
+  it("uses the shared choice-option card, selected through the checked radio", async () => {
     const user = userEvent.setup();
     render(<Harness />);
 
@@ -37,12 +36,12 @@ describe("VoucherDeliveryFields recipient selector", () => {
     const self = screen.getByRole("radio", { name: "Untuk saya" });
     const other = screen.getByRole("radio", { name: "Untuk orang lain" });
     expect(self.closest("label")).toHaveClass("choice-option");
-    expect(self.closest("label")).toHaveAttribute("data-selected", "true");
-    expect(other.closest("label")).toHaveAttribute("data-selected", "false");
+    expect(self).toBeChecked();
+    expect(other).not.toBeChecked();
 
     await user.click(other);
-    expect(other.closest("label")).toHaveAttribute("data-selected", "true");
-    expect(self.closest("label")).toHaveAttribute("data-selected", "false");
+    expect(other).toBeChecked();
+    expect(self).not.toBeChecked();
   });
 
   it("moves the selection with arrow keys (native radio group)", async () => {

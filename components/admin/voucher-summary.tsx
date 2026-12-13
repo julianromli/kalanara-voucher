@@ -43,13 +43,13 @@ export function VoucherSummary({
             icon={Ticket01Icon}
             className="size-4 text-muted-foreground"
           />
-          Voucher Summary
+          Ringkasan Voucher
         </h3>
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-2 text-sm text-muted-foreground">
               <HugeiconsIcon icon={Clock01Icon} className="size-4 text-primary" />
-              Active
+              Aktif
             </span>
             <span className="font-semibold text-foreground tabular-nums">
               {stats.active}
@@ -58,7 +58,7 @@ export function VoucherSummary({
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-2 text-sm text-muted-foreground">
               <HugeiconsIcon icon={Tick02Icon} className="size-4 text-primary" />
-              Redeemed
+              Ditukar
             </span>
             <span className="font-semibold text-foreground tabular-nums">
               {stats.redeemed}
@@ -70,7 +70,7 @@ export function VoucherSummary({
                 icon={CancelCircleIcon}
                 className="size-4 text-destructive"
               />
-              Expired
+              Kedaluwarsa
             </span>
             <span className="font-semibold text-foreground tabular-nums">
               {stats.expired}
@@ -83,7 +83,7 @@ export function VoucherSummary({
         <div className={cn(ADMIN_SURFACE_CLASS, "p-5")}>
           <h3 className="mb-4 flex items-center gap-2 font-medium text-foreground">
             <HugeiconsIcon icon={StarIcon} className="size-4 text-primary" />
-            Recent Reviews
+            Ulasan Terbaru
           </h3>
           {reviews.length > 0 ? (
             <div className="space-y-3">
@@ -106,7 +106,7 @@ export function VoucherSummary({
                     ))}
                   </div>
                   <p className="line-clamp-1 text-muted-foreground">
-                    {review.comment || "No comment"}
+                    {review.comment || "Tanpa komentar"}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {review.customerName}
@@ -115,7 +115,7 @@ export function VoucherSummary({
               ))}
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">No reviews yet</p>
+            <p className="text-sm text-muted-foreground">Belum ada ulasan</p>
           )}
         </div>
       ) : null}

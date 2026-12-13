@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 import { CartCheckoutClient } from "@/app/checkout/cart/cart-checkout-client";
 import { CheckoutLoadingSkeleton } from "@/app/checkout/[id]/loading";
 import {
@@ -15,6 +16,9 @@ export default function CartCheckoutPage() {
 }
 
 async function ProviderCartCheckout() {
+  // Opt into request time outside the catch below, so a prerender stops here
+  // instead of logging the postponed connection() as a provider failure.
+  await connection();
   const initialPaymentConfig = await getScalevCheckoutConfig().catch((error) => {
     console.error("[Scalev] Failed to preload cart checkout config:", error);
     return getUnavailableScalevCheckoutConfig();

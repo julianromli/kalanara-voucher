@@ -1,15 +1,17 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-const { listStampLogMock } = vi.hoisted(() => ({ listStampLogMock: vi.fn() }));
+const { navigation } = vi.hoisted(() => ({
+  navigation: { search: "", replace: vi.fn(), refresh: vi.fn() },
+}));
 
-vi.mock("@/lib/actions/members", () => ({ listStampLog: listStampLogMock }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: navigation.replace, refresh: navigation.refresh }),
+  usePathname: () => "/admin/members",
+  useSearchParams: () => new URLSearchParams(navigation.search),
+}));
 
-import {
-  DEFAULT_MEMBER_LIST_VIEW,
-  MemberDirectory,
-  type MemberListViewState,
-} from "@/components/admin/members/member-directory";
+import { MemberDirectory } from "@/components/admin/members/member-directory";
 import { membersExportHref } from "@/components/admin/members/members-export-link";
 import { buildAdminPage } from "@/lib/actions/admin-pagination";
 import type { MemberListRow } from "@/lib/membership/list";
@@ -42,16 +44,29 @@ const stamp: StampLogRow = {
   recordedBy: "Kasir Sore",
 };
 
-function renderDirectory(onSelect = vi.fn()) {
+function renderMembers(onSelect = vi.fn()) {
   render(
     <MemberDirectory
-      page={buildAdminPage([member], 1, 1)}
-      followUp={{ nearReward: [], frequent: [] }}
-      query="nan"
-      tier="0"
-      onQueryChange={vi.fn()}
-      onTierChange={vi.fn()}
-      onPageChange={vi.fn()}
+      view="members"
+      members={{
+        status: "ok",
+        page: buildAdminPage([member], 1, 1),
+        followUp: { nearReward: [], frequent: [] },
+        milestones: [5],
+      }}
+      stamps={null}
+      onSelect={onSelect}
+    />,
+  );
+  return onSelect;
+}
+
+function renderStamps(onSelect = vi.fn()) {
+  render(
+    <MemberDirectory
+      view="stamps"
+      members={null}
+      stamps={buildAdminPage([stamp], 1, 1)}
       onSelect={onSelect}
     />,
   );
@@ -60,25 +75,31 @@ function renderDirectory(onSelect = vi.fn()) {
 
 describe("member directory export and stamp log", () => {
   beforeEach(() => {
-    listStampLogMock.mockReset();
-    listStampLogMock.mockResolvedValue({ status: "ok", page: buildAdminPage([stamp], 1, 1) });
+    navigation.search = "";
+    navigation.replace.mockReset();
+    navigation.refresh.mockReset();
   });
 
-  test("member export link carries the current search and level", () => {
-    renderDirectory();
+  test("member export link carries the search and level from the URL", () => {
+    navigation.search = "query=nan&tier=0";
+    renderMembers();
     const link = screen.getByRole("link", { name: /Export CSV/ });
     expect(link).toHaveAttribute("href", "/api/admin/members/export?type=members&q=nan&tier=0");
   });
 
-  test("Stamp view lists stamps and opens the member on click", async () => {
-    const onSelect = renderDirectory();
-    fireEvent.click(screen.getByRole("tab", { name: "Stamp" }));
+  test("the Stamp tab switches the URL to the stamp view, dropping member filters", () => {
+    navigation.search = "query=nan&tier=0&page=2";
+    renderMembers();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Stamp" }));
+    expect(navigation.replace).toHaveBeenCalledWith("/admin/members?view=stamps", { scroll: false });
+  });
+
+  test("Stamp view lists the server rows and opens the member on click", () => {
+    navigation.search = "view=stamps";
+    const onSelect = renderStamps();
     expect(screen.getByRole("tab", { name: "Stamp" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tabpanel", { name: "Stamp" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Riwayat stamp" })).toBeInTheDocument();
-
-    await waitFor(() => expect(screen.getAllByText("Balinese Massage").length).toBeGreaterThan(0));
-    expect(listStampLogMock).toHaveBeenCalledWith({ query: "", status: "all", from: "", to: "", page: 1 });
     expect(screen.getByText("Kasir Sore")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Export CSV/ })).toHaveAttribute(
       "href",
@@ -89,65 +110,28 @@ describe("member directory export and stamp log", () => {
     expect(onSelect).toHaveBeenCalledWith("m1");
   });
 
-  test("each tab controls a panel that is in the DOM", () => {
-    const { container } = render(
-      <MemberDirectory
-        page={buildAdminPage([member], 1, 1)}
-        followUp={{ nearReward: [], frequent: [] }}
-        query=""
-        tier="all"
-        onQueryChange={vi.fn()}
-        onTierChange={vi.fn()}
-        onPageChange={vi.fn()}
-        onSelect={vi.fn()}
-      />,
-    );
-    for (const tab of screen.getAllByRole("tab")) {
-      const panel = container.querySelector(`#${tab.getAttribute("aria-controls")}`);
-      expect(panel).not.toBeNull();
-      expect(panel).toHaveAttribute("role", "tabpanel");
-    }
-    expect(container.querySelector("#member-list-panel-stamps")).toHaveAttribute("hidden");
-    expect(listStampLogMock).not.toHaveBeenCalled();
-  });
-
-  test("arrow keys move between the view tabs", () => {
-    renderDirectory();
-    const memberTab = screen.getByRole("tab", { name: "Member" });
-    fireEvent.keyDown(memberTab, { key: "ArrowRight" });
-    const stampTab = screen.getByRole("tab", { name: "Stamp" });
-    expect(stampTab).toHaveAttribute("aria-selected", "true");
-    expect(stampTab).toHaveFocus();
-  });
-
-  test("view and stamp filters held by the parent survive a remount", async () => {
-    let state: MemberListViewState = DEFAULT_MEMBER_LIST_VIEW;
-    const props = {
-      page: buildAdminPage([member], 1, 1),
-      followUp: { nearReward: [], frequent: [] },
-      query: "",
-      tier: "all",
-      onQueryChange: vi.fn(),
-      onTierChange: vi.fn(),
-      onPageChange: vi.fn(),
-      onSelect: vi.fn(),
-    };
-    const first = render(
-      <MemberDirectory {...props} listView={state} onListViewChange={(next) => (state = next)} />,
-    );
-    fireEvent.click(screen.getByRole("tab", { name: "Stamp" }));
-    first.rerender(
-      <MemberDirectory {...props} listView={state} onListViewChange={(next) => (state = next)} />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Dibatalkan" }));
-    first.unmount();
-
-    render(<MemberDirectory {...props} listView={state} onListViewChange={(next) => (state = next)} />);
-    expect(screen.getByRole("tab", { name: "Stamp" })).toHaveAttribute("aria-selected", "true");
+  test("stamp filters live in the URL and reset back to page 1", () => {
+    navigation.search = "view=stamps&status=voided&from=2026-12-01&page=3";
+    renderStamps();
     expect(screen.getByRole("button", { name: "Dibatalkan" })).toHaveAttribute("aria-pressed", "true");
-    await waitFor(() =>
-      expect(listStampLogMock).toHaveBeenLastCalledWith({ query: "", status: "voided", from: "", to: "", page: 1 }),
+    expect(screen.getByLabelText("Dari tanggal")).toHaveValue("2026-12-01");
+
+    fireEvent.change(screen.getByLabelText("Sampai tanggal"), { target: { value: "2026-12-09" } });
+    expect(navigation.replace).toHaveBeenLastCalledWith(
+      "/admin/members?view=stamps&status=voided&from=2026-12-01&to=2026-12-09",
+      { scroll: false },
     );
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(navigation.replace).toHaveBeenLastCalledWith("/admin/members?view=stamps", { scroll: false });
+  });
+
+  test("arrow keys move between the view tabs", async () => {
+    renderMembers();
+    const memberTab = screen.getByRole("tab", { name: "Member" });
+    memberTab.focus();
+    fireEvent.keyDown(memberTab, { key: "ArrowRight" });
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Stamp" })).toHaveFocus());
   });
 
   test("export href keeps search text even when it is the word all", () => {

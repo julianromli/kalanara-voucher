@@ -11,6 +11,7 @@ export default defineConfig({
       "components/**/*.test.{ts,tsx}",
       "context/**/*.test.{ts,tsx}",
       "hooks/**/*.test.{ts,tsx}",
+      "store/**/*.test.{ts,tsx}",
       "lib/**/*.test.{ts,tsx}",
     ],
     exclude: [

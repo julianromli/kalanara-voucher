@@ -12,6 +12,16 @@ const payload: PublicOrderStatusPayload = {
   paymentStatus: "PENDING",
   paymentMethod: "qris",
   paymentInstructions: { kind: "qris", qrString: "000201010212" },
+  orderDetails: {
+    customerName: "Faiz",
+    customerEmail: "faiz@example.com",
+    customerPhone: "081234567890",
+    subtotalAmount: 450000,
+    discountAmount: 0,
+    totalAmount: 450000,
+    createdAt: "2026-12-05T21:32:20.000Z",
+    items: [{ serviceName: "Balinese Massage", quantity: 1, price: 450000 }],
+  },
 };
 
 describe("initial status handoff", () => {

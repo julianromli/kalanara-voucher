@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   buildMetaPurchaseEvent,
-  normalizeIndonesianPhone,
   sendMetaPurchaseEvent,
   type MetaPurchaseOrder,
 } from "@/lib/meta/conversions-api";
@@ -21,17 +20,6 @@ const order: MetaPurchaseOrder = {
 afterEach(() => {
   delete process.env.META_CAPI_ACCESS_TOKEN;
   delete process.env.META_CAPI_TEST_EVENT_CODE;
-});
-
-describe("normalizeIndonesianPhone", () => {
-  test.each([
-    ["0812-3456-7890", "6281234567890"],
-    ["+62 812 3456 7890", "6281234567890"],
-    ["81234567890", "6281234567890"],
-    ["", null],
-  ])("%s -> %s", (input, expected) => {
-    expect(normalizeIndonesianPhone(input)).toBe(expected);
-  });
 });
 
 describe("buildMetaPurchaseEvent", () => {

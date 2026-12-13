@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
   Ticket01Icon,
@@ -25,7 +24,6 @@ import {
   QrCode,
   Trash2,
 } from "lucide-react";
-import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import { formatCurrency } from "@/lib/constants";
 import { formatVoucherExpiryDate } from "@/lib/format-date";
@@ -120,63 +118,89 @@ interface VouchersClientProps {
 
 const EXTEND_DAYS_SELECT_ID = "voucher-extend-days";
 
+type VoucherAction = "redeem" | "extend" | "void";
+
+type VoucherRow = VoucherAdminListRow & { isSyncing?: boolean };
+
+type OptimisticVoucherUpdate =
+  | { type: "redeem" | "void"; id: string }
+  | { type: "extend"; id: string; days: number }
+  | { type: "delete"; id: string };
+
+function applyOptimisticVoucherUpdate(
+  rows: VoucherRow[],
+  update: OptimisticVoucherUpdate,
+): VoucherRow[] {
+  if (update.type === "delete") {
+    return rows.filter((voucher) => voucher.id !== update.id);
+  }
+
+  return rows.map((voucher) => {
+    if (voucher.id !== update.id) return voucher;
+
+    if (update.type === "redeem") {
+      return {
+        ...voucher,
+        is_redeemed: true,
+        redeemed_at: new Date().toISOString(),
+        isSyncing: true,
+      };
+    }
+
+    if (update.type === "extend") {
+      const nextExpiry = new Date(voucher.expiry_date);
+      nextExpiry.setDate(nextExpiry.getDate() + update.days);
+      return {
+        ...voucher,
+        expiry_date: nextExpiry.toISOString(),
+        isSyncing: true,
+      };
+    }
+
+    return {
+      ...voucher,
+      expiry_date: new Date("2000-01-01").toISOString(),
+      isSyncing: true,
+    };
+  });
+}
+
 export function VouchersClient({
   initialPage,
   initialSummary,
 }: VouchersClientProps) {
-  const router = useRouter();
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
 
-  const [vouchers, setVouchers] =
-    useState<VoucherAdminListRow[]>(initialPage.rows);
   const {
     query: searchQuery,
     setQuery: setSearchQuery,
     filter: statusFilter,
     setFilter: setStatusFilter,
     setPage,
+    isPending: isListPending,
   } = useAdminListUrl({
     filterParam: "status",
   });
 
+  // Rows come from the server page. Mutations apply an optimistic update inside
+  // a transition; the voucher actions revalidate /admin/vouchers, so fresh rows
+  // replace the optimistic ones in that same transition, and a failure simply
+  // lets the optimistic update fall away.
+  const [vouchers, applyOptimisticUpdate] = useOptimistic<
+    VoucherRow[],
+    OptimisticVoucherUpdate
+  >(initialPage.rows, applyOptimisticVoucherUpdate);
+  const [isProcessing, startActionTransition] = useTransition();
+  const [isDeletingVoucher, startDeleteTransition] = useTransition();
+
   // Action states
   const [selectedVoucher, setSelectedVoucher] =
     useState<VoucherAdminListRow | null>(null);
-  const [actionType, setActionType] = useState<
-    "redeem" | "extend" | "void" | null
-  >(null);
+  const [actionType, setActionType] = useState<VoucherAction | null>(null);
   const [pendingDeleteVoucher, setPendingDeleteVoucher] =
     useState<VoucherAdminListRow | null>(null);
   const [extendDays, setExtendDays] = useState(30);
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [isDeletingVoucher, setIsDeletingVoucher] = useState<string | null>(
-    null,
-  );
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
-  const [optimisticIds, setOptimisticIds] = useState<Set<string>>(new Set());
-
-  const setOptimistic = (id: string, active: boolean) => {
-    setOptimisticIds((prev) => {
-      const next = new Set(prev);
-      if (active) {
-        next.add(id);
-      } else {
-        next.delete(id);
-      }
-      return next;
-    });
-  };
-
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      router.push("/admin/login");
-    }
-  }, [authLoading, isAuthenticated, router]);
-
-  useEffect(() => {
-    setVouchers(initialPage.rows);
-  }, [initialPage.rows]);
 
   const handleCopyCode = (code: string) => {
     navigator.clipboard.writeText(code);
@@ -186,7 +210,7 @@ export function VouchersClient({
 
   const openActionDialog = (
     voucher: VoucherAdminListRow,
-    action: "redeem" | "extend" | "void",
+    action: VoucherAction,
   ) => {
     setSelectedVoucher(voucher);
     setActionType(action);
@@ -206,132 +230,92 @@ export function VouchersClient({
     setPendingDeleteVoucher(null);
   };
 
-  const handleAction = async () => {
-    if (!selectedVoucher || !actionType) return;
-
-    setIsProcessing(true);
-
-    const previous = vouchers;
-    const voucherId = selectedVoucher.id;
-    let message = "An error occurred";
-
-    const optimisticList = vouchers.map((voucher) => {
-      if (voucher.id !== voucherId) return voucher;
-
-      if (actionType === "redeem") {
+  const runVoucherAction = async (
+    voucher: VoucherAdminListRow,
+    action: VoucherAction,
+    days: number,
+  ): Promise<{ success: boolean; message: string }> => {
+    switch (action) {
+      case "redeem":
+        return redeemVoucher(voucher.code);
+      case "extend": {
+        const success = await extendVoucher(voucher.id, days);
         return {
-          ...voucher,
-          is_redeemed: true,
-          redeemed_at: new Date().toISOString(),
+          success,
+          message: success
+            ? `Voucher diperpanjang ${days} hari.`
+            : "Gagal memperpanjang voucher.",
         };
       }
-
-      if (actionType === "extend") {
-        const currentExpiry = new Date(voucher.expiry_date);
-        currentExpiry.setDate(currentExpiry.getDate() + extendDays);
+      case "void": {
+        const success = await voidVoucher(voucher.id);
         return {
-          ...voucher,
-          expiry_date: currentExpiry.toISOString(),
+          success,
+          message: success
+            ? "Voucher berhasil dibatalkan."
+            : "Gagal membatalkan voucher.",
         };
       }
-
-      return {
-        ...voucher,
-        expiry_date: new Date("2000-01-01").toISOString(),
-      };
-    });
-
-    setVouchers(optimisticList);
-    setOptimistic(voucherId, true);
-
-    try {
-      let success = false;
-
-      switch (actionType) {
-        case "redeem": {
-          const result = await redeemVoucher(selectedVoucher.code);
-          success = result.success;
-          message = result.message;
-          break;
-        }
-        case "extend": {
-          success = await extendVoucher(selectedVoucher.id, extendDays);
-          message = success
-            ? `Voucher extended by ${extendDays} days`
-            : "Failed to extend voucher";
-          break;
-        }
-        case "void": {
-          success = await voidVoucher(selectedVoucher.id);
-          message = success
-            ? "Voucher voided successfully"
-            : "Failed to void voucher";
-          break;
-        }
-      }
-
-      if (success) {
-        showToast(message, "success");
-        router.refresh();
-      } else {
-        setVouchers(previous);
-        showToast(message || "An error occurred", "error");
-      }
-    } catch {
-      setVouchers(previous);
-      showToast("An error occurred", "error");
-    } finally {
-      setIsProcessing(false);
-      setOptimistic(selectedVoucher.id, false);
-      closeActionDialog();
     }
   };
 
-  const handleDeleteVoucher = async () => {
+  const handleAction = () => {
+    if (!selectedVoucher || !actionType) return;
+
+    const voucher = selectedVoucher;
+    const action = actionType;
+    const days = extendDays;
+
+    startActionTransition(async () => {
+      applyOptimisticUpdate(
+        action === "extend"
+          ? { type: "extend", id: voucher.id, days }
+          : { type: action, id: voucher.id },
+      );
+
+      try {
+        const result = await runVoucherAction(voucher, action, days);
+        showToast(
+          result.message || "Terjadi kesalahan.",
+          result.success ? "success" : "error",
+        );
+      } catch {
+        showToast("Terjadi kesalahan.", "error");
+      } finally {
+        closeActionDialog();
+      }
+    });
+  };
+
+  const handleDeleteVoucher = () => {
     if (!pendingDeleteVoucher || isDeletingVoucher) {
       return;
     }
 
     const voucherId = pendingDeleteVoucher.id;
-    const previous = vouchers;
 
-    setIsDeletingVoucher(voucherId);
-    setOptimistic(voucherId, true);
-    setVouchers((currentVouchers) =>
-      currentVouchers.filter((voucher) => voucher.id !== voucherId),
-    );
+    startDeleteTransition(async () => {
+      applyOptimisticUpdate({ type: "delete", id: voucherId });
 
-    try {
-      const result = await deleteVoucher(voucherId);
+      try {
+        const result = await deleteVoucher(voucherId);
 
-      if (!result.success) {
-        setVouchers(previous);
-        showToast(result.message, "error");
-        return;
+        if (!result.success) {
+          showToast(result.message, "error");
+          return;
+        }
+
+        if (selectedVoucher?.id === voucherId) {
+          closeActionDialog();
+        }
+
+        showToast(result.message, "success");
+        setPendingDeleteVoucher(null);
+      } catch {
+        showToast("Gagal menghapus voucher secara permanen.", "error");
       }
-
-      if (selectedVoucher?.id === voucherId) {
-        closeActionDialog();
-      }
-
-      showToast(result.message, "success");
-      setPendingDeleteVoucher(null);
-      router.refresh();
-      if (vouchers.length === 1 && initialPage.page > 1) {
-        setPage(initialPage.page - 1);
-      }
-    } catch {
-      setVouchers(previous);
-      showToast("Failed to delete voucher permanently.", "error");
-    } finally {
-      setIsDeletingVoucher(null);
-      setOptimistic(voucherId, false);
-    }
+    });
   };
-
-  if (!isAuthenticated && !authLoading) {
-    return null;
-  }
 
   const stats = {
     total:
@@ -411,7 +395,7 @@ export function VouchersClient({
         </AdminSurface>
 
         {vouchers.length === 0 ? (
-          <AdminSurface padded={false}>
+          <AdminSurface padded={false} busy={isListPending}>
             <AdminEmptyState
               icon={<HugeiconsIcon icon={Ticket01Icon} size={22} />}
               title="Tidak ada voucher"
@@ -427,10 +411,11 @@ export function VouchersClient({
               totalCount={initialPage.totalCount}
               totalPages={initialPage.totalPages}
               onPageChange={setPage}
+              disabled={isListPending}
             />
           </AdminSurface>
         ) : (
-          <AdminSurface padded={false}>
+          <AdminSurface padded={false} busy={isListPending}>
             <div className="space-y-3 p-4 md:hidden">
               {vouchers.map((voucher) => {
                 const status = getVoucherStatus(voucher);
@@ -492,10 +477,11 @@ export function VouchersClient({
                 </thead>
                 <tbody className="divide-y divide-border">
                   {vouchers.map((voucher) => {
-                    const isOptimistic = optimisticIds.has(voucher.id);
+                    const isOptimistic = Boolean(voucher.isSyncing);
                     const status = getVoucherStatus(voucher);
                     const config = STATUS_CONFIG[status];
-                    const isDeleteBusy = isDeletingVoucher === voucher.id;
+                    const isDeleteBusy =
+                      isDeletingVoucher && pendingDeleteVoucher?.id === voucher.id;
                     const isActionBusy =
                       isOptimistic ||
                       isDeleteBusy ||
@@ -521,7 +507,7 @@ export function VouchersClient({
                               type="button"
                               onClick={() => handleCopyCode(voucher.code)}
                               className="flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                              aria-label={`Copy voucher code ${voucher.code}`}
+                              aria-label={`Salin kode voucher ${voucher.code}`}
                             >
                               {copiedCode === voucher.code ? (
                                 <HugeiconsIcon
@@ -537,7 +523,7 @@ export function VouchersClient({
                         </td>
                         <td className="p-4">
                           <p className="text-foreground font-medium">
-                            {voucher.services?.name || "Unknown"}
+                            {voucher.services?.name || "Layanan tidak diketahui"}
                           </p>
                           <p className="text-xs text-muted-foreground">
                             {voucher.services?.duration || 0} menit
@@ -591,7 +577,7 @@ export function VouchersClient({
                         <td className="p-4">
                           <div className="flex items-center justify-end gap-1">
                             <AdminRowOverflowMenu
-                              label={`Open actions for ${voucher.code}`}
+                              label={`Buka aksi untuk ${voucher.code}`}
                               busy={isDeleteBusy}
                               disabled={isActionBusy}
                             >
@@ -649,6 +635,7 @@ export function VouchersClient({
               totalCount={initialPage.totalCount}
               totalPages={initialPage.totalPages}
               onPageChange={setPage}
+              disabled={isListPending}
             />
           </AdminSurface>
         )}
@@ -824,7 +811,7 @@ export function VouchersClient({
                 {pendingDeleteVoucher.code}
               </p>
               <p className="mt-2 text-muted-foreground">
-                {pendingDeleteVoucher.services?.name || "Unknown"} •{" "}
+                {pendingDeleteVoucher.services?.name || "Layanan tidak diketahui"} •{" "}
                 {formatCurrency(pendingDeleteVoucher.amount)}
               </p>
             </div>

@@ -6,51 +6,42 @@ Shared utilities, TypeScript types, Server Actions, and Supabase client configur
 ## Structure
 ```
 lib/
-├── types.ts           # All TypeScript types & enums
+├── types.ts           # Shared domain types (Service, ServiceCategory, DeliveryMethod, SendTo, PublicVoucherLookup)
 ├── constants.ts       # App config, service data, formatters
 ├── utils.ts           # Generic utilities (cn for classnames)
 ├── database.types.ts  # Supabase generated types
-├── pdf.ts             # PDF voucher generation
-├── actions/           # Server Actions (Supabase queries)
-│   ├── vouchers.ts    # Voucher CRUD
-│   ├── orders.ts      # Order management
-│   ├── services.ts    # Service queries
-│   └── reviews.ts     # Review operations
+├── cache-tags.ts      # Cache tag constants (use these, never string literals)
+├── app-url.ts         # appUrl() / tryAppUrl(): NEXT_PUBLIC_APP_URL without trailing slash
+├── phone.ts           # normalizeIndonesianPhone(): the one phone normalizer
+├── email-address.ts   # Email validation, canonicalEmailAddress(), sameEmailAddress()
+├── pdf.ts             # PDF voucher generation (assets memoized per process)
+├── actions/           # Server Actions ("use server": admin-guarded, callable from the browser)
 ├── scalev/            # Scalev payment gateway integration
 │   ├── config.ts      # Environment-aware configuration
 │   ├── types.ts       # Scalev-specific TypeScript types
-│   └── client.ts      # HTTP client for Scalev API
-├── payment/           # Payment processing utilities
-│   └── voucher-service.ts  # Voucher creation on payment success
+│   ├── client.ts      # HTTP client for Scalev API
+│   └── checkout-config.ts # Checkout payment options ("use cache", minutes)
+├── payment/           # Payment processing (server-only modules)
+│   ├── order-reads.ts         # Webhook order lookup, order items
+│   ├── voucher-reads.ts       # Public voucher reads (PDF route, public lookup)
+│   ├── voucher-writes.ts      # Voucher issuance (idempotent per order / item)
+│   ├── voucher-service.ts     # Create & deliver vouchers on payment success
+│   └── public-voucher-delivery.ts # Send voucher email / build wa.me link in-process
+├── email/             # Voucher email rendering and sending (Resend)
 ├── supabase/          # Supabase client setup
 │   ├── client.ts      # Browser client (anon key)
-│   └── server.ts      # Server client (service role)
+│   ├── server.ts      # Server client (cookies)
+│   ├── admin.ts       # Service-role client (server-only)
+│   └── proxy.ts       # Session refresh used by the root proxy.ts
 └── utils/             # Feature-specific utilities
     └── whatsapp.ts    # WhatsApp URL generation
 ```
 
 ## Types (`types.ts`)
 
-### Key Enums
-```typescript
-enum ServiceCategory { MASSAGE, FACIAL, BODY_TREATMENT, PACKAGE }
-enum PaymentMethod { CREDIT_CARD, BANK_TRANSFER, E_WALLET }
-enum PaymentStatus { PENDING, COMPLETED, FAILED, REFUNDED }
-enum DeliveryMethod { EMAIL, WHATSAPP, BOTH }
-enum SendTo { PURCHASER, RECIPIENT }
-enum AdminRole { SUPER_ADMIN, MANAGER, STAFF }
-```
-
-### Key Interfaces
-- `Service` - Spa service definition
-- `Voucher` - Gift voucher with code, recipient, expiry
-- `Order` - Purchase order linking voucher + payment
-- `DeliveryOptions` - sendTo, deliveryMethod, recipientPhone
-
-### Adding Types
-1. Add to appropriate section (Enums, Interfaces, Utility Types)
-2. Follow existing JSDoc pattern
-3. Use `readonly` for immutable properties
+Only types the app imports live here: `Service`, `ServiceCategory` (interface
+plus legacy code constants), `DeliveryMethod`, `SendTo`, `PublicVoucherLookup`.
+Row types come from `database.types.ts`. Add a type here only when it is used.
 
 ## Server Actions (`actions/`)
 
@@ -59,28 +50,26 @@ enum AdminRole { SUPER_ADMIN, MANAGER, STAFF }
 // lib/actions/feature.ts
 "use server";
 
-import { createServerClient } from "@/lib/supabase/server";
+import { requireAdminPermission } from "@/lib/auth/admin-rbac-server";
+import { getAdminClient } from "@/lib/supabase/admin";
 
-export async function createFeature(data: CreateInput) {
-  const supabase = await createServerClient();
-  const { data: result, error } = await supabase
+export async function updateFeature(id: string, data: FeatureUpdate) {
+  await requireAdminPermission(AdminPermission.FEATURE_MANAGE);
+  const { data: result, error } = await getAdminClient()
     .from("table_name")
-    .insert(data)
+    .update(data)
+    .eq("id", id)
     .select()
     .single();
-  
+
   if (error) throw error;
   return result;
 }
 ```
 
-### Existing Actions
-| File | Functions |
-|------|-----------|
-| `vouchers.ts` | `createVoucher`, `getVoucherByCode`, `redeemVoucher`, `getVouchers` |
-| `orders.ts` | `createOrder`, `getOrders` |
-| `services.ts` | `getServices`, `createService`, `updateService` |
-| `reviews.ts` | `createReview`, `getReviewByVoucherId` |
+Every export of a `"use server"` file is a public endpoint. Service-role reads
+that are not admin-guarded (webhook lookups, public voucher reads) belong in
+`server-only` modules under `lib/payment/`, not in `actions/`.
 
 ## Supabase Clients
 
@@ -122,9 +111,15 @@ cn(...classes)  // Tailwind class merger
 
 ### `utils/whatsapp.ts`
 ```typescript
-formatPhoneNumber(phone)     // Normalize to +62 format
 generateWhatsAppUrl(data)    // wa.me URL with message
 generateVoucherMessage(data) // Formatted voucher message
+```
+
+### `phone.ts`, `email-address.ts`, `app-url.ts`
+```typescript
+normalizeIndonesianPhone("0812-3456-7890") // "6281234567890"
+canonicalEmailAddress(" A@B.com ")          // "a@b.com"
+appUrl()                                   // throws when NEXT_PUBLIC_APP_URL is unset
 ```
 
 ### `pdf.ts`
@@ -145,7 +140,10 @@ createScalevPaymentIntent(orderId) // Create payment intent for checkout
 ### `payment/` (Payment Processing)
 ```typescript
 // voucher-service.ts
-createVoucherOnPaymentSuccess(order)  // Create & deliver voucher after payment
+createVoucherOnPaymentSuccess(order)  // Create & deliver vouchers after payment
+// public-voucher-delivery.ts
+sendVoucherEmail(orderId, token, itemId?, audience?) // Renders the PDF: callers' routes
+sendVoucherWhatsApp(orderId, token, itemId?)         // must be in VOUCHER_PDF_SERVER_ROUTES
 ```
 
 ## JIT Index
@@ -168,10 +166,12 @@ rg -n "export function" lib/utils/
 
 ## Common Gotchas
 - Server Actions MUST have `"use server"` at top
-- Use `createServerClient()` for admin operations (service role key)
+- Cache tags: import from `lib/cache-tags.ts` (e.g. `DASHBOARD_STATS_CACHE_TAG`)
+- A route that renders the voucher PDF (directly or via voucher delivery) must be listed in `VOUCHER_PDF_SERVER_ROUTES` (`lib/voucher-pdf-assets.ts`)
+- Use `getAdminClient()` (`lib/supabase/admin.ts`) for service-role operations
 - Database types in `database.types.ts` are auto-generated - don't edit manually
 - Always handle Supabase errors: `if (error) throw error`
-- Phone numbers: Use `formatPhoneNumber()` to normalize to +62 format
+- Phone numbers: Use `normalizeIndonesianPhone()` (`lib/phone.ts`) to normalize to 62… digits
 - Currency: Use `formatCurrency()` for IDR display (Rp xxx.xxx)
 
 ## Database Migration Notes

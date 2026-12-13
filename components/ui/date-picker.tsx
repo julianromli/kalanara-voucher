@@ -1,26 +1,17 @@
 "use client";
 
 import * as React from "react";
-import { format } from "date-fns";
-import { id as dateFnsId } from "date-fns/locale";
-import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
+import { CalendarIcon, XIcon } from "lucide-react";
 import { id as dayPickerId } from "react-day-picker/locale";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { formatLocalISODate } from "@/lib/local-date";
 import { cn } from "@/lib/utils";
 // Motion: enter/exit animate via the shared ui/popover (data-[state] animate-in/out), so nothing extra is needed here.
 
 const DEFAULT_MIN_YEAR = 1900;
 const DEFAULT_FUTURE_YEARS = 10;
-const MONTH_INDEXES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const;
 
 export type DatePickerProps = {
   value: Date | undefined;
@@ -41,48 +32,16 @@ export type DatePickerProps = {
   "aria-required"?: boolean | "true" | "false";
 };
 
-/** Parse a `YYYY-MM-DD` calendar date as local midnight, not UTC. */
-export function parseISODate(value: string): Date | undefined {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-  if (!match) return undefined;
-  const year = Number(match[1]);
-  const month = Number(match[2]) - 1;
-  const day = Number(match[3]);
-  const date = new Date(year, month, day);
-  if (
-    Number.isNaN(date.getTime()) ||
-    date.getFullYear() !== year ||
-    date.getMonth() !== month ||
-    date.getDate() !== day
-  ) {
-    return undefined;
-  }
-  return date;
-}
+const DATE_LABEL = new Intl.DateTimeFormat("id-ID", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+const MONTH_LABEL = new Intl.DateTimeFormat("id-ID", { month: "long" });
 
-/** Format a date as a local `YYYY-MM-DD` calendar date. */
-export function formatISODate(date: Date): string {
-  const year = String(date.getFullYear()).padStart(4, "0");
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
+/** "12 Maret 1994". */
 export function formatDateLabel(date: Date): string {
-  return format(date, "d MMMM yyyy", { locale: dateFnsId });
-}
-
-/** True when a pointer/focus event landed on the date picker popover or its Select menus. */
-export function isDatePickerLayer(target: EventTarget | null): boolean {
-  return (
-    target instanceof Element &&
-    Boolean(target.closest("[data-slot=popover-content], [data-slot=select-content]"))
-  );
-}
-
-/** Use on DialogContent so clicking the calendar or its menus does not close the dialog. */
-export function preventCloseOnDatePickerLayer(event: { target: EventTarget | null; preventDefault: () => void }) {
-  if (isDatePickerLayer(event.target)) event.preventDefault();
+  return DATE_LABEL.format(date);
 }
 
 function startOfDay(date: Date): Date {
@@ -91,40 +50,6 @@ function startOfDay(date: Date): Date {
 
 function startOfMonth(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), 1);
-}
-
-function addMonths(date: Date, count: number): Date {
-  return new Date(date.getFullYear(), date.getMonth() + count, 1);
-}
-
-function clampMonth(date: Date, min?: Date, max?: Date): Date {
-  let next = startOfMonth(date);
-  if (min && next < startOfMonth(min)) next = startOfMonth(min);
-  if (max && next > startOfMonth(max)) next = startOfMonth(max);
-  return next;
-}
-
-function yearRange(min?: Date, max?: Date, value?: Date, month?: Date): number[] {
-  const start = min?.getFullYear() ?? DEFAULT_MIN_YEAR;
-  const end =
-    max?.getFullYear() ??
-    Math.max(
-      new Date().getFullYear() + DEFAULT_FUTURE_YEARS,
-      value?.getFullYear() ?? 0,
-      month?.getFullYear() ?? 0,
-    );
-  const years: number[] = [];
-  for (let year = start; year <= end; year += 1) {
-    years.push(year);
-  }
-  return years;
-}
-
-function isMonthDisabled(year: number, monthIndex: number, min?: Date, max?: Date): boolean {
-  const month = new Date(year, monthIndex, 1);
-  if (min && startOfMonth(month) < startOfMonth(min)) return true;
-  if (max && startOfMonth(month) > startOfMonth(max)) return true;
-  return false;
 }
 
 export function DatePicker({
@@ -147,24 +72,24 @@ export function DatePicker({
 }: DatePickerProps) {
   const canClear = clearable ?? !required;
   const [open, setOpen] = React.useState(false);
-  const [month, setMonth] = React.useState<Date>(() =>
-    clampMonth(value ?? new Date(), min, max),
-  );
   const triggerRef = React.useRef<HTMLButtonElement>(null);
-  const years = React.useMemo(() => yearRange(min, max, value, month), [min, max, value, month]);
 
   if (disabled && open) setOpen(false);
 
-  React.useEffect(() => {
-    if (value) setMonth(clampMonth(value, min, max));
-  }, [value, min, max]);
+  const startMonth = min ? startOfMonth(min) : new Date(DEFAULT_MIN_YEAR, 0, 1);
+  const endMonth = max
+    ? startOfMonth(max)
+    : new Date(
+        Math.max(new Date().getFullYear() + DEFAULT_FUTURE_YEARS, value?.getFullYear() ?? 0),
+        11,
+        1,
+      );
+  // The calendar mounts each time the popover opens, so it starts on the value.
+  const defaultMonth = value ?? (max && new Date() > max ? max : min && new Date() < min ? min : new Date());
 
-  const disabledDays = React.useMemo(() => {
-    const rules: Array<{ before: Date } | { after: Date }> = [];
-    if (min) rules.push({ before: startOfDay(min) });
-    if (max) rules.push({ after: startOfDay(max) });
-    return rules;
-  }, [min, max]);
+  const disabledDays: Array<{ before: Date } | { after: Date }> = [];
+  if (min) disabledDays.push({ before: startOfDay(min) });
+  if (max) disabledDays.push({ after: startOfDay(max) });
 
   return (
     <div className={cn("relative", className)}>
@@ -207,89 +132,14 @@ export function DatePicker({
             </span>
           </Button>
         </PopoverTrigger>
-        <PopoverContent
-          align="start"
-          sideOffset={4}
-          className="z-[60] w-auto p-0"
-          onPointerDownOutside={(event) => {
-            if (isDatePickerLayer(event.target)) event.preventDefault();
-          }}
-          onFocusOutside={(event) => {
-            if (isDatePickerLayer(event.target)) event.preventDefault();
-          }}
-        >
-          <div className="flex items-center gap-1 p-3 pb-1">
-            <Button
-              type="button"
-              variant="ghost"
-              className="size-11 shrink-0"
-              aria-label="Bulan sebelumnya"
-              disabled={Boolean(min && startOfMonth(addMonths(month, -1)) < startOfMonth(min))}
-              onClick={() => setMonth((current) => clampMonth(addMonths(current, -1), min, max))}
-            >
-              <ChevronLeftIcon className="size-4" aria-hidden="true" />
-            </Button>
-            <Select
-              value={String(month.getMonth())}
-              onValueChange={(next) => {
-                setMonth(clampMonth(new Date(month.getFullYear(), Number(next), 1), min, max));
-              }}
-            >
-              <SelectTrigger
-                aria-label="Bulan"
-                className="h-11 min-h-11 min-w-0 flex-1 rounded-md text-base"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper" className="z-[60] max-h-72">
-                {MONTH_INDEXES.map((index) => (
-                  <SelectItem
-                    key={index}
-                    value={String(index)}
-                    disabled={isMonthDisabled(month.getFullYear(), index, min, max)}
-                    className="min-h-11 text-base"
-                  >
-                    {format(new Date(2020, index, 1), "MMMM", { locale: dateFnsId })}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select
-              value={String(month.getFullYear())}
-              onValueChange={(next) => {
-                setMonth(clampMonth(new Date(Number(next), month.getMonth(), 1), min, max));
-              }}
-            >
-              <SelectTrigger
-                aria-label="Tahun"
-                className="h-11 min-h-11 min-w-0 flex-1 rounded-md text-base"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper" className="z-[60] max-h-72">
-                {years.map((year) => (
-                  <SelectItem key={year} value={String(year)} className="min-h-11 text-base">
-                    {year}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button
-              type="button"
-              variant="ghost"
-              className="size-11 shrink-0"
-              aria-label="Bulan berikutnya"
-              disabled={Boolean(max && startOfMonth(addMonths(month, 1)) > startOfMonth(max))}
-              onClick={() => setMonth((current) => clampMonth(addMonths(current, 1), min, max))}
-            >
-              <ChevronRightIcon className="size-4" aria-hidden="true" />
-            </Button>
-          </div>
+        <PopoverContent align="start" sideOffset={4} className="z-[60] w-auto p-0">
           <Calendar
             mode="single"
             locale={dayPickerId}
-            month={month}
-            onMonthChange={(next) => setMonth(clampMonth(next, min, max))}
+            captionLayout="dropdown"
+            defaultMonth={defaultMonth}
+            startMonth={startMonth}
+            endMonth={endMonth}
             selected={value}
             onSelect={(date) => {
               if (!date) {
@@ -300,11 +150,14 @@ export function DatePicker({
               setOpen(false);
             }}
             disabled={disabledDays}
-            startMonth={min ? startOfMonth(min) : new Date(DEFAULT_MIN_YEAR, 0, 1)}
-            endMonth={max ? startOfMonth(max) : undefined}
-            hideNavigation
-            classNames={{ month_caption: "hidden" }}
-            className="[--cell-size:2.75rem] p-3 pt-1"
+            formatters={{ formatMonthDropdown: (month) => MONTH_LABEL.format(month) }}
+            labels={{
+              labelMonthDropdown: () => "Bulan",
+              labelYearDropdown: () => "Tahun",
+              labelPrevious: () => "Bulan sebelumnya",
+              labelNext: () => "Bulan berikutnya",
+            }}
+            className="[--cell-size:2.75rem] p-3"
           />
         </PopoverContent>
       </Popover>
@@ -327,7 +180,7 @@ export function DatePicker({
         tabIndex={-1}
         aria-hidden="true"
         name={name}
-        value={value ? formatISODate(value) : ""}
+        value={value ? formatLocalISODate(value) : ""}
         required={required}
         disabled={disabled}
         className="sr-only"

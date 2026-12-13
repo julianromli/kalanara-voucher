@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getVoucherByCode } from "@/lib/actions/vouchers";
+import { getVoucherByCode } from "@/lib/payment/voucher-reads";
 import { generateVoucherPDF } from "@/lib/pdf";
 import { createRateLimiter, getClientIp } from "@/lib/rate-limit";
 import {

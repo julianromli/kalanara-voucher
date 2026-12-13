@@ -1,14 +1,9 @@
-"use client";
-
-import { useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { DashboardHeader } from "@/components/admin/dashboard-header";
 import {
   AdminPageBody,
   AdminSurface,
 } from "@/components/admin/admin-page";
-import { useAuth } from "@/context/AuthContext";
 import type { AdminBuyer } from "@/lib/actions/buyers";
 import { formatBuyerPhone } from "@/lib/admin/buyer-phone";
 import { formatCurrency } from "@/lib/constants";
@@ -36,20 +31,8 @@ function voucherCodes(order: OrderWithVoucherItems) {
   return codes;
 }
 
+// Server component: rendered from the buyer detail page after access checks.
 export function BuyerDetailClient({ buyer, orders }: BuyerDetailClientProps) {
-  const router = useRouter();
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
-
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      router.push("/admin/login");
-    }
-  }, [authLoading, isAuthenticated, router]);
-
-  if (!isAuthenticated && !authLoading) {
-    return null;
-  }
-
   const waHref = whatsAppLink(
     buyer.phone,
     `Halo ${buyer.customerName.split(" ")[0] || buyer.customerName}`,

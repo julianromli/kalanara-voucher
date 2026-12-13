@@ -1,38 +1,29 @@
 "use client";
 
-import type { CSSProperties } from "react";
 import Link from "next/link";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ShoppingBag01Icon } from "@hugeicons/core-free-icons";
-import { useCartStore } from "@/store/cart-store";
+import { useCartHydrated, useCartStore } from "@/store/cart-store";
 import { cn } from "@/lib/utils";
 
 interface CartNavLinkProps {
   className?: string;
-  style?: CSSProperties;
-  label?: string;
-  showLabel?: boolean;
-  onClick?: () => void;
 }
 
-export function CartNavLink({
-  className,
-  style,
-  label = "Keranjang",
-  showLabel = true,
-  onClick,
-}: CartNavLinkProps) {
-  const itemCount = useCartStore((state) => state.items.length);
+export function CartNavLink({ className }: CartNavLinkProps) {
+  // The saved cart loads after mount; until then render the empty state the
+  // server rendered, so hydration matches.
+  const hydrated = useCartHydrated();
+  const storedCount = useCartStore((state) => state.items.length);
+  const itemCount = hydrated ? storedCount : 0;
 
   return (
     <Link
       href="/checkout/cart"
-      onClick={onClick}
       className={cn(
         "inline-flex min-h-11 items-center gap-1.5 px-1",
         className,
       )}
-      style={style}
       aria-label={`Keranjang belanja, ${itemCount} voucher`}
     >
       <span className="relative inline-flex shrink-0">
@@ -53,7 +44,7 @@ export function CartNavLink({
           </span>
         ) : null}
       </span>
-      {showLabel ? <span>{label}</span> : null}
+      <span>Keranjang</span>
     </Link>
   );
 }

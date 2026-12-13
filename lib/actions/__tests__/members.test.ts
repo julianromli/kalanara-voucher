@@ -100,10 +100,14 @@ describe("member actions", () => {
       confirmSameDay: true,
     });
     expect(confirmed.status).toBe("ok");
-    expect(rpc).toHaveBeenLastCalledWith(
+    expect(rpc).toHaveBeenCalledWith(
       "member_add_stamp",
       expect.objectContaining({ p_confirm_same_day: true }),
     );
+    // A saved stamp sends the fresh card back with it.
+    expect(rpc).toHaveBeenLastCalledWith("get_member_summary", {
+      p_member_id: "22222222-2222-4222-8222-222222222222",
+    });
   });
 
   test("stamps a seeded service whose id is not an RFC 4122 uuid", async () => {
@@ -304,6 +308,7 @@ describe("member actions", () => {
       status: "reward_changed",
       claimId: null,
       rewardName: "Totok wajah",
+      summary: null,
     });
     expect(logAdminAuditMock).not.toHaveBeenCalled();
   });
@@ -489,6 +494,7 @@ describe("listMembers", () => {
 
   function mockListTables(tables: Record<string, { data: unknown; error: unknown }>) {
     const ranges: Record<string, Array<[number, number]>> = {};
+    const tableFilters: Record<string, Array<[string, string, unknown]>> = {};
     const from = vi.fn((name: string) => {
       const result = tables[name] ?? { data: [], error: null };
       if (name === "member_rewards") {
@@ -499,21 +505,38 @@ describe("listMembers", () => {
         };
       }
       const rows = Array.isArray(result.data) ? result.data : [];
-      return {
-        select: () => ({
-          order: () => ({
-            range: (start: number, end: number) => {
-              ranges[name] = ranges[name] ?? [];
-              ranges[name].push([start, end]);
-              if (result.error) return Promise.resolve({ data: null, error: result.error });
-              return Promise.resolve({ data: rows.slice(start, end + 1), error: null });
-            },
-          }),
+      const filters: Array<[string, string, unknown]> = [];
+      tableFilters[name] = filters;
+      const builder = {
+        is: (column: string, value: unknown) => {
+          filters.push(["is", column, value]);
+          return builder;
+        },
+        gte: (column: string, value: unknown) => {
+          filters.push(["gte", column, value]);
+          return builder;
+        },
+        order: () => ({
+          range: (start: number, end: number) => {
+            ranges[name] = ranges[name] ?? [];
+            ranges[name].push([start, end]);
+            if (result.error) return Promise.resolve({ data: null, error: result.error });
+            // Apply the filters like PostgREST would.
+            const matching = rows.filter((row) =>
+              filters.every(([op, column, value]) => {
+                const cell = (row as Record<string, unknown>)[column];
+                if (op === "is") return (cell ?? null) === value;
+                return String(cell) >= String(value);
+              }),
+            );
+            return Promise.resolve({ data: matching.slice(start, end + 1), error: null });
+          },
         }),
       };
+      return { select: () => builder };
     });
     mockClient(vi.fn(), from);
-    return { from, ranges };
+    return { from, ranges, tableFilters };
   }
 
   test("requires MEMBERS_OPERATE and flags a member one stamp short of a named reward", async () => {
@@ -674,7 +697,7 @@ describe("listMembers", () => {
       base_tier: 0,
       cycle_start: "2026-01-01",
     }));
-    const { ranges } = mockListTables({
+    const { ranges, tableFilters } = mockListTables({
       members: { data: memberRows, error: null },
       member_stamps: {
         data: [
@@ -711,10 +734,11 @@ describe("listMembers", () => {
       [1000, 1999],
       [1001, 2000],
     ]);
+    // Voided stamps stay in the database, so only the 9 live ones load.
+    expect(tableFilters.member_stamps).toEqual([["is", "voided_at", null]]);
     expect(ranges.member_stamps).toEqual([
       [0, 999],
-      [1000, 1999],
-      [1001, 2000],
+      [9, 1008],
     ]);
     expect(first.page.totalCount).toBe(1001);
     expect(first.page.totalPages).toBe(41);
@@ -743,14 +767,15 @@ describe("listMembers", () => {
       if (name === "member_rewards") {
         return { select: () => ({ order: async () => ({ data: [], error: null }) }) };
       }
-      if (name === "member_stamps") {
-        return {
-          select: () => ({
-            order: () => ({
-              range: async () => ({ data: [], error: null }),
-            }),
+      if (name === "member_stamps" || name === "member_reward_claims") {
+        const empty = {
+          is: () => empty,
+          gte: () => empty,
+          order: () => ({
+            range: async () => ({ data: [], error: null }),
           }),
         };
+        return { select: () => empty };
       }
       return {
         select: () => ({

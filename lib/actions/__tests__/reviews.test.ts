@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const revalidateTagMock = vi.fn();
+const revalidatePathMock = vi.fn();
 const createClientMock = vi.fn();
 const getAdminClientMock = vi.fn();
 const requireAdminPermissionMock = vi.fn();
@@ -8,6 +9,7 @@ const logAdminAuditMock = vi.fn();
 
 vi.mock("next/cache", () => ({
   revalidateTag: revalidateTagMock,
+  revalidatePath: revalidatePathMock,
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -162,6 +164,7 @@ describe("review actions", () => {
 
     await expect(deleteReview("review-1")).resolves.toBe(true);
     expect(revalidateTagMock).toHaveBeenCalledWith("dashboard-stats", "max");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/admin/reviews", "page");
   });
 
   test("does not revalidate dashboard stats when review deletion fails", async () => {
@@ -176,5 +179,6 @@ describe("review actions", () => {
 
     await expect(deleteReview("review-1")).resolves.toBe(false);
     expect(revalidateTagMock).not.toHaveBeenCalled();
+    expect(revalidatePathMock).not.toHaveBeenCalled();
   });
 });

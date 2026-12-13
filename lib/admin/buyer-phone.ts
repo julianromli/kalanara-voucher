@@ -1,20 +1,7 @@
-export function normalizeBuyerPhone(phone: string) {
-  const digits = phone.replace(/\D/g, "");
+import { normalizeIndonesianPhone } from "@/lib/phone";
 
-  if (digits.startsWith("0")) {
-    return `62${digits.slice(1)}`;
-  }
-
-  if (digits.startsWith("62")) {
-    return digits;
-  }
-
-  if (digits.startsWith("8")) {
-    return `62${digits}`;
-  }
-
-  return digits;
-}
+/** Buyers are keyed by their normalized phone. */
+export const normalizeBuyerPhone = normalizeIndonesianPhone;
 
 export function formatBuyerPhone(phone: string) {
   const normalized = normalizeBuyerPhone(phone);

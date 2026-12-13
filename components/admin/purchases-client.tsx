@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useOptimistic, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -24,12 +23,15 @@ import {
   AdminSurface,
 } from "@/components/admin/admin-page";
 import { AdminRowOverflowMenu } from "@/components/admin/admin-row-overflow-menu";
-import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import { useAdminListUrl } from "@/hooks/use-admin-list-url";
 import type { AdminPage } from "@/lib/actions/admin-pagination";
 import { formatCurrency } from "@/lib/constants";
-import { deleteOrderHard, clearAllOrdersHard } from "@/lib/actions/orders";
+import {
+  clearAllOrdersHard,
+  deleteOrderHard,
+  updateOrderStatus,
+} from "@/lib/actions/orders";
 import { sortOrderItems } from "@/lib/orderItems";
 import {
   Table,
@@ -82,6 +84,40 @@ interface PurchasesClientProps {
 
 type DeleteMode = "single" | "all" | null;
 
+type PaymentStatus = OrderWithVoucherItems["payment_status"];
+
+type OrderRow = OrderWithVoucherItems & { isSyncing?: boolean };
+
+type OptimisticOrderUpdate =
+  | { type: "status"; id: string; status: PaymentStatus }
+  | { type: "delete"; id: string }
+  | { type: "clear" };
+
+function applyOptimisticOrderUpdate(
+  rows: OrderRow[],
+  update: OptimisticOrderUpdate,
+): OrderRow[] {
+  switch (update.type) {
+    case "status":
+      return rows.map((order) =>
+        order.id === update.id
+          ? { ...order, payment_status: update.status, isSyncing: true }
+          : order,
+      );
+    case "delete":
+      return rows.filter((order) => order.id !== update.id);
+    case "clear":
+      return [];
+  }
+}
+
+const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
+  PENDING: "Menunggu",
+  COMPLETED: "Lunas",
+  FAILED: "Gagal",
+  REFUNDED: "Dikembalikan",
+};
+
 function getStatusBadgeVariant(status: OrderWithVoucherItems["payment_status"]) {
   if (status === "COMPLETED") {
     return "default" as const;
@@ -124,12 +160,12 @@ function getOrderServiceSummary(order: OrderWithVoucherItems) {
 function getOrderVoucherSummary(order: OrderWithVoucherItems) {
   const orderItems = sortOrderItems(order.order_items);
   if (orderItems.length === 0) {
-    return order.vouchers?.code || "Pending";
+    return order.vouchers?.code || "Menunggu";
   }
 
   const fulfilledCount = orderItems.filter((item) => Boolean(item.voucher_id)).length;
   if (orderItems.length === 1) {
-    return orderItems[0].vouchers?.code || "Pending";
+    return orderItems[0].vouchers?.code || "Menunggu";
   }
 
   if (fulfilledCount === orderItems.length) {
@@ -137,7 +173,7 @@ function getOrderVoucherSummary(order: OrderWithVoucherItems) {
   }
 
   if (fulfilledCount === 0) {
-    return "Pending";
+    return "Menunggu";
   }
 
   return `${fulfilledCount}/${orderItems.length} voucher`;
@@ -151,17 +187,25 @@ export function PurchasesClient({
   canResendVoucher = false,
   focusedOrder = null,
 }: PurchasesClientProps) {
-  const router = useRouter();
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
 
-  const [orders, setOrders] = useState(initialPage.rows);
+  // Rows come from the server page; mutations layer optimistic updates on top
+  // inside transitions. The order actions revalidate /admin/purchases, so the
+  // fresh page replaces the optimistic rows in the same transition, and the
+  // server clamps the page number if a deletion emptied the last page.
+  const [orders, applyOptimisticUpdate] = useOptimistic<
+    OrderRow[],
+    OptimisticOrderUpdate
+  >(initialPage.rows, applyOptimisticOrderUpdate);
+  const [isUpdatingStatus, startStatusTransition] = useTransition();
+  const [isDeletePending, startDeleteTransition] = useTransition();
   const {
     query: searchQuery,
     setQuery: setSearchQuery,
     filter: statusFilter,
     setFilter: setStatusFilter,
     setPage,
+    isPending: isListPending,
   } = useAdminListUrl({
     filterParam: "status",
   });
@@ -171,9 +215,6 @@ export function PurchasesClient({
   const [deleteMode, setDeleteMode] = useState<DeleteMode>(null);
   const [pendingDeleteOrder, setPendingDeleteOrder] =
     useState<OrderWithVoucherItems | null>(null);
-  const [isUpdatingStatus, setIsUpdatingStatus] = useState<string | null>(null);
-  const [isDeletingOrder, setIsDeletingOrder] = useState<string | null>(null);
-  const [isClearingAll, setIsClearingAll] = useState(false);
   const [pendingCompleteOrder, setPendingCompleteOrder] =
     useState<OrderWithVoucherItems | null>(null);
   const [delivery, setDelivery] = useState<{
@@ -224,23 +265,17 @@ export function PurchasesClient({
     delivery.orderId !== selectedOrderId || delivery.state === "loading" || delivery.state === "idle";
 
   useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      router.push("/admin/login");
-    }
-  }, [authLoading, isAuthenticated, router]);
-
-  useEffect(() => {
     if (focusedOrder) {
       setSelectedOrder(focusedOrder);
     }
   }, [focusedOrder]);
 
-  useEffect(() => {
-    setOrders(initialPage.rows);
-  }, [initialPage.rows]);
+  const isClearingAll = isDeletePending && deleteMode === "all";
+  const deletingOrderId =
+    isDeletePending && deleteMode === "single" ? pendingDeleteOrder?.id : null;
 
   const closeDeleteDialog = () => {
-    if (isDeletingOrder || isClearingAll) {
+    if (isDeletePending) {
       return;
     }
 
@@ -248,128 +283,85 @@ export function PurchasesClient({
     setPendingDeleteOrder(null);
   };
 
-  const updateOrderStatus = async (orderId: string, newStatus: string) => {
-    if (isUpdatingStatus || isDeletingOrder || isClearingAll) {
+  const handleUpdateOrderStatus = (orderId: string, newStatus: PaymentStatus) => {
+    if (isUpdatingStatus || isDeletePending) {
       return;
     }
 
-    const previousOrders = [...orders];
-    const optimisticOrders = orders.map((order) =>
-      order.id === orderId
-        ? {
-            ...order,
-            payment_status: newStatus as OrderWithVoucherItems["payment_status"],
-          }
-        : order,
-    );
+    startStatusTransition(async () => {
+      applyOptimisticUpdate({ type: "status", id: orderId, status: newStatus });
 
-    setIsUpdatingStatus(orderId);
-    setOrders(optimisticOrders);
-
-    try {
-      const response = await fetch(`/api/orders/${orderId}/status`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: newStatus }),
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to update status");
+      try {
+        const success = await updateOrderStatus(orderId, newStatus);
+        if (!success) {
+          throw new Error("Failed to update status");
+        }
+        showToast("Status pembayaran diperbarui.", "success");
+      } catch (error) {
+        console.error("Failed to update order status:", error);
+        showToast("Gagal memperbarui status pembayaran.", "error");
       }
-
-      showToast("Status pembayaran diperbarui.", "success");
-      if (
-        statusFilter === "PENDING" &&
-        orders.length === 1 &&
-        initialPage.page > 1 &&
-        initialPage.page === initialPage.totalPages
-      ) {
-        setPage(initialPage.page - 1);
-      }
-      router.refresh();
-    } catch (error) {
-      setOrders(previousOrders);
-      console.error("Failed to update order status:", error);
-      showToast("Gagal memperbarui status pembayaran.", "error");
-    } finally {
-      setIsUpdatingStatus(null);
-    }
+    });
   };
 
-  const handleDeleteOrder = async () => {
-    if (!pendingDeleteOrder || isDeletingOrder || isClearingAll) {
+  const handleDeleteOrder = () => {
+    if (!pendingDeleteOrder || isDeletePending) {
       return;
     }
 
-    setIsDeletingOrder(pendingDeleteOrder.id);
+    const orderId = pendingDeleteOrder.id;
 
-    try {
-      const result = await deleteOrderHard(pendingDeleteOrder.id);
+    startDeleteTransition(async () => {
+      applyOptimisticUpdate({ type: "delete", id: orderId });
 
-      if (!result.success) {
-        showToast(result.message, "error");
-        return;
+      try {
+        const result = await deleteOrderHard(orderId);
+
+        if (!result.success) {
+          showToast(result.message, "error");
+          return;
+        }
+
+        setSelectedOrder((current) => (current?.id === orderId ? null : current));
+        showToast(result.message, "success");
+        setDeleteMode(null);
+        setPendingDeleteOrder(null);
+      } catch (error) {
+        console.error("Failed to hard delete purchase:", error);
+        showToast("Gagal menghapus penjualan secara permanen.", "error");
       }
+    });
+  };
 
-      setOrders((currentOrders) =>
-        currentOrders.filter((order) => order.id !== pendingDeleteOrder.id),
-      );
+  const handleClearAllOrders = () => {
+    if (isDeletePending) {
+      return;
+    }
 
-      if (selectedOrder?.id === pendingDeleteOrder.id) {
+    startDeleteTransition(async () => {
+      applyOptimisticUpdate({ type: "clear" });
+
+      try {
+        const result = await clearAllOrdersHard();
+
+        if (!result.success) {
+          showToast(result.message, "error");
+          return;
+        }
+
         setSelectedOrder(null);
+        showToast(result.message, "success");
+        setDeleteMode(null);
+        setPendingDeleteOrder(null);
+      } catch (error) {
+        console.error("Failed to clear purchases:", error);
+        showToast("Gagal menghapus semua penjualan secara permanen.", "error");
       }
-
-      showToast(result.message, "success");
-      setDeleteMode(null);
-      setPendingDeleteOrder(null);
-      router.refresh();
-      if (orders.length === 1 && initialPage.page > 1) {
-        setPage(initialPage.page - 1);
-      }
-    } catch (error) {
-      console.error("Failed to hard delete purchase:", error);
-      showToast("Failed to delete purchase permanently.", "error");
-    } finally {
-      setIsDeletingOrder(null);
-    }
+    });
   };
-
-  const handleClearAllOrders = async () => {
-    if (isClearingAll || isDeletingOrder) {
-      return;
-    }
-
-    setIsClearingAll(true);
-
-    try {
-      const result = await clearAllOrdersHard();
-
-      if (!result.success) {
-        showToast(result.message, "error");
-        return;
-      }
-
-      setOrders([]);
-      setSelectedOrder(null);
-      showToast(result.message, "success");
-      setDeleteMode(null);
-      setPendingDeleteOrder(null);
-      router.refresh();
-      setPage(1);
-    } catch (error) {
-      console.error("Failed to clear purchases:", error);
-      showToast("Failed to clear purchases permanently.", "error");
-    } finally {
-      setIsClearingAll(false);
-    }
-  };
-
-  if (!isAuthenticated && !authLoading) {
-    return null;
-  }
 
   const isDeleteDialogOpen = deleteMode !== null;
-  const isDeleteBusy = Boolean(isDeletingOrder) || isClearingAll;
+  const isDeleteBusy = isDeletePending;
 
   return (
     <>
@@ -377,7 +369,7 @@ export function PurchasesClient({
       <AdminPageBody>
         <AdminPageIntro description="Pantau pembelian voucher dan status pembayaran." />
 
-        <AdminSurface>
+        <AdminSurface busy={isListPending}>
           <AdminFilterBar className="mb-4">
             <Input
               placeholder="Cari nama, WhatsApp, email, atau kode voucher"
@@ -446,7 +438,7 @@ export function PurchasesClient({
                     <TableHead>Status</TableHead>
                     <TableHead>Tanggal</TableHead>
                     <TableHead className="w-12 text-right">
-                      <span className="sr-only">Actions</span>
+                      <span className="sr-only">Aksi</span>
                     </TableHead>
                   </TableRow>
                 </TableHeader>
@@ -462,8 +454,8 @@ export function PurchasesClient({
                     </TableRow>
                   ) : (
                     orders.map((order) => {
-                      const isStatusBusy = isUpdatingStatus === order.id;
-                      const isRowDeleteBusy = isDeletingOrder === order.id;
+                      const isStatusBusy = Boolean(order.isSyncing);
+                      const isRowDeleteBusy = deletingOrderId === order.id;
                       const voucherLabel = getOrderVoucherSummary(order);
                       const voucherQuery = voucherLabel.startsWith("KSP-")
                         ? voucherLabel
@@ -511,13 +503,7 @@ export function PurchasesClient({
                                 order.payment_status,
                               )}
                             >
-                              {order.payment_status === "PENDING"
-                                ? "Menunggu"
-                                : order.payment_status === "COMPLETED"
-                                  ? "Lunas"
-                                  : order.payment_status === "FAILED"
-                                    ? "Gagal"
-                                    : "Dikembalikan"}
+                              {PAYMENT_STATUS_LABELS[order.payment_status]}
                             </Badge>
                           </TableCell>
                           <TableCell>
@@ -591,7 +577,7 @@ export function PurchasesClient({
                   disabled={
                     initialTotalCount === 0 ||
                     isDeleteBusy ||
-                    Boolean(isUpdatingStatus)
+                    isUpdatingStatus
                   }
                   className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                 >
@@ -610,11 +596,7 @@ export function PurchasesClient({
               totalCount={initialPage.totalCount}
               totalPages={initialPage.totalPages}
               onPageChange={setPage}
-              disabled={
-                Boolean(isUpdatingStatus) ||
-                Boolean(isDeletingOrder) ||
-                isClearingAll
-              }
+              disabled={isListPending || isUpdatingStatus || isDeletePending}
             />
           </AdminSurface>
       </AdminPageBody>
@@ -687,7 +669,7 @@ export function PurchasesClient({
                     </span>
                   </div>
                   <div className="flex justify-between gap-3">
-                    <span className="text-muted-foreground">Provider</span>
+                    <span className="text-muted-foreground">Penyedia</span>
                     <span className="font-medium uppercase">
                       {selectedOrder.payment_provider || "-"}
                     </span>
@@ -699,7 +681,7 @@ export function PurchasesClient({
                         selectedOrder.payment_status,
                       )}
                     >
-                      {selectedOrder.payment_status}
+                      {PAYMENT_STATUS_LABELS[selectedOrder.payment_status]}
                     </Badge>
                   </div>
                   <div className="flex justify-between gap-3">
@@ -713,7 +695,7 @@ export function PurchasesClient({
 
               <div className="rounded-xl bg-muted/50 p-4">
                 <h4 className="mb-3 text-sm font-medium text-muted-foreground">
-                  Voucher Items
+                  Item voucher
                 </h4>
                 <div className="space-y-3">
                   {sortOrderItems(selectedOrder.order_items).map((item, index) => (
@@ -727,17 +709,17 @@ export function PurchasesClient({
                             {index + 1}. {item.services?.name || "Voucher"}
                           </p>
                           <p className="text-sm text-muted-foreground">
-                            Recipient: {item.recipient_name}
+                            Penerima: {item.recipient_name}
                           </p>
                           <p className="text-sm text-muted-foreground">
-                            Delivery: {item.delivery_method} to{" "}
-                            {item.send_to === "RECIPIENT" ? "recipient" : "purchaser"}
+                            Pengiriman: {item.delivery_method} ke{" "}
+                            {item.send_to === "RECIPIENT" ? "penerima" : "pembeli"}
                           </p>
                         </div>
                         <div className="text-right">
                           <p className="font-medium">{formatCurrency(item.unit_price)}</p>
                           <p className="font-mono text-xs text-muted-foreground">
-                            {item.vouchers?.code || "Pending"}
+                            {item.vouchers?.code || "Menunggu"}
                           </p>
                         </div>
                       </div>
@@ -755,7 +737,7 @@ export function PurchasesClient({
                   {selectedOrder.order_items.length === 0 ? (
                     <div>
                       <p className="text-sm text-muted-foreground">
-                        This order uses the legacy single-voucher structure.
+                        Pesanan ini memakai format lama dengan satu voucher.
                       </p>
                       {showDelivery ? (
                         <VoucherDeliveryStatus
@@ -780,7 +762,7 @@ export function PurchasesClient({
                   <div className="flex items-start justify-between gap-3">
                     <span className="flex items-center gap-1 text-muted-foreground">
                       <Hash className="size-3.5" />
-                      Order ID
+                      ID order
                     </span>
                     <span className="max-w-[200px] break-all text-right font-mono text-xs">
                       {selectedOrder.payment_order_id || "-"}
@@ -789,7 +771,7 @@ export function PurchasesClient({
                   <div className="flex items-start justify-between gap-3">
                     <span className="flex items-center gap-1 text-muted-foreground">
                       <Hash className="size-3.5" />
-                      Transaction ID
+                      ID transaksi
                     </span>
                     <span className="max-w-[200px] break-all text-right font-mono text-xs">
                       {selectedOrder.payment_transaction_id || "-"}
@@ -798,7 +780,7 @@ export function PurchasesClient({
                   <div className="flex justify-between gap-3">
                     <span className="flex items-center gap-1 text-muted-foreground">
                       <Wallet className="size-3.5" />
-                      Payment Type
+                      Metode pembayaran
                     </span>
                     <span className="text-right capitalize">
                       {(
@@ -810,7 +792,7 @@ export function PurchasesClient({
                   <div className="flex justify-between gap-3">
                     <span className="flex items-center gap-1 text-muted-foreground">
                       <Building2 className="size-3.5" />
-                      External Order
+                      Order eksternal
                     </span>
                     <span className="max-w-[200px] break-all text-right font-mono text-xs">
                       {selectedOrder.scalev_order_id || "-"}
@@ -819,7 +801,7 @@ export function PurchasesClient({
                   <div className="flex justify-between gap-3">
                     <span className="flex items-center gap-1 text-muted-foreground">
                       <Hash className="size-3.5" />
-                      PG Reference
+                      Referensi PG
                     </span>
                     <span className="max-w-[200px] break-all text-right font-mono text-xs">
                       {selectedOrder.scalev_pg_reference_id || "-"}
@@ -828,7 +810,7 @@ export function PurchasesClient({
                   <div className="flex justify-between gap-3">
                     <span className="flex items-center gap-1 text-muted-foreground">
                       <Clock className="size-3.5" />
-                      Transaction Time
+                      Waktu transaksi
                     </span>
                     <span className="text-right text-sm">
                       {selectedOrder.payment_transaction_time
@@ -900,7 +882,7 @@ export function PurchasesClient({
                 if (!pendingCompleteOrder) return;
                 const orderId = pendingCompleteOrder.id;
                 setPendingCompleteOrder(null);
-                void updateOrderStatus(orderId, "COMPLETED");
+                handleUpdateOrderStatus(orderId, "COMPLETED");
               }}
             >
               Ya, tandai lunas
@@ -943,7 +925,7 @@ export function PurchasesClient({
                 {pendingDeleteOrder.customer_email}
               </p>
               <p className="mt-2 text-muted-foreground">
-                Order ID:{" "}
+                ID order:{" "}
                 <span className="font-mono">
                   {pendingDeleteOrder.payment_order_id || pendingDeleteOrder.id}
                 </span>

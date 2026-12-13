@@ -1,11 +1,10 @@
 import { describe, expect, test } from "vitest";
+import { formatLocalISODate, parseLocalISODate } from "@/lib/local-date";
+import { addDays } from "@/lib/membership/rules";
 import {
   claimWarning,
   isStampDateAllowed,
-  isoToLocalDate,
-  localDateToISO,
   parseStampHistory,
-  shiftISODate,
   stampAuditSummary,
   stampCorrectionMessage,
   stampDateBounds,
@@ -68,12 +67,12 @@ describe("stampDateBounds", () => {
   });
 
   test("shifts across month and leap-year edges", () => {
-    expect(shiftISODate("2028-03-01", -1)).toBe("2028-02-29");
-    expect(shiftISODate("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addDays("2028-03-01", -1)).toBe("2028-02-29");
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
   });
 
   test("round-trips a calendar date through a local Date", () => {
-    expect(localDateToISO(isoToLocalDate("2026-11-05"))).toBe("2026-11-05");
+    expect(formatLocalISODate(parseLocalISODate("2026-11-05")!)).toBe("2026-11-05");
   });
 });
 

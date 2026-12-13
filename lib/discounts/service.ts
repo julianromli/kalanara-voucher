@@ -1,5 +1,7 @@
 import "server-only";
 
+import { canonicalEmailAddress } from "@/lib/email-address";
+import { normalizeIndonesianPhone } from "@/lib/phone";
 import { getAdminClient } from "@/lib/supabase/admin";
 import type {
   DiscountCode,
@@ -175,28 +177,6 @@ export function normalizeDiscountCode(code: string) {
   return code.trim().toUpperCase();
 }
 
-export function normalizeCustomerEmail(email: string) {
-  return email.trim().toLowerCase();
-}
-
-export function normalizeCustomerPhone(phone: string) {
-  const digits = phone.replace(/\D/g, "");
-
-  if (digits.startsWith("0")) {
-    return `62${digits.slice(1)}`;
-  }
-
-  if (digits.startsWith("62")) {
-    return digits;
-  }
-
-  if (digits.startsWith("8")) {
-    return `62${digits}`;
-  }
-
-  return digits;
-}
-
 export function calculateDiscountAmount(
   subtotalAmount: number,
   discountType: DiscountType,
@@ -309,8 +289,8 @@ export async function validateDiscountForCheckout(input: {
     );
   }
 
-  const normalizedEmail = normalizeCustomerEmail(input.customerEmail);
-  const normalizedPhone = normalizeCustomerPhone(input.customerPhone);
+  const normalizedEmail = canonicalEmailAddress(input.customerEmail);
+  const normalizedPhone = normalizeIndonesianPhone(input.customerPhone);
   const customerUseCount = redemptionRows.filter(
     (row) =>
       row.customer_email_normalized === normalizedEmail ||
@@ -358,8 +338,8 @@ export async function createPendingDiscountRedemption(
     .rpc("reserve_discount_redemption", {
       p_discount_code_id: input.discountCodeId,
       p_order_id: input.orderId,
-      p_customer_email_normalized: normalizeCustomerEmail(input.customerEmail),
-      p_customer_phone_normalized: normalizeCustomerPhone(input.customerPhone),
+      p_customer_email_normalized: canonicalEmailAddress(input.customerEmail),
+      p_customer_phone_normalized: normalizeIndonesianPhone(input.customerPhone),
       p_subtotal_amount: input.subtotalAmount,
       p_discount_amount: input.discountAmount,
       p_final_total_amount: input.totalAmount,

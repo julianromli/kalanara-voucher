@@ -1,7 +1,3 @@
-"use client";
-
-// Client component only because the copyright year is read at render time;
-// under cacheComponents a server-side `new Date()` would need its own cache.
 import Image from "next/image";
 import Link from "next/link";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
@@ -15,6 +11,7 @@ import type { FooterCopy, FooterSocialPlatform } from "@/lib/landingCopy";
 import { btnLightClassName } from "@/lib/btn-light";
 import { cn } from "@/lib/utils";
 import { SiteContainer } from "@/components/site-container";
+import { CopyrightYear } from "@/components/copyright-year";
 
 const SOCIAL_ICONS: Record<FooterSocialPlatform, IconSvgElement> = {
   Instagram: InstagramIcon,
@@ -103,7 +100,7 @@ export function SiteFooter({ copy }: SiteFooterProps) {
 
         <div className="flex flex-col-reverse items-start justify-between gap-4 border-t border-border py-6 sm:flex-row sm:items-center">
           <p className="text-sm text-foreground/65">
-            © {new Date().getFullYear()} {copy.copyright}
+            © <CopyrightYear /> {copy.copyright}
           </p>
           {visibleSocial.length > 0 ? (
             <ul className="-ml-3 flex items-center sm:ml-0 sm:-mr-3">

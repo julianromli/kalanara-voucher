@@ -13,7 +13,6 @@ import {
   type ScalevProductVariant,
 } from "@/lib/scalev/types";
 import type { Service } from "@/lib/database.types";
-import { getActiveServicesForScalevSync } from "@/lib/actions/services";
 import { updateServiceScalevMapping } from "@/lib/scalev/serviceWrites";
 
 const SCALEV_PRODUCT_DESCRIPTION_MAX_LENGTH = 255;
@@ -155,34 +154,4 @@ export async function ensureScalevServiceMapping(service: Service) {
   });
 
   return created;
-}
-
-export async function syncActiveServicesToScalev() {
-  const services = await getActiveServicesForScalevSync();
-
-  return Promise.all(
-    services.map(async (service) => {
-      try {
-        await ensureScalevServiceMapping(service);
-        return { serviceId: service.id, success: true as const };
-      } catch (error) {
-        try {
-          await updateServiceScalevMapping(service.id, {
-            scalev_sync_status: "failed",
-          });
-        } catch (mappingError) {
-          console.error(
-            `[Scalev] Failed to mark service ${service.id} sync as failed:`,
-            mappingError
-          );
-        }
-
-        return {
-          serviceId: service.id,
-          success: false as const,
-          error: error instanceof Error ? error.message : "Unknown Scalev sync error",
-        };
-      }
-    })
-  );
 }

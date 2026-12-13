@@ -16,14 +16,6 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: refreshMock }),
 }));
 
-vi.mock("@/context/AuthContext", () => ({
-  useAuth: () => ({
-    isAuthenticated: true,
-    isLoading: false,
-    user: { email: "admin@kalanaraspa.com", role: "SUPER_ADMIN" },
-  }),
-}));
-
 vi.mock("@/components/admin/dashboard-header", () => ({
   DashboardHeader: () => <div data-testid="dashboard-header" />,
 }));
@@ -32,12 +24,6 @@ vi.mock("@/lib/actions/crm", () => ({
   updateSiteSetting: updateSiteSettingMock,
 }));
 
-const initialSettings = {
-  businessHours: { start: "09:00", end: "18:00" },
-  emailTemplates: { confirmation: "Default confirmation template" },
-  voucherExpiration: 90,
-  paymentMethods: ["BANK_TRANSFER", "E_WALLET"],
-};
 
 function renderSettings(
   props?: Partial<Parameters<typeof SettingsClient>[0]>
@@ -45,7 +31,7 @@ function renderSettings(
   return render(
     <ToastProvider>
       <SettingsClient
-        initialSettings={initialSettings}
+        initialVoucherExpiration={90}
         {...props}
       />
     </ToastProvider>
@@ -64,9 +50,8 @@ describe("SettingsClient voucher expiration", () => {
   test("loads the persisted expiration days", () => {
     renderSettings();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Vouchers" }));
 
-    expect(screen.getByLabelText("Default Expiration (Days)")).toHaveValue(90);
+    expect(screen.getByLabelText("Masa berlaku bawaan (hari)")).toHaveValue(90);
     expect(
       screen.getByText(/Voucher baru kedaluwarsa setelah jumlah hari ini/)
     ).toBeInTheDocument();
@@ -75,11 +60,10 @@ describe("SettingsClient voucher expiration", () => {
   test("saves voucher expiration through updateSiteSetting", async () => {
     renderSettings();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Vouchers" }));
-    fireEvent.change(screen.getByLabelText("Default Expiration (Days)"), {
+    fireEvent.change(screen.getByLabelText("Masa berlaku bawaan (hari)"), {
       target: { value: "60" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Simpan perubahan" }));
 
     await waitFor(() => {
       expect(updateSiteSettingMock).toHaveBeenCalledWith(
@@ -87,7 +71,8 @@ describe("SettingsClient voucher expiration", () => {
         "60"
       );
     });
-    expect(refreshMock).toHaveBeenCalled();
+    // updateSiteSetting revalidates /admin/settings; no client refresh.
+    expect(refreshMock).not.toHaveBeenCalled();
     expect(
       await screen.findByText("Masa berlaku voucher berhasil disimpan.")
     ).toBeInTheDocument();
@@ -96,11 +81,10 @@ describe("SettingsClient voucher expiration", () => {
   test("does not fake-save invalid expiration days", async () => {
     renderSettings();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Vouchers" }));
-    fireEvent.change(screen.getByLabelText("Default Expiration (Days)"), {
+    fireEvent.change(screen.getByLabelText("Masa berlaku bawaan (hari)"), {
       target: { value: "" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Simpan perubahan" }));
 
     await waitFor(() => {
       expect(
@@ -113,11 +97,10 @@ describe("SettingsClient voucher expiration", () => {
   test("rejects fractional expiration days instead of truncating them", async () => {
     renderSettings();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Vouchers" }));
-    fireEvent.change(screen.getByLabelText("Default Expiration (Days)"), {
+    fireEvent.change(screen.getByLabelText("Masa berlaku bawaan (hari)"), {
       target: { value: "90.5" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Simpan perubahan" }));
 
     await waitFor(() => {
       expect(
@@ -127,10 +110,18 @@ describe("SettingsClient voucher expiration", () => {
     expect(updateSiteSettingMock).not.toHaveBeenCalled();
   });
 
+  test("only offers the voucher expiration setting (no unsaved mock tabs)", () => {
+    renderSettings();
+
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Business Hours|Email Templates|Payment Methods/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
   test("disables save when the expiration setting failed to load", () => {
     renderSettings({ voucherExpirationLoadError: true });
 
-    const saveButton = screen.getByRole("button", { name: "Save Changes" });
+    const saveButton = screen.getByRole("button", { name: "Simpan perubahan" });
     expect(saveButton).toBeDisabled();
     expect(
       screen.getByRole("alert")

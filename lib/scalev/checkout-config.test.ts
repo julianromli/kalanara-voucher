@@ -1,12 +1,38 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-const { getScalevCheckoutAvailabilityMock } = vi.hoisted(() => ({
+const {
+  getScalevCheckoutAvailabilityMock,
+  fetchScalevPaymentListingMock,
+  cacheLifeMock,
+  cacheTagMock,
+  connectionMock,
+} = vi.hoisted(() => ({
   getScalevCheckoutAvailabilityMock: vi.fn(),
+  fetchScalevPaymentListingMock: vi.fn(),
+  cacheLifeMock: vi.fn(),
+  cacheTagMock: vi.fn(),
+  connectionMock: vi.fn(),
 }));
 
+// The availability mock stands in for turning a listing into availability.
 vi.mock("@/lib/scalev/client", () => ({
-  getScalevCheckoutAvailability: getScalevCheckoutAvailabilityMock,
+  fetchScalevPaymentListing: fetchScalevPaymentListingMock,
+  resolveScalevCheckoutAvailability: getScalevCheckoutAvailabilityMock,
 }));
+
+vi.mock("next/cache", () => ({
+  cacheLife: cacheLifeMock,
+  cacheTag: cacheTagMock,
+}));
+
+vi.mock("next/server", () => ({
+  connection: connectionMock,
+}));
+
+const providerListing = {
+  store: { id: 1, name: "Kalanara Spa", unique_id: "store-123" },
+  paymentCodes: ["qris", "va_bca"],
+};
 
 describe("getScalevCheckoutConfig", () => {
   beforeEach(() => {
@@ -14,7 +40,8 @@ describe("getScalevCheckoutConfig", () => {
     vi.stubEnv("SCALEV_API_KEY", "test-api-key");
     vi.stubEnv("SCALEV_STORE_UNIQUE_ID", "store-123");
     vi.stubEnv("SCALEV_DISABLED_PAYMENT_METHODS", "invoice");
-    getScalevCheckoutAvailabilityMock.mockResolvedValue({
+    fetchScalevPaymentListingMock.mockResolvedValue(providerListing);
+    getScalevCheckoutAvailabilityMock.mockReturnValue({
       source: "provider",
       paymentMethods: ["qris", "va"],
       subPaymentMethods: ["BCA"],
@@ -46,7 +73,7 @@ describe("getScalevCheckoutConfig", () => {
   });
 
   test("does not show a notice when disabled methods are filtered from a provider response", async () => {
-    getScalevCheckoutAvailabilityMock.mockResolvedValue({
+    getScalevCheckoutAvailabilityMock.mockReturnValue({
       source: "provider",
       paymentMethods: ["qris", "ovo", "invoice"],
       subPaymentMethods: [],
@@ -65,31 +92,36 @@ describe("getScalevCheckoutConfig", () => {
     expect(config.paymentNotice).toBeUndefined();
   });
 
-  test("does not cache provider availability between loader calls", async () => {
+  test("caches the provider listing for minutes under its own tag, per request", async () => {
     const { getScalevCheckoutConfig } = await import(
       "@/lib/scalev/checkout-config"
     );
+    const { SCALEV_PAYMENT_OPTIONS_CACHE_TAG } = await import("@/lib/cache-tags");
 
     await getScalevCheckoutConfig();
-    await getScalevCheckoutConfig();
 
-    expect(getScalevCheckoutAvailabilityMock).toHaveBeenCalledTimes(2);
+    expect(connectionMock).toHaveBeenCalled();
+    expect(cacheLifeMock).toHaveBeenCalledWith("minutes");
+    expect(cacheTagMock).toHaveBeenCalledWith(SCALEV_PAYMENT_OPTIONS_CACHE_TAG);
+    expect(fetchScalevPaymentListingMock).toHaveBeenCalledWith(expect.any(AbortSignal));
+    expect(getScalevCheckoutAvailabilityMock).toHaveBeenCalledWith(providerListing);
   });
 
-  test("bounds provider availability loading with an abort signal", async () => {
+  test("falls back outside the cache when the provider listing fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    fetchScalevPaymentListingMock.mockRejectedValue(new Error("provider down"));
     const { getScalevCheckoutConfig } = await import(
       "@/lib/scalev/checkout-config"
     );
 
     await getScalevCheckoutConfig();
 
-    expect(getScalevCheckoutAvailabilityMock).toHaveBeenCalledWith(
-      expect.any(AbortSignal)
-    );
+    expect(getScalevCheckoutAvailabilityMock).toHaveBeenCalledWith(null);
+    warn.mockRestore();
   });
 
   test("filters unknown provider methods and VA banks without widening their types", async () => {
-    getScalevCheckoutAvailabilityMock.mockResolvedValue({
+    getScalevCheckoutAvailabilityMock.mockReturnValue({
       source: "provider",
       paymentMethods: ["qris", "crypto", "va", "qris"],
       subPaymentMethods: ["BCA", "UNKNOWN_BANK", "BNI", "BCA"],
@@ -111,7 +143,7 @@ describe("getScalevCheckoutConfig", () => {
   });
 
   test("puts QRIS first when the provider lists wallets earlier", async () => {
-    getScalevCheckoutAvailabilityMock.mockResolvedValue({
+    getScalevCheckoutAvailabilityMock.mockReturnValue({
       source: "provider",
       paymentMethods: ["dana", "ovo", "qris"],
       subPaymentMethods: [],
@@ -130,7 +162,7 @@ describe("getScalevCheckoutConfig", () => {
   });
 
   test("surfaces configured fallback options distinctly", async () => {
-    getScalevCheckoutAvailabilityMock.mockResolvedValue({
+    getScalevCheckoutAvailabilityMock.mockReturnValue({
       source: "fallback",
       paymentMethods: ["qris", "va"],
       subPaymentMethods: ["BCA"],

@@ -1,19 +1,81 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-const { getPublicOrderDetailsWithItemsMock } = vi.hoisted(() => ({
-  getPublicOrderDetailsWithItemsMock: vi.fn(),
-}));
+const { getPublicOrderDetailsWithItemsMock, resendSendMock, generateVoucherPdfMock } = vi.hoisted(
+  () => ({
+    getPublicOrderDetailsWithItemsMock: vi.fn(),
+    resendSendMock: vi.fn(),
+    generateVoucherPdfMock: vi.fn(),
+  })
+);
 
 vi.mock("@/lib/payment/order-capability-reads", () => ({
   getPublicOrderDetailsWithItems: getPublicOrderDetailsWithItemsMock,
 }));
 
+vi.mock("resend", () => ({
+  Resend: class {
+    emails = { send: resendSendMock };
+  },
+}));
+
+vi.mock("@/lib/pdf", () => ({
+  generateVoucherPDF: generateVoucherPdfMock,
+}));
+
+const voucherPdfBytes = Buffer.from("%PDF-1.3 voucher");
+
+function pdfFile(contents: Buffer) {
+  const bytes = Uint8Array.from(contents);
+  return { arrayBuffer: async () => bytes.buffer };
+}
+
+interface ItemOrderOverrides {
+  sendTo?: "RECIPIENT" | "PURCHASER";
+  recipientEmail?: string;
+  buyerEmail?: string | null;
+  senderMessage?: string | null;
+  expiryDate?: string;
+  paymentStatus?: string;
+}
+
+function itemOrder(overrides: ItemOrderOverrides = {}) {
+  return {
+    id: "order-1",
+    payment_order_id: "server-order-1",
+    public_access_token: "server-token",
+    payment_status: overrides.paymentStatus ?? "COMPLETED",
+    customer_phone: "0812-3456-789",
+    customer_email: overrides.buyerEmail === undefined ? "buyer@example.com" : overrides.buyerEmail,
+    order_items: [
+      {
+        id: "item-1",
+        send_to: overrides.sendTo ?? "RECIPIENT",
+        recipient_phone: "+62 813 1111 2222",
+        vouchers: {
+          id: "voucher-1",
+          code: "KSPV-001",
+          recipient_email: overrides.recipientEmail ?? "recipient@example.com",
+          recipient_name: "Penerima",
+          sender_name: "Pengirim",
+          sender_message: overrides.senderMessage ?? null,
+          amount: 450000,
+          expiry_date: overrides.expiryDate ?? "2027-01-01T00:00:00.000Z",
+        },
+        services: { name: "Balinese Massage", duration: 60 },
+      },
+    ],
+  };
+}
+
 describe("authorized voucher delivery", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    process.env.NEXT_PUBLIC_APP_URL = "https://kalanara.example";
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://voucher.example.com/");
+    vi.stubEnv("VOUCHER_PDF_LINK_SECRET", "test-link-secret");
+    resendSendMock.mockResolvedValue({ data: { id: "email-1" }, error: null });
+    generateVoucherPdfMock.mockResolvedValue(pdfFile(voucherPdfBytes));
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => vi.unstubAllEnvs());
 
   test("returns the root voucher for a legacy order without order_items", async () => {
     getPublicOrderDetailsWithItemsMock.mockResolvedValue({
@@ -38,13 +100,13 @@ describe("authorized voucher delivery", () => {
       },
       order_items: [],
     });
-    const { getAuthorizedVoucherDeliveries } = await import(
+    const { getAuthorizedVoucherDelivery } = await import(
       "@/lib/payment/public-voucher-delivery"
     );
 
     await expect(
-      getAuthorizedVoucherDeliveries("KSP-1", "token")
-    ).resolves.toEqual([
+      getAuthorizedVoucherDelivery("KSP-1", "token")
+    ).resolves.toEqual(
       {
         orderId: "KSP-1",
         token: "token",
@@ -61,8 +123,8 @@ describe("authorized voucher delivery", () => {
         serviceDuration: 60,
         amount: 450000,
         expiryDate: "2027-09-14",
-      },
-    ]);
+      }
+    );
   });
 
   test("projects an item voucher through the same delivery shape", async () => {
@@ -92,13 +154,13 @@ describe("authorized voucher delivery", () => {
         },
       ],
     });
-    const { getAuthorizedVoucherDeliveries } = await import(
+    const { getAuthorizedVoucherDelivery } = await import(
       "@/lib/payment/public-voucher-delivery"
     );
 
     await expect(
-      getAuthorizedVoucherDeliveries("KSP-1", "token")
-    ).resolves.toEqual([
+      getAuthorizedVoucherDelivery("KSP-1", "token")
+    ).resolves.toEqual(
       {
         orderId: "KSP-1",
         token: "token",
@@ -115,80 +177,214 @@ describe("authorized voucher delivery", () => {
         serviceDuration: 90,
         amount: 550000,
         expiryDate: "2027-09-15",
+      }
+    );
+  });
+
+  test("returns null for an order that is not paid", async () => {
+    getPublicOrderDetailsWithItemsMock.mockResolvedValue(itemOrder({ paymentStatus: "PENDING" }));
+    const { getAuthorizedVoucherDelivery } = await import("@/lib/payment/public-voucher-delivery");
+
+    await expect(getAuthorizedVoucherDelivery("server-order-1", "server-token")).resolves.toBeNull();
+  });
+});
+
+describe("sendVoucherWhatsApp", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://voucher.example.com/");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  test("returns a wa.me handoff link for the recipient with the verify link", async () => {
+    getPublicOrderDetailsWithItemsMock.mockResolvedValue(itemOrder());
+    const { sendVoucherWhatsApp } = await import("@/lib/payment/public-voucher-delivery");
+
+    const url = new URL(await sendVoucherWhatsApp("server-order-1", "server-token", "item-1"));
+
+    expect(getPublicOrderDetailsWithItemsMock).toHaveBeenCalledWith("server-order-1", "server-token");
+    expect(url.origin).toBe("https://wa.me");
+    expect(url.pathname).toBe("/6281311112222");
+    const text = url.searchParams.get("text") ?? "";
+    expect(text).toContain("KSPV-001");
+    expect(text).toContain("https://voucher.example.com/verify?code=KSPV-001");
+  });
+
+  test("needs NEXT_PUBLIC_APP_URL instead of falling back to another host", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "");
+    getPublicOrderDetailsWithItemsMock.mockResolvedValue(itemOrder());
+    const { sendVoucherWhatsApp } = await import("@/lib/payment/public-voucher-delivery");
+
+    await expect(sendVoucherWhatsApp("server-order-1", "server-token")).rejects.toThrow(
+      "NEXT_PUBLIC_APP_URL"
+    );
+  });
+
+  test("rejects when the capability does not match a paid order", async () => {
+    getPublicOrderDetailsWithItemsMock.mockResolvedValue(null);
+    const { sendVoucherWhatsApp } = await import("@/lib/payment/public-voucher-delivery");
+
+    await expect(sendVoucherWhatsApp("server-order-1", "wrong")).rejects.toThrow(
+      /not available/
+    );
+  });
+});
+
+describe("sendVoucherEmail", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://voucher.example.com/");
+    vi.stubEnv("VOUCHER_PDF_LINK_SECRET", "test-link-secret");
+    resendSendMock.mockResolvedValue({ data: { id: "email-1" }, error: null });
+    generateVoucherPdfMock.mockResolvedValue(pdfFile(voucherPdfBytes));
+    getPublicOrderDetailsWithItemsMock.mockResolvedValue(itemOrder());
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  async function send(audience?: "buyer") {
+    const { sendVoucherEmail } = await import("@/lib/payment/public-voucher-delivery");
+    return sendVoucherEmail("server-order-1", "server-token", "item-1", audience);
+  }
+
+  test("sends with a stable server-derived email idempotency key", async () => {
+    await send();
+    await send();
+
+    expect(resendSendMock).toHaveBeenCalledTimes(2);
+    const firstOptions = resendSendMock.mock.calls[0][1];
+    expect(firstOptions).toEqual({
+      idempotencyKey: expect.stringMatching(/^voucher-email-[a-f0-9]{64}$/),
+    });
+    expect(resendSendMock.mock.calls[1][1]).toEqual(firstOptions);
+    expect(resendSendMock.mock.calls[0][0].to).toEqual(["recipient@example.com"]);
+  });
+
+  test("uses a new idempotency key when rendered voucher content changes", async () => {
+    await send();
+    getPublicOrderDetailsWithItemsMock.mockResolvedValueOnce(
+      itemOrder({ senderMessage: "Pesan yang diperbarui", expiryDate: "2027-02-01T00:00:00.000Z" })
+    );
+    await send();
+
+    const [first, second] = resendSendMock.mock.calls.map((call) => call[1].idempotencyKey);
+    expect(second).not.toBe(first);
+  });
+
+  test("uses a new idempotency key when the download link changes", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await send();
+    vi.stubEnv("VOUCHER_PDF_LINK_SECRET", "rotated-link-secret");
+    await send();
+    vi.stubEnv("VOUCHER_PDF_LINK_SECRET", "");
+    await send();
+    warn.mockRestore();
+
+    const keys = resendSendMock.mock.calls.map((call) => call[1].idempotencyKey);
+    expect(new Set(keys).size).toBe(3);
+  });
+
+  test("attaches the same voucher PDF that the buyer can download", async () => {
+    await send();
+
+    expect(generateVoucherPdfMock).toHaveBeenCalledWith({
+      code: "KSPV-001",
+      serviceName: "Balinese Massage",
+      recipientName: "Penerima",
+      senderName: "Pengirim",
+      senderMessage: undefined,
+      expiryDate: "2027-01-01T00:00:00.000Z",
+    });
+    const payload = resendSendMock.mock.calls[0][0];
+    expect(payload.attachments).toEqual([
+      {
+        filename: "kalanara-voucher-KSPV-001.pdf",
+        content: voucherPdfBytes.toString("base64"),
+        contentType: "application/pdf",
       },
     ]);
   });
 
-  test("returns the validated WhatsApp handoff URL from a successful response", async () => {
-    const whatsappUrl =
-      "https://wa.me/628123456789?text=Voucher%20Kalanara";
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ success: true, whatsappUrl }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      })
-    );
-    vi.stubGlobal("fetch", fetchMock);
-    const { sendVoucherWhatsApp } = await import(
-      "@/lib/payment/public-voucher-delivery"
-    );
+  test("links the download button to a signed PDF URL for this voucher", async () => {
+    const { signVoucherPdfCode } = await import("@/lib/payment/voucher-pdf-link");
+    await send();
 
-    await expect(
-      sendVoucherWhatsApp("KSP-1", "token", "item-1")
-    ).resolves.toBe(whatsappUrl);
-    expect(fetchMock).toHaveBeenCalledWith(
-      "https://kalanara.example/api/whatsapp/send-voucher",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          orderId: "KSP-1",
-          token: "token",
-          orderItemId: "item-1",
-        }),
-      })
+    const payload = resendSendMock.mock.calls[0][0];
+    expect(payload.html).toContain(
+      `https://voucher.example.com/api/vouchers/pdf?code=KSPV-001&amp;sig=${signVoucherPdfCode("KSPV-001")}`
     );
+    expect(payload.html).toContain("https://voucher.example.com/email/voucher-hero.jpg");
+    expect(payload.html).not.toContain("server-token");
   });
 
-  test.each([
-    ["missing URL", { success: true }],
-    ["unsuccessful payload", { success: false, whatsappUrl: "https://wa.me/62812" }],
-    ["untrusted host", { success: true, whatsappUrl: "https://example.com/send" }],
-    ["non-HTTPS URL", { success: true, whatsappUrl: "http://wa.me/62812" }],
-  ])("rejects a successful HTTP response with %s", async (_label, body) => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(JSON.stringify(body), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        })
-      )
-    );
-    const { sendVoucherWhatsApp } = await import(
-      "@/lib/payment/public-voucher-delivery"
-    );
+  test("still sends the email without a download button when the link secret is missing", async () => {
+    vi.stubEnv("VOUCHER_PDF_LINK_SECRET", "");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await send();
 
-    await expect(sendVoucherWhatsApp("KSP-1", "token")).rejects.toThrow(
-      /WhatsApp delivery response/i
-    );
+    const payload = resendSendMock.mock.calls[0][0];
+    expect(payload.html).not.toContain("/api/vouchers/pdf");
+    expect(payload.attachments).toHaveLength(1);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
-  test("rejects malformed JSON from the WhatsApp endpoint", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response("not-json", {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        })
-      )
-    );
-    const { sendVoucherWhatsApp } = await import(
-      "@/lib/payment/public-voucher-delivery"
-    );
+  test("does not send the email when the voucher PDF is invalid", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    generateVoucherPdfMock.mockResolvedValueOnce(pdfFile(Buffer.from("not-a-pdf")));
 
-    await expect(sendVoucherWhatsApp("KSP-1", "token")).rejects.toThrow(
-      /WhatsApp delivery response/i
-    );
+    await expect(send()).rejects.toThrow("Failed to generate voucher PDF");
+    expect(resendSendMock).not.toHaveBeenCalled();
+  });
+
+  test("throws when the provider rejects the email", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    resendSendMock.mockResolvedValueOnce({
+      data: null,
+      error: { name: "validation_error", message: "Invalid to address" },
+    });
+
+    await expect(send()).rejects.toThrow(/Failed to send email/);
+  });
+
+  describe("buyer copy", () => {
+    test("sends the buyer copy to the buyer with its own subject, note and key", async () => {
+      await send();
+      await send("buyer");
+
+      const [giftPayload, giftOptions] = resendSendMock.mock.calls[0];
+      const [copyPayload, copyOptions] = resendSendMock.mock.calls[1];
+      expect(giftPayload.to).toEqual(["recipient@example.com"]);
+      expect(copyPayload.to).toEqual(["buyer@example.com"]);
+      expect(copyPayload.subject).toBe("Your copy: Kalanara Spa voucher for Penerima");
+      expect(copyPayload.html).toContain("This is your copy.");
+      expect(copyPayload.html).toContain("recipient@example.com");
+      expect(giftPayload.html).not.toContain("This is your copy.");
+      expect(copyPayload.attachments).toEqual(giftPayload.attachments);
+      expect(copyOptions.idempotencyKey).toMatch(/^voucher-email-[a-f0-9]{64}$/);
+      expect(copyOptions.idempotencyKey).not.toBe(giftOptions.idempotencyKey);
+    });
+
+    test("skips the copy when the recipient address is the buyer's", async () => {
+      getPublicOrderDetailsWithItemsMock.mockResolvedValue(
+        itemOrder({ recipientEmail: "Buyer@Example.com" })
+      );
+
+      await expect(send("buyer")).resolves.toBeUndefined();
+      expect(resendSendMock).not.toHaveBeenCalled();
+    });
+
+    test("throws when the order has no buyer email", async () => {
+      getPublicOrderDetailsWithItemsMock.mockResolvedValue(itemOrder({ buyerEmail: null }));
+
+      await expect(send("buyer")).rejects.toThrow(/Buyer email/);
+      expect(resendSendMock).not.toHaveBeenCalled();
+    });
+
+    test("refuses a copy for a voucher bought for the buyer", async () => {
+      getPublicOrderDetailsWithItemsMock.mockResolvedValue(itemOrder({ sendTo: "PURCHASER" }));
+
+      await expect(send("buyer")).rejects.toThrow(/bought for someone else/);
+      expect(resendSendMock).not.toHaveBeenCalled();
+    });
   });
 });

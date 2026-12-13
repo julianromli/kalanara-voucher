@@ -11,7 +11,7 @@ class MockResizeObserver {
 window.ResizeObserver = MockResizeObserver as unknown as typeof window.ResizeObserver;
 import type { MemberSummary } from "@/lib/membership/summary";
 
-const { actions, routerPush, hasPermission, getBuyerOrders } = vi.hoisted(() => ({
+const { actions, routerPush, routerReplace, routerRefresh, hasPermission, getBuyerOrders } = vi.hoisted(() => ({
   actions: {
     addStamp: vi.fn(),
     findMember: vi.fn(),
@@ -35,6 +35,8 @@ const { actions, routerPush, hasPermission, getBuyerOrders } = vi.hoisted(() => 
     addPastStamp: vi.fn(),
   },
   routerPush: vi.fn(),
+  routerReplace: vi.fn(),
+  routerRefresh: vi.fn(),
   hasPermission: vi.fn(),
   getBuyerOrders: vi.fn().mockResolvedValue([]),
 }));
@@ -43,7 +45,11 @@ vi.mock("@/lib/actions/members", () => actions);
 vi.mock("@/lib/actions/buyers", () => ({
   getBuyerOrders,
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: routerPush }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: routerPush, replace: routerReplace, refresh: routerRefresh }),
+  usePathname: () => "/admin/members",
+  useSearchParams: () => new URLSearchParams(),
+}));
 vi.mock("@/context/AuthContext", () => ({
   useAuth: () => ({ hasPermission }),
 }));
@@ -152,6 +158,7 @@ function deferred<T>() {
 function stampResult(count: number, tierBefore: number, tierAfter: number, openedReward: string | null) {
   return {
     status: "ok",
+    summary: summary(count),
     stampId: `99999999-9999-4999-8999-${String(count).padStart(12, "0")}`,
     count,
     serviceName: "Body Massage",
@@ -209,31 +216,44 @@ beforeEach(() => {
 });
 
 describe("MembersClient stamp flow", () => {
-  test("undo wins over the slower reload from the add (bug 1)", async () => {
+  test("add and undo use the member each action sends back, with no extra reload", async () => {
     await openRina(9);
     expect(shownCount()).toBe("9");
     // Reward names keep the admin's casing.
     expect(screen.getByText("1 stamp lagi buat Treatment gratis")).toBeInTheDocument();
+    expect(actions.getMember).toHaveBeenCalledTimes(1);
 
-    const addReload = deferred<{ status: "ok"; summary: MemberSummary }>();
     actions.addStamp.mockResolvedValueOnce(stampResult(10, 0, 1, "Treatment gratis"));
-    actions.getMember.mockReturnValueOnce(addReload.promise);
-    actions.voidStamp.mockResolvedValueOnce({ status: "ok", memberId: MEMBER_ID });
-    actions.getMember.mockResolvedValueOnce({ status: "ok", summary: summary(9) });
+    actions.voidStamp.mockResolvedValueOnce({ status: "ok", memberId: MEMBER_ID, summary: summary(9) });
 
     fireEvent.click(screen.getByRole("button", { name: "Tambah stamp" }));
-    const undo = await screen.findByRole("button", { name: "Batalkan" });
-    fireEvent.click(undo);
-    await waitFor(() => expect(actions.voidStamp).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(actions.getMember).toHaveBeenCalledTimes(3));
-    expect(shownCount()).toBe("9");
+    await waitFor(() => expect(shownCount()).toBe("10"));
+    fireEvent.click(await screen.findByRole("button", { name: "Batalkan" }));
+    await waitFor(() => expect(shownCount()).toBe("9"));
+    expect(actions.voidStamp).toHaveBeenCalledTimes(1);
+    // Only the open itself fetched the member; the writes sent it back.
+    expect(actions.getMember).toHaveBeenCalledTimes(1);
+  });
 
-    // The add's reload lands last with the pre-undo count. It must be ignored.
-    await act(async () => {
-      addReload.resolve({ status: "ok", summary: summary(10) });
-      await addReload.promise;
+  test("a slow stamp answer never overwrites a member opened after it", async () => {
+    await openRina(9);
+    const add = deferred<ReturnType<typeof stampResult>>();
+    actions.addStamp.mockReturnValueOnce(add.promise);
+    fireEvent.click(screen.getByRole("button", { name: "Tambah stamp" }));
+
+    actions.getMember.mockResolvedValueOnce({
+      status: "ok",
+      summary: { ...summary(2), id: "22222222-2222-4222-8222-222222222222", name: "Dinda Salsabilla" },
     });
-    expect(shownCount()).toBe("9");
+    fireEvent.click(screen.getByRole("button", { name: /Rina Maharani/ }));
+    await waitFor(() => expect(shownCount()).toBe("2"));
+
+    await act(async () => {
+      add.resolve(stampResult(10, 0, 1, "Treatment gratis"));
+      await add.promise;
+    });
+    expect(shownCount()).toBe("2");
+    expect(screen.getByRole("heading", { name: "Dinda Salsabilla" })).toBeInTheDocument();
   });
 
   test("the banner shows only the latest stamp's change (bug 2)", async () => {
@@ -242,7 +262,6 @@ describe("MembersClient stamp flow", () => {
       await openRina(9);
 
       actions.addStamp.mockResolvedValueOnce(stampResult(10, 0, 1, "Treatment gratis"));
-      actions.getMember.mockResolvedValueOnce({ status: "ok", summary: summary(10) });
       fireEvent.click(screen.getByRole("button", { name: "Tambah stamp" }));
       expect(await screen.findByText(BRONZE_BANNER)).toBeInTheDocument();
 
@@ -253,7 +272,6 @@ describe("MembersClient stamp flow", () => {
 
       // A plain stamp clears the old tier-up banner.
       actions.addStamp.mockResolvedValueOnce(stampResult(11, 1, 1, null));
-      actions.getMember.mockResolvedValueOnce({ status: "ok", summary: summary(11) });
       fireEvent.click(await screen.findByRole("button", { name: "Tambah stamp" }));
       await waitFor(() => expect(shownCount()).toBe("11"));
       expect(screen.queryByText(BRONZE_BANNER)).not.toBeInTheDocument();
@@ -264,7 +282,6 @@ describe("MembersClient stamp flow", () => {
 
       // Reaching Gold with no reward set for 30 still names the new tier, not the old one.
       actions.addStamp.mockResolvedValueOnce(stampResult(30, 2, 3, null));
-      actions.getMember.mockResolvedValueOnce({ status: "ok", summary: summary(30) });
       fireEvent.click(await screen.findByRole("button", { name: "Tambah stamp" }));
       expect(await screen.findByText("Rina naik ke Gold.")).toBeInTheDocument();
       expect(screen.queryByText(BRONZE_BANNER)).not.toBeInTheDocument();
@@ -276,9 +293,7 @@ describe("MembersClient stamp flow", () => {
   test("undo clears the banner of the stamp it removes", async () => {
     await openRina(9);
     actions.addStamp.mockResolvedValueOnce(stampResult(10, 0, 1, "Treatment gratis"));
-    actions.getMember.mockResolvedValueOnce({ status: "ok", summary: summary(10) });
-    actions.voidStamp.mockResolvedValueOnce({ status: "ok", memberId: MEMBER_ID });
-    actions.getMember.mockResolvedValueOnce({ status: "ok", summary: summary(9) });
+    actions.voidStamp.mockResolvedValueOnce({ status: "ok", memberId: MEMBER_ID, summary: summary(9) });
     fireEvent.click(screen.getByRole("button", { name: "Tambah stamp" }));
     expect(await screen.findByText(BRONZE_BANNER)).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Batalkan" }));
@@ -604,7 +619,7 @@ describe("MembersClient directory", () => {
       <ToastProvider>
         <MembersClient
           initialRecent={[]}
-          initialList={{
+          members={{
             status: "ok",
             page: buildAdminPage([rina, dinda], 1, 2),
             followUp: { nearReward: [rina], frequent: [dinda] },
@@ -631,7 +646,7 @@ describe("MembersClient directory", () => {
       <ToastProvider>
         <MembersClient
           initialRecent={[]}
-          initialList={{
+          members={{
             status: "ok",
             page: buildAdminPage([rina], 1, 1),
             followUp: { nearReward: [rina], frequent: [] },
@@ -648,7 +663,9 @@ describe("MembersClient directory", () => {
     fireEvent.click(screen.getByRole("button", { name: "Kembali ke daftar" }));
     expect(await screen.findByText("Semua member")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Kembali ke daftar" })).not.toBeInTheDocument();
-    expect(actions.listMembers).toHaveBeenCalled();
+    // The list renders on the server; going back re-renders it.
+    expect(routerRefresh).toHaveBeenCalledTimes(1);
+    expect(actions.listMembers).not.toHaveBeenCalled();
   });
 
   test("shows an empty state when there are no members", () => {
@@ -656,7 +673,7 @@ describe("MembersClient directory", () => {
       <ToastProvider>
         <MembersClient
           initialRecent={[]}
-          initialList={emptyListResult()}
+          members={emptyListResult()}
           services={[{ id: SERVICE_ID, name: "Body Massage", duration: 60 }]}
         />
       </ToastProvider>,
@@ -665,96 +682,83 @@ describe("MembersClient directory", () => {
     expect(screen.queryByText("Siap follow up")).not.toBeInTheDocument();
   });
 
-  test("an older list failure does not hide a newer successful result", async () => {
+  test("typing in the list search moves the query into the URL", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const first = deferred<{ status: "error" }>();
-      const rina = listRow();
-      const dinda = listRow({
-        id: "22222222-2222-4222-8222-222222222222",
-        name: "Dinda Salsabilla",
-        phone: "6282212347221",
-        stampCount: 8,
-        nextMilestone: 10,
-        nextRewardName: "Treatment gratis",
-      });
-      actions.listMembers
-        .mockReturnValueOnce(first.promise)
-        .mockResolvedValueOnce({
-          status: "ok",
-          page: buildAdminPage([dinda], 1, 1),
-          followUp: { nearReward: [], frequent: [] },
-          milestones: [5],
-        });
       render(
         <ToastProvider>
           <MembersClient
             initialRecent={[]}
-            initialList={{
-              status: "ok",
-              page: buildAdminPage([rina], 1, 1),
-              followUp: { nearReward: [], frequent: [] },
-              milestones: [5],
-            }}
+            members={emptyListResult()}
             services={[{ id: SERVICE_ID, name: "Body Massage", duration: 60 }]}
           />
         </ToastProvider>,
       );
       const input = document.getElementById("member-directory-search") as HTMLInputElement;
-      fireEvent.change(input, { target: { value: "rin" } });
-      await act(async () => {
-        vi.advanceTimersByTime(250);
-      });
       fireEvent.change(input, { target: { value: "dinda" } });
       await act(async () => {
-        vi.advanceTimersByTime(250);
+        vi.advanceTimersByTime(350);
       });
-      expect(await screen.findByRole("button", { name: "Buka kartu Dinda Salsabilla" })).toBeInTheDocument();
-      await act(async () => {
-        first.resolve({ status: "error" });
-        await first.promise;
-      });
-      expect(screen.getByRole("button", { name: "Buka kartu Dinda Salsabilla" })).toBeInTheDocument();
-      expect(screen.queryByText("Daftar member gagal dimuat")).not.toBeInTheDocument();
+      expect(routerReplace).toHaveBeenCalledWith("/admin/members?query=dinda", { scroll: false });
+      expect(actions.listMembers).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
   });
+
+  test("a failed list load offers a retry that re-renders the page", () => {
+    render(
+      <ToastProvider>
+        <MembersClient
+          initialRecent={[]}
+          members={null}
+          services={[{ id: SERVICE_ID, name: "Body Massage", duration: 60 }]}
+        />
+      </ToastProvider>,
+    );
+    expect(screen.getByText("Daftar member gagal dimuat")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Coba lagi" }));
+    expect(routerRefresh).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("MembersClient deep link and purchases", () => {
-  test("opens the member card from ?member=<id>", async () => {
-    actions.getMember.mockResolvedValueOnce({ status: "ok", summary: summary(4) });
+  test("shows the member the server resolved from ?member= without fetching it again", async () => {
     render(
       <ToastProvider>
         <MembersClient
           initialRecent={[]}
-          initialMember={MEMBER_ID}
+          initialSummary={summary(4)}
+          listHref="/admin/members?tier=1"
           services={[{ id: SERVICE_ID, name: "Body Massage", duration: 60 }]}
         />
       </ToastProvider>,
     );
-    expect(await screen.findByRole("heading", { name: "Rina Maharani" })).toBeInTheDocument();
-    expect(actions.getMember).toHaveBeenCalledWith(MEMBER_ID);
+    expect(screen.getByRole("heading", { name: "Rina Maharani" })).toBeInTheDocument();
+    expect(actions.getMember).not.toHaveBeenCalled();
+    expect(actions.findMember).not.toHaveBeenCalled();
     expect(await screen.findByText("Riwayat beli voucher")).toBeInTheDocument();
     expect(await screen.findByText("Belum pernah beli voucher online.")).toBeInTheDocument();
     expect(getBuyerOrders).toHaveBeenCalledWith("6281234564471");
+
+    // Back drops ?member= but keeps the list filters.
+    fireEvent.click(screen.getByRole("button", { name: "Kembali ke daftar" }));
+    expect(routerReplace).toHaveBeenCalledWith("/admin/members?tier=1", { scroll: false });
   });
 
-  test("opens the member card from a member code", async () => {
-    actions.findMember.mockResolvedValueOnce({ status: "ok", summary: summary(4) });
+  test("says so when the ?member= link did not open a member", () => {
     render(
       <ToastProvider>
         <MembersClient
           initialRecent={[]}
-          initialMember="7KQ2X9"
+          memberLinkFailed
+          members={emptyListResult()}
           services={[{ id: SERVICE_ID, name: "Body Massage", duration: 60 }]}
         />
       </ToastProvider>,
     );
-    expect(await screen.findByRole("heading", { name: "Rina Maharani" })).toBeInTheDocument();
-    expect(actions.findMember).toHaveBeenCalledWith({ scan: "7KQ2X9" });
-    expect(actions.getMember).not.toHaveBeenCalled();
+    expect(screen.getByText(/Kartu member dari link gagal dibuka/)).toBeInTheDocument();
+    expect(screen.getByText("Semua member")).toBeInTheDocument();
   });
 });
 

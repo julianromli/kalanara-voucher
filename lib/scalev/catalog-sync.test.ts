@@ -18,10 +18,6 @@ vi.mock("@/lib/scalev/client", () => ({
   listScalevProducts: mocks.listScalevProducts,
 }));
 
-vi.mock("@/lib/actions/services", () => ({
-  getActiveServicesForScalevSync: vi.fn(),
-}));
-
 vi.mock("@/lib/scalev/serviceWrites", () => ({
   updateServiceScalevMapping: mocks.updateServiceScalevMapping,
 }));

@@ -1,5 +1,4 @@
-import { HugeiconsIcon } from "@hugeicons/react";
-import { Download04Icon } from "@hugeicons/core-free-icons";
+import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export const MEMBERS_EXPORT_PATH = "/api/admin/members/export";
@@ -33,7 +32,7 @@ export function MembersExportLink({
   if (disabled) {
     return (
       <Button type="button" variant="outline" size="sm" disabled>
-        <HugeiconsIcon icon={Download04Icon} size={16} />
+        <Download className="size-4" aria-hidden="true" />
         {label}
       </Button>
     );
@@ -41,7 +40,7 @@ export function MembersExportLink({
   return (
     <Button variant="outline" size="sm" asChild>
       <a href={membersExportHref(params)} download>
-        <HugeiconsIcon icon={Download04Icon} size={16} />
+        <Download className="size-4" aria-hidden="true" />
         {label}
       </a>
     </Button>

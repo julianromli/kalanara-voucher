@@ -61,7 +61,7 @@ export async function GET(request: NextRequest) {
       from: params.get("from"),
       to: params.get("to"),
     });
-    const all = await loadStampLogRows();
+    const all = await loadStampLogRows(filter);
     if (!all) return NextResponse.json({ status: "error" }, { status: 500 });
     const rows = filterStampLog(all, filter);
     logAdminAudit(access, {

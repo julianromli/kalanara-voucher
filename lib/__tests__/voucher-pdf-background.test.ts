@@ -52,9 +52,9 @@ function findRoutesThatRenderVoucherPdf(): string[] {
       } else if (entry.name === "route.ts") {
         const source = fs.readFileSync(entryPath, "utf8");
         // Direct users of lib/pdf, plus routes that render it through the
-        // voucher email helpers. Only direct imports are checked: add any new
-        // module that wraps these to this list.
-        if (/from\s+["']@\/lib\/(?:pdf|email\/voucher-email|voucher-resend\/server|actions\/voucher-resend)["']/.test(source)) {
+        // voucher email helpers or voucher delivery after payment. Only direct
+        // imports are checked: add any new module that wraps these to this list.
+        if (/from\s+["']@\/lib\/(?:pdf|email\/voucher-email|voucher-resend\/server|actions\/voucher-resend|payment\/(?:voucher-service|public-voucher-delivery|checkout-service)|scalev\/reconcile)["']/.test(source)) {
           const routeDir = path.relative(path.join(process.cwd(), "app"), dir);
           routes.push(`/${routeDir.split(path.sep).join("/")}`);
         }
@@ -104,6 +104,18 @@ describe("voucher PDF background", () => {
 
     expect(pdfSource).toMatch(/\/FontFile2/);
     expect(pdfSource).toMatch(/PlusJakartaSans/);
+  }, 30000);
+
+  it("reads the background and fonts once, not for every PDF", async () => {
+    await renderPdfSource();
+    const readFile = vi.spyOn(fs.promises, "readFile");
+
+    await renderPdfSource();
+
+    const assetReads = readFile.mock.calls.filter(([file]) =>
+      VOUCHER_PDF_SERVER_ASSETS.some((assetPath) => String(file).endsWith(assetPath)),
+    );
+    expect(assetReads).toEqual([]);
   }, 30000);
 
   it("throws instead of rendering a white voucher when the background is missing", async () => {

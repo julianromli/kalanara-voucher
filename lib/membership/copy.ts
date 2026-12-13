@@ -1,12 +1,12 @@
 import { formatMemberDate, firstName, jakartaDateISO } from "@/lib/membership/format";
 import {
+  STAMP_CAP,
   effectiveTier,
   nextOpenMilestone,
   rewardState,
   tierBenefitLabel,
   tierFromStamps,
   tierName,
-  type Tier,
 } from "@/lib/membership/rules";
 import type { MemberRewardView, MemberSummary } from "@/lib/membership/summary";
 
@@ -27,7 +27,7 @@ export function nextUnclaimedMilestone(
 }
 
 export function progressCopy(summary: MemberSummary): { title: string; detail: string } {
-  if (summary.stampCount >= 30) {
+  if (summary.stampCount >= STAMP_CAP) {
     const nextTier = tierName(Math.max(summary.effectiveTier - 1, 0));
     return {
       title: "Stamp penuh",
@@ -60,7 +60,7 @@ function promotionDetail(summary: MemberSummary, milestone: number): string {
   if (projected <= summary.effectiveTier) return "";
   if (tierFromStamps(milestone) === 1) return "Sekalian naik ke Bronze di 10 stamp.";
   if (tierFromStamps(milestone) === 2) return "Sekalian naik ke Silver di 20 stamp.";
-  if (tierFromStamps(milestone) === 3) return "Sekalian naik ke Gold di 30 stamp.";
+  if (tierFromStamps(milestone) === 3) return `Sekalian naik ke Gold di ${STAMP_CAP} stamp.`;
   return "";
 }
 
@@ -69,7 +69,7 @@ function levelNoteFor(summary: MemberSummary, milestone: number): string {
   if (projected <= summary.effectiveTier) return "";
   if (milestone === 10) return "naik ke Bronze";
   if (milestone === 20) return `naik ke Silver (${tierBenefitLabel(2)})`;
-  if (milestone === 30) return `naik ke Gold (${tierBenefitLabel(3)})`;
+  if (milestone === STAMP_CAP) return `naik ke Gold (${tierBenefitLabel(3)})`;
   return "";
 }
 
@@ -114,7 +114,7 @@ export function memberRewardCopy(
   const levelNote = levelNoteFor(summary, reward.milestone);
 
   if (state === "claimed") {
-    const currentLevelReward = summary.effectiveTier === tierFromMilestone(reward.milestone);
+    const currentLevelReward = summary.effectiveTier === tierFromStamps(reward.milestone);
     return {
       title,
       detail: currentLevelReward ? "Dipakai · level kamu sekarang" : "Dipakai.",
@@ -144,13 +144,6 @@ export function memberRewardCopy(
       : `${remaining} lagi`,
     ready: false,
   };
-}
-
-function tierFromMilestone(milestone: number): Tier {
-  if (milestone >= 30) return 3;
-  if (milestone >= 20) return 2;
-  if (milestone >= 10) return 1;
-  return 0;
 }
 
 export function resetBanner(summary: MemberSummary): string | null {

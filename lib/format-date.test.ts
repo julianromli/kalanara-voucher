@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { formatJakartaPaymentDeadline, formatVoucherExpiryDate } from "@/lib/format-date";
+import {
+  formatJakartaOrderDateTime,
+  formatJakartaPaymentDeadline,
+  formatVoucherExpiryDate,
+} from "@/lib/format-date";
 
 describe("formatVoucherExpiryDate", () => {
   test("formats an unambiguous Indonesian date in Asia/Jakarta", () => {
@@ -35,5 +39,17 @@ describe("formatJakartaPaymentDeadline", () => {
 
   test("returns an empty string for an invalid date", () => {
     expect(formatJakartaPaymentDeadline("not-a-date")).toBe("");
+  });
+});
+
+describe("formatJakartaOrderDateTime", () => {
+  test("formats the order time in Asia/Jakarta, whatever the device zone", () => {
+    expect(formatJakartaOrderDateTime("2026-12-05T21:32:20.000Z")).toBe(
+      "6 Desember 2026, 04.32 WIB"
+    );
+  });
+
+  test("returns an empty string for an invalid date", () => {
+    expect(formatJakartaOrderDateTime("not-a-date")).toBe("");
   });
 });

@@ -8,38 +8,10 @@ import { ServicesSection } from "@/components/services-section";
 import { MeTimeSection } from "@/components/me-time-section";
 import { FlashSaleTestimonials } from "@/components/flash-sale-testimonials";
 import { SiteContainer } from "@/components/site-container";
-import {
-  getPublicLandingData,
-  type PublicServiceWithCategory,
-} from "@/lib/publicLandingData";
-import type { Service } from "@/lib/types";
-import { resolveServiceImageUrl } from "@/lib/utils/serviceImages";
+import { getPublicLandingData } from "@/lib/publicLandingData";
+import { toService } from "@/lib/publicServices";
 import { btnLightClassName } from "@/lib/btn-light";
 import { cn } from "@/lib/utils";
-
-function adaptDBServiceToFrontend(dbService: PublicServiceWithCategory): Service {
-  return {
-    id: dbService.id,
-    name: dbService.name,
-    description: dbService.description ?? "",
-    duration: dbService.duration,
-    price: dbService.price,
-    category: dbService.category_relation
-      ? {
-          id: dbService.category_relation.id,
-          slug: dbService.category_relation.slug,
-          name: dbService.category_relation.name,
-          isActive: dbService.category_relation.is_active,
-        }
-      : {
-          id: dbService.category_id ?? "",
-          slug: "",
-          name: "Layanan",
-          isActive: true,
-        },
-    image: resolveServiceImageUrl(dbService.image_url),
-  };
-}
 
 export default async function LandingPage() {
   const {
@@ -49,7 +21,7 @@ export default async function LandingPage() {
     landingCopy,
   } = await getPublicLandingData();
 
-  const services = dbServices.map(adaptDBServiceToFrontend);
+  const services = dbServices.map(toService);
   const heroImageUrl =
     configuredHeroImageUrl ||
     "https://images.unsplash.com/photo-1544161515-4ab6ce6db874?w=1920&q=80";
@@ -64,7 +36,7 @@ export default async function LandingPage() {
             alt="Spa Background"
             fill
             sizes="100vw"
-            priority
+            preload
             className="object-cover opacity-50"
           />
           <div className="absolute inset-0 bg-gradient-to-r from-primary/90 via-primary/40 to-transparent" />

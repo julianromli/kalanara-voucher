@@ -111,9 +111,11 @@ function AdminPaginationSkeleton() {
 function AdminTableSkeleton({
   columns,
   rows,
+  pagination = true,
 }: {
   columns: number;
   rows: number;
+  pagination?: boolean;
 }) {
   return (
     <>
@@ -145,7 +147,7 @@ function AdminTableSkeleton({
           ))}
         </div>
       ))}
-      <AdminPaginationSkeleton />
+      {pagination ? <AdminPaginationSkeleton /> : null}
     </>
   );
 }
@@ -171,10 +173,12 @@ function AdminEmbeddedTableSkeleton({
   columns,
   rows,
   filtersInside = false,
+  pagination = true,
 }: {
   columns: number;
   rows: number;
   filtersInside?: boolean;
+  pagination?: boolean;
 }) {
   return (
     <AdminSurface padded={false}>
@@ -183,7 +187,7 @@ function AdminEmbeddedTableSkeleton({
           <AdminFilterFieldsSkeleton />
         </div>
       ) : null}
-      <AdminTableSkeleton columns={columns} rows={rows} />
+      <AdminTableSkeleton columns={columns} rows={rows} pagination={pagination} />
     </AdminSurface>
   );
 }
@@ -203,8 +207,8 @@ export function AdminBuyersSkeleton() {
 export function AdminPurchasesSkeleton() {
   return (
     <AdminPageSkeletonShell label="Memuat pembelian" name="purchases">
-      <AdminIntroSkeleton action />
-      <AdminEmbeddedTableSkeleton columns={9} rows={6} filtersInside />
+      <AdminIntroSkeleton />
+      <AdminEmbeddedTableSkeleton columns={7} rows={6} filtersInside />
     </AdminPageSkeletonShell>
   );
 }
@@ -233,7 +237,12 @@ export function AdminUsersSkeleton() {
   return (
     <AdminPageSkeletonShell label="Memuat pengguna" name="users">
       <AdminIntroSkeleton action />
-      <AdminEmbeddedTableSkeleton columns={5} rows={5} filtersInside />
+      <AdminEmbeddedTableSkeleton
+        columns={5}
+        rows={5}
+        filtersInside
+        pagination={false}
+      />
     </AdminPageSkeletonShell>
   );
 }
@@ -242,10 +251,14 @@ export function AdminDiscountCodesSkeleton() {
   return (
     <AdminPageSkeletonShell label="Memuat kode promo" name="discount-codes">
       <AdminIntroSkeleton action />
+      <div className="rounded-xl border border-border bg-muted/40 px-4 py-3">
+        <Skeleton className="h-4 w-40" />
+        <Skeleton className="mt-2 h-4 w-full" />
+      </div>
       <AdminSurface>
         <AdminFilterFieldsSkeleton />
       </AdminSurface>
-      <AdminEmbeddedTableSkeleton columns={7} rows={5} />
+      <AdminEmbeddedTableSkeleton columns={7} rows={5} pagination={false} />
     </AdminPageSkeletonShell>
   );
 }
@@ -265,12 +278,9 @@ export function AdminDashboardSkeleton() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className={cn(ADMIN_SURFACE_CLASS, "flex h-[400px] flex-col p-6")}>
-          <div className="mb-6 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Skeleton className="size-4 rounded" />
-              <Skeleton className="h-4 w-40" />
-            </div>
-            <Skeleton className="h-7 w-28 rounded-md" />
+          <div className="mb-6 flex items-center gap-2">
+            <Skeleton className="size-4 rounded" />
+            <Skeleton className="h-4 w-40" />
           </div>
           <div className="mb-4 flex justify-center">
             <div className="flex items-center gap-1.5">
@@ -465,74 +475,18 @@ export function AdminSettingsSkeleton() {
   return (
     <AdminPageSkeletonShell label="Memuat pengaturan" name="settings">
       <div className="mx-auto w-full max-w-4xl space-y-6">
-        <div className="flex items-start justify-between gap-3">
+        <Skeleton className="h-4 w-64" />
+        <div className={cn(ADMIN_SURFACE_CLASS, "space-y-4 p-6")}>
           <div className="space-y-2">
-            <Skeleton className="h-4 w-72" />
+            <Skeleton className="h-5 w-48" />
+            <Skeleton className="h-4 w-72 max-w-full" />
           </div>
-          <Skeleton className="h-9 w-32 rounded-lg" />
-        </div>
-        <div className="flex gap-1 border-b border-border">
-          {bones(4).map((index) => (
-            <Skeleton key={index} className="mb-px h-9 w-28 rounded-none" />
-          ))}
-        </div>
-        <div className={cn(ADMIN_SURFACE_CLASS, "p-6")}>
-          <Skeleton className="mb-6 h-5 w-40" />
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="h-9 w-full" />
-            </div>
-            <div className="space-y-2">
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="h-9 w-full" />
-            </div>
+          <div className="space-y-2">
+            <Skeleton className="h-4 w-44" />
+            <Skeleton className="h-9 w-40" />
+            <Skeleton className="h-4 w-full" />
           </div>
-        </div>
-      </div>
-    </AdminPageSkeletonShell>
-  );
-}
-
-export function AdminHelpSkeleton() {
-  return (
-    <AdminPageSkeletonShell label="Memuat bantuan" name="help">
-      <div className="mx-auto w-full max-w-6xl space-y-6">
-        <div className="space-y-4 text-center">
-          <Skeleton className="mx-auto h-4 w-80 max-w-[80vw]" />
-          <Skeleton className="mx-auto h-9 w-full max-w-md" />
-        </div>
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div className="space-y-6 lg:col-span-2">
-            {bones(2).map((index) => (
-              <div key={index} className={cn(ADMIN_SURFACE_CLASS, "p-6")}>
-                <Skeleton className="mb-5 h-5 w-40" />
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <Skeleton className="h-4 w-64" />
-                    <Skeleton className="h-4 w-full" />
-                  </div>
-                  <div className="space-y-2">
-                    <Skeleton className="h-4 w-52" />
-                    <Skeleton className="h-4 w-5/6" />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="space-y-6">
-            <div className={cn(ADMIN_SURFACE_CLASS, "p-6")}>
-              <Skeleton className="mb-4 h-5 w-16" />
-              {bones(3).map((index) => (
-                <Skeleton key={index} className="mb-2 h-10 w-full rounded-lg" />
-              ))}
-            </div>
-            <div className={cn(ADMIN_SURFACE_CLASS, "p-6")}>
-              <Skeleton className="mb-3 h-5 w-36" />
-              <Skeleton className="mb-4 h-4 w-full" />
-              <Skeleton className="h-10 w-full rounded-lg" />
-            </div>
-          </div>
+          <Skeleton className="h-9 w-36 rounded-lg" />
         </div>
       </div>
     </AdminPageSkeletonShell>
@@ -542,46 +496,31 @@ export function AdminHelpSkeleton() {
 export function AdminCrmSkeleton() {
   return (
     <AdminPageSkeletonShell label="Memuat CRM" name="crm">
-      <Skeleton className="h-4 w-64" />
-      <div className="grid gap-6 md:grid-cols-2">
-        <div className={cn(ADMIN_SURFACE_CLASS, "p-6")}>
-          <Skeleton className="mb-2 h-5 w-40" />
-          <Skeleton className="mb-5 h-4 w-56" />
-          <Skeleton className="mb-3 h-9 w-full" />
-          <Skeleton className="mb-3 h-16 w-full rounded-lg" />
-          <Skeleton className="h-9 w-full" />
-        </div>
-        <div className={cn(ADMIN_SURFACE_CLASS, "p-6")}>
-          <Skeleton className="mb-2 h-5 w-44" />
-          <Skeleton className="mb-5 h-4 w-64" />
-          <Skeleton className="mb-4 aspect-video w-full rounded-lg" />
-          <Skeleton className="h-24 w-full rounded-lg" />
-        </div>
-      </div>
-      <div className={cn(ADMIN_SURFACE_CLASS, "p-6")}>
-        <div className="mb-5 flex items-center justify-between">
-          <div className="space-y-2">
-            <Skeleton className="h-5 w-32" />
-            <Skeleton className="h-4 w-52" />
-          </div>
-          <Skeleton className="h-8 w-36 rounded-lg" />
-        </div>
-        <div className="space-y-3">
-          {bones(3).map((index) => (
-            <div
-              key={index}
-              className="flex items-center justify-between gap-3 rounded-lg border border-border p-4"
-            >
-              <div className="flex-1 space-y-2">
-                <Skeleton className="h-4 w-40" />
-                <Skeleton className="h-4 w-full" />
-              </div>
-              <div className="flex gap-2">
-                <Skeleton className="size-9 rounded-lg" />
-                <Skeleton className="size-9 rounded-lg" />
-              </div>
-            </div>
+      <Skeleton className="h-4 w-80 max-w-full" />
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+        <div className="flex gap-2 overflow-hidden pb-1 lg:w-56 lg:shrink-0 lg:flex-col">
+          {bones(7).map((index) => (
+            <Skeleton key={index} className="h-9 w-28 shrink-0 rounded-md lg:w-full" />
           ))}
+        </div>
+        <div className={cn(ADMIN_SURFACE_CLASS, "min-w-0 flex-1 space-y-4 p-6")}>
+          <div className="space-y-2">
+            <Skeleton className="h-5 w-36" />
+            <Skeleton className="h-4 w-72 max-w-full" />
+          </div>
+          <div className="space-y-2">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-9 w-full" />
+          </div>
+          <Skeleton className="h-16 w-full rounded-lg" />
+          <div className="space-y-2">
+            <Skeleton className="h-4 w-44" />
+            <Skeleton className="h-9 w-full" />
+          </div>
+          <div className="flex gap-2">
+            <Skeleton className="h-9 w-20 rounded-lg" />
+            <Skeleton className="h-9 w-36 rounded-lg" />
+          </div>
         </div>
       </div>
     </AdminPageSkeletonShell>
@@ -617,7 +556,6 @@ export function AdminLoginSkeleton() {
               <Skeleton className="h-4 w-20" />
               <Skeleton className="h-10 w-full rounded-md" />
             </div>
-            <Skeleton className="h-4 w-44" />
             <Skeleton className="h-10 w-full rounded-lg" />
           </div>
         </div>

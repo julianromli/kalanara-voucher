@@ -8,69 +8,14 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { revalidateServiceCatalogData } from "@/lib/actions/revalidateServiceCatalog";
-import type { Service, ServiceInsert, ServiceUpdate } from "@/lib/database.types";
-import {
-  loadActivePublicServices,
-  type ServiceCategoryRelation,
-  type ServiceWithCategory,
-} from "@/lib/publicServices";
+import type { ServiceInsert, ServiceUpdate } from "@/lib/database.types";
+import type { ServiceCategoryRelation, ServiceWithCategory } from "@/lib/publicServices";
 import { hasServiceImage } from "@/lib/utils/serviceImages";
 
 export type { ServiceCategoryRelation, ServiceWithCategory };
 
 const SERVICE_WITH_CATEGORY_SELECT =
   "*, category_relation:service_categories!category_id(*)";
-const SERVICE_BASE_SELECT = "*";
-const PGRST_EMBED_RELATION_MISSING = "PGRST200";
-
-type ServiceClient = Awaited<ReturnType<typeof createClient>> | ReturnType<typeof getAdminClient>;
-
-function isPgrstEmbedRelationMissing(error: { code?: string } | null): boolean {
-  return error?.code === PGRST_EMBED_RELATION_MISSING;
-}
-
-async function stitchCategoryRelations(
-  supabase: ServiceClient,
-  services: Service[]
-): Promise<ServiceWithCategory[]> {
-  const categoryIds = Array.from(
-    new Set(
-      services
-        .map((service) => service.category_id)
-        .filter((categoryId): categoryId is string => Boolean(categoryId))
-    )
-  );
-
-  if (categoryIds.length === 0) {
-    return services.map((service) => ({
-      ...service,
-      category_relation: null,
-    }));
-  }
-
-  const { data, error } = await supabase
-    .from("service_categories")
-    .select("*")
-    .in("id", categoryIds);
-
-  if (error) {
-    console.error("Error fetching service categories:", error);
-
-    return services.map((service) => ({
-      ...service,
-      category_relation: null,
-    }));
-  }
-
-  const categoriesById = new Map((data || []).map((category) => [category.id, category]));
-
-  return services.map((service) => ({
-    ...service,
-    category_relation: service.category_id
-      ? categoriesById.get(service.category_id) || null
-      : null,
-  }));
-}
 
 function assertServiceImageConfigured(imageUrl: string | null | undefined) {
   if (!hasServiceImage(imageUrl)) {
@@ -116,18 +61,6 @@ async function getExistingServiceImageUrl(
   return data.image_url;
 }
 
-export async function getServices(): Promise<ServiceWithCategory[]> {
-  try {
-    const supabase = await createClient();
-    return await loadActivePublicServices(supabase, {
-      categoryErrorPolicy: "null-relations",
-    });
-  } catch (error) {
-    console.error("Error fetching services:", error);
-    return [];
-  }
-}
-
 export async function getAllServices(): Promise<ServiceWithCategory[]> {
   await requireAdminPermission(AdminPermission.SERVICES_MANAGE);
 
@@ -137,26 +70,12 @@ export async function getAllServices(): Promise<ServiceWithCategory[]> {
     .select(SERVICE_WITH_CATEGORY_SELECT)
     .order("created_at", { ascending: true });
 
-  if (!error) {
-    return (data as ServiceWithCategory[]) || [];
-  }
-
-  if (!isPgrstEmbedRelationMissing(error)) {
+  if (error) {
     console.error("Error fetching all services:", error);
     return [];
   }
 
-  const { data: fallbackData, error: fallbackError } = await supabase
-    .from("services")
-    .select(SERVICE_BASE_SELECT)
-    .order("created_at", { ascending: true });
-
-  if (fallbackError) {
-    console.error("Error fetching all services:", fallbackError);
-    return [];
-  }
-
-  return stitchCategoryRelations(supabase, fallbackData || []);
+  return (data as ServiceWithCategory[]) || [];
 }
 
 export async function getServiceById(id: string): Promise<ServiceWithCategory | null> {
@@ -165,75 +84,24 @@ export async function getServiceById(id: string): Promise<ServiceWithCategory | 
     .from("services")
     .select(SERVICE_WITH_CATEGORY_SELECT)
     .eq("id", id)
-    .single();
+    .maybeSingle();
 
-  if (!error) {
-    return data;
-  }
-
-  if (!isPgrstEmbedRelationMissing(error)) {
+  if (error) {
     console.error("Error fetching service:", error);
     return null;
   }
 
-  const { data: fallbackData, error: fallbackError } = await supabase
-    .from("services")
-    .select(SERVICE_BASE_SELECT)
-    .eq("id", id)
-    .single();
-
-  if (fallbackError || !fallbackData) {
-    if (fallbackError) {
-      console.error("Error fetching service:", fallbackError);
-    }
-
-    return null;
-  }
-
-  const [service] = await stitchCategoryRelations(supabase, [fallbackData]);
-  return service || null;
-}
-
-export async function getActiveServicesForScalevSync(): Promise<ServiceWithCategory[]> {
-  const supabase = getAdminClient();
-  const { data, error } = await supabase
-    .from("services")
-    .select(SERVICE_WITH_CATEGORY_SELECT)
-    .eq("is_active", true)
-    .order("created_at", { ascending: true });
-
-  if (!error) {
-    return (data as ServiceWithCategory[]) || [];
-  }
-
-  if (!isPgrstEmbedRelationMissing(error)) {
-    console.error("Error fetching services for Scalev sync:", error);
-    return [];
-  }
-
-  const { data: fallbackData, error: fallbackError } = await supabase
-    .from("services")
-    .select(SERVICE_BASE_SELECT)
-    .eq("is_active", true)
-    .order("created_at", { ascending: true });
-
-  if (fallbackError) {
-    console.error("Error fetching services for Scalev sync:", fallbackError);
-    return [];
-  }
-
-  return stitchCategoryRelations(supabase, fallbackData || []);
+  return data;
 }
 
 export async function createService(service: ServiceInsert): Promise<ServiceWithCategory | null> {
   const access = await requireAdminPermission(AdminPermission.SERVICES_CREATE);
   assertServiceImageConfigured(service.image_url);
 
-  const supabase = getAdminClient();
-  const { data, error } = await supabase
+  const { data, error } = await getAdminClient()
     .from("services")
     .insert(service)
-    .select(SERVICE_BASE_SELECT)
+    .select(SERVICE_WITH_CATEGORY_SELECT)
     .single();
 
   if (error) {
@@ -241,16 +109,14 @@ export async function createService(service: ServiceInsert): Promise<ServiceWith
     return null;
   }
 
-  const [serviceWithCategory] = await stitchCategoryRelations(supabase, [data]);
-
   logAdminAudit(access, {
     action: "service.create",
-    target: serviceWithCategory.id,
-    details: { name: serviceWithCategory.name },
+    target: data.id,
+    details: { name: data.name },
   });
 
   revalidateServiceCatalogData();
-  return serviceWithCategory;
+  return data as ServiceWithCategory;
 }
 
 export async function updateService(
@@ -274,35 +140,8 @@ export async function updateService(
     .single();
 
   if (error) {
-    if (!isPgrstEmbedRelationMissing(error)) {
-      console.error("Error updating service:", error);
-      return null;
-    }
-
-    const { data: fallbackData, error: fallbackError } = await supabase
-      .from("services")
-      .select(SERVICE_BASE_SELECT)
-      .eq("id", id)
-      .single();
-
-    if (fallbackError || !fallbackData) {
-      if (fallbackError) {
-        console.error("Error updating service:", fallbackError);
-      }
-
-      return null;
-    }
-
-    const [serviceWithCategory] = await stitchCategoryRelations(supabase, [fallbackData]);
-
-    logAdminAudit(access, {
-      action: "service.update",
-      target: serviceWithCategory.id,
-      details: { name: serviceWithCategory.name },
-    });
-
-    revalidateServiceCatalogData();
-    return serviceWithCategory;
+    console.error("Error updating service:", error);
+    return null;
   }
 
   logAdminAudit(access, {
@@ -330,35 +169,8 @@ export async function setServiceActiveState(
     .single();
 
   if (error) {
-    if (!isPgrstEmbedRelationMissing(error)) {
-      console.error("Error updating service active state:", error);
-      return null;
-    }
-
-    const { data: fallbackData, error: fallbackError } = await supabase
-      .from("services")
-      .select(SERVICE_BASE_SELECT)
-      .eq("id", id)
-      .single();
-
-    if (fallbackError || !fallbackData) {
-      if (fallbackError) {
-        console.error("Error updating service active state:", fallbackError);
-      }
-
-      return null;
-    }
-
-    const [serviceWithCategory] = await stitchCategoryRelations(supabase, [fallbackData]);
-
-    logAdminAudit(access, {
-      action: isActive ? "service.activate" : "service.deactivate",
-      target: serviceWithCategory.id,
-      details: { name: serviceWithCategory.name },
-    });
-
-    revalidateServiceCatalogData();
-    return serviceWithCategory;
+    console.error("Error updating service active state:", error);
+    return null;
   }
 
   logAdminAudit(access, {
@@ -369,9 +181,4 @@ export async function setServiceActiveState(
 
   revalidateServiceCatalogData();
   return data as ServiceWithCategory;
-}
-
-export async function deleteService(id: string): Promise<boolean> {
-  const service = await setServiceActiveState(id, false);
-  return Boolean(service);
 }

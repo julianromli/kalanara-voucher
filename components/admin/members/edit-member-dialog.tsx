@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -10,10 +10,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { DatePicker, formatISODate, parseISODate, preventCloseOnDatePickerLayer } from "@/components/ui/date-picker";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { updateMember } from "@/lib/actions/members";
+import { formatLocalISODate, parseLocalISODate } from "@/lib/local-date";
 import { jakartaDateISO } from "@/lib/membership/format";
 import type { MemberSummary } from "@/lib/membership/summary";
 // Motion: enter/exit animate via the shared ui/dialog (data-[state] animate-in/out), so nothing extra is needed here.
@@ -31,61 +32,43 @@ export function EditMemberDialog({
   onOpenChange,
   onSaved,
 }: EditMemberDialogProps) {
-  const [name, setName] = useState(summary?.name ?? "");
-  const [phone, setPhone] = useState(summary?.phone ?? "");
-  const [birthDate, setBirthDate] = useState(summary?.birthDate?.slice(0, 10) ?? "");
-  const [waConsent, setWaConsent] = useState(summary?.waConsent ?? false);
+  // The form mounts with the dialog content, so each open (or another member)
+  // starts from the member's saved data.
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        {summary ? (
+          <EditMemberForm
+            key={summary.id}
+            summary={summary}
+            onClose={() => onOpenChange(false)}
+            onSaved={onSaved}
+          />
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface EditMemberFormProps {
+  summary: MemberSummary;
+  onClose: () => void;
+  onSaved: (summary: MemberSummary | null, memberId: string) => void;
+}
+
+function EditMemberForm({ summary, onClose, onSaved }: EditMemberFormProps) {
+  const [name, setName] = useState(summary.name);
+  const [phone, setPhone] = useState(summary.phone);
+  const [birthDate, setBirthDate] = useState(summary.birthDate.slice(0, 10));
+  const [waConsent, setWaConsent] = useState(summary.waConsent);
   const [error, setError] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<{ phone?: string }>({});
   const [pending, setPending] = useState(false);
-  const [syncedOpen, setSyncedOpen] = useState(open);
-  const [syncedId, setSyncedId] = useState(summary?.id ?? "");
-  const mountedRef = useRef(true);
-  const requestRef = useRef(0);
-
-  if (open !== syncedOpen || (summary?.id ?? "") !== syncedId) {
-    setSyncedOpen(open);
-    setSyncedId(summary?.id ?? "");
-    if (open && summary) {
-      setName(summary.name);
-      setPhone(summary.phone);
-      setBirthDate(summary.birthDate.slice(0, 10));
-      setWaConsent(summary.waConsent);
-      setError(null);
-      setFieldError({});
-      setPending(false);
-    }
-  }
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) {
-          setPending(false);
-          setError(null);
-          setFieldError({});
-        }
-        onOpenChange(next);
-      }}
-    >
-      <DialogContent
-        onPointerDownOutside={preventCloseOnDatePickerLayer}
-        onFocusOutside={preventCloseOnDatePickerLayer}
-      >
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (!summary) return;
-            const requestId = requestRef.current + 1;
-            requestRef.current = requestId;
             setPending(true);
             setError(null);
             setFieldError({});
@@ -97,16 +80,15 @@ export function EditMemberDialog({
               waConsent,
             })
               .then((result) => {
-                if (!mountedRef.current || requestId !== requestRef.current) return;
                 setPending(false);
                 if (result.status === "ok") {
                   onSaved(result.summary, result.summary.id);
-                  onOpenChange(false);
+                  onClose();
                   return;
                 }
                 if (result.status === "saved") {
                   onSaved(null, result.memberId);
-                  onOpenChange(false);
+                  onClose();
                   return;
                 }
                 if (result.status === "duplicate") {
@@ -124,7 +106,6 @@ export function EditMemberDialog({
                 setError("Perubahan belum tersimpan. Coba lagi.");
               })
               .catch(() => {
-                if (!mountedRef.current || requestId !== requestRef.current) return;
                 setPending(false);
                 setError("Perubahan belum tersimpan. Coba lagi.");
               });
@@ -172,10 +153,10 @@ export function EditMemberDialog({
               <Label htmlFor="edit-member-birth">Tanggal lahir</Label>
               <DatePicker
                 id="edit-member-birth"
-                value={parseISODate(birthDate)}
-                onChange={(date) => setBirthDate(date ? formatISODate(date) : "")}
+                value={parseLocalISODate(birthDate)}
+                onChange={(date) => setBirthDate(date ? formatLocalISODate(date) : "")}
                 min={new Date(1900, 0, 1)}
-                max={parseISODate(jakartaDateISO())}
+                max={parseLocalISODate(jakartaDateISO())}
                 placeholder="Pilih tanggal lahir"
                 required
               />
@@ -199,19 +180,13 @@ export function EditMemberDialog({
             ) : null}
           </div>
           <div className="mt-4 flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
+            <Button type="button" variant="outline" onClick={onClose}>
               Batal
             </Button>
-            <Button type="submit" disabled={pending || !summary}>
+            <Button type="submit" disabled={pending}>
               {pending ? "Menyimpan…" : "Simpan"}
             </Button>
           </div>
         </form>
-      </DialogContent>
-    </Dialog>
   );
 }

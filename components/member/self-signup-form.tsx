@@ -1,72 +1,85 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { QrCode, Smartphone } from "lucide-react";
+import { Controller, useForm } from "react-hook-form";
+import { Smartphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { DatePicker, formatISODate, parseISODate } from "@/components/ui/date-picker";
+import { DatePicker } from "@/components/ui/date-picker";
+import { formatLocalISODate, parseLocalISODate } from "@/lib/local-date";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { selfSignup } from "@/lib/actions/members";
 import { jakartaDateISO, maskMemberPhone } from "@/lib/membership/format";
 import { normalizeMemberPhone } from "@/lib/membership/phone";
 import { MemberShell } from "@/components/member/member-shell";
+import { SignupQrInvalid } from "@/components/member/signup-qr-status";
 import { APP_CONFIG } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
-function retryCopy(minutes: number | null): string {
+function retryCopy(minutes: number): string {
   if (minutes === 60) return "Coba lagi 1 jam lagi.";
   if (minutes === 15) return "Coba lagi 15 menit lagi.";
-  if (minutes && minutes > 0) return `Coba lagi ${minutes} menit lagi.`;
+  if (minutes > 0) return `Coba lagi ${minutes} menit lagi.`;
   return "Coba lagi nanti.";
+}
+
+const CONNECTION_ERROR = "Belum kedaftar. Koneksi putus. Isian kamu masih ada.";
+
+interface SignupValues {
+  name: string;
+  phone: string;
+  birthDate: string;
+  waConsent: boolean;
+  /** Honeypot: people never see it, bots fill it. */
+  website: string;
+}
+
+function validateBirthDate(value: string): true | string {
+  const today = jakartaDateISO();
+  const valid =
+    /^\d{4}-\d{2}-\d{2}$/.test(value) && value <= today && Number(value.slice(0, 4)) >= 1900;
+  return valid || "Pilih tanggal lahir kamu.";
 }
 
 interface SelfSignupFormProps {
   qrToken: string;
-  qrState: "active" | "invalid" | "error";
 }
 
-export function SelfSignupForm({ qrToken, qrState }: SelfSignupFormProps) {
+/** Signup for an active QR. The page renders the invalid/error QR screens. */
+export function SelfSignupForm({ qrToken }: SelfSignupFormProps) {
   const router = useRouter();
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [birthDate, setBirthDate] = useState("");
-  const [waConsent, setWaConsent] = useState(false);
-  const [website, setWebsite] = useState("");
-  const [pending, setPending] = useState(false);
-  const [errors, setErrors] = useState<{ name?: string; phone?: string; birthDate?: string; form?: string }>({});
+  const {
+    register,
+    control,
+    handleSubmit,
+    trigger,
+    setError,
+    clearErrors,
+    getValues,
+    formState: { errors, isSubmitting },
+  } = useForm<SignupValues>({
+    defaultValues: { name: "", phone: "", birthDate: "", waConsent: false, website: "" },
+  });
   const [duplicatePhone, setDuplicatePhone] = useState<string | null>(null);
-  const [blocked, setBlocked] = useState(false);
   const [retryAfterMinutes, setRetryAfterMinutes] = useState<number | null>(null);
   const [qrRevoked, setQrRevoked] = useState(false);
+  // Stays true after a successful signup while the card page loads.
+  const [redirecting, setRedirecting] = useState(false);
 
-  if (qrState === "error") {
-    return (
-      <MemberShell title="Daftar member" subtitle="Pendaftaran belum bisa dibuka">
-        <section className="rounded-xl bg-background px-6 py-12 text-center shadow-sm">
-          <p className="text-lg font-semibold">Belum bisa memuat QR</p>
-          <p className="mt-2 text-sm text-muted-foreground">Koneksi putus. Coba lagi.</p>
-          <Button type="button" variant="outline" className="mt-4 h-11 px-6 text-base" onClick={() => window.location.reload()}>
-            Coba lagi
-          </Button>
-        </section>
-      </MemberShell>
+  // Lift the rate-limit block once its window has passed.
+  useEffect(() => {
+    if (retryAfterMinutes === null) return;
+    const timeout = window.setTimeout(
+      () => setRetryAfterMinutes(null),
+      retryAfterMinutes * 60 * 1000
     );
-  }
+    return () => window.clearTimeout(timeout);
+  }, [retryAfterMinutes]);
 
-  if (qrState === "invalid" || qrRevoked) {
-    return (
-      <MemberShell title="Daftar member" subtitle="QR ini udah nggak dipakai">
-        <section className="rounded-xl bg-background px-6 py-12 text-center shadow-sm">
-          <QrCode className="mx-auto size-6 text-muted-foreground" aria-hidden="true" />
-          <h2 className="mt-4 text-lg font-semibold">QR ini udah nggak dipakai</h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Minta QR baru ke kasir Kalanara, atau scan poster di meja depan.
-          </p>
-        </section>
-      </MemberShell>
-    );
+  if (qrRevoked) {
+    return <SignupQrInvalid />;
   }
 
   if (duplicatePhone) {
@@ -100,78 +113,62 @@ export function SelfSignupForm({ qrToken, qrState }: SelfSignupFormProps) {
     );
   }
 
-  // On blur, check only the field the customer just left. On submit, check all.
-  function validate(only?: "phone" | "birthDate") {
-    const next: { name?: string; phone?: string; birthDate?: string } = {};
-    if (name.trim().length === 0) {
-      next.name = "Isi nama panggilan kamu.";
+  const onSubmit = async (values: SignupValues) => {
+    clearErrors("root");
+    setRetryAfterMinutes(null);
+    let result: Awaited<ReturnType<typeof selfSignup>>;
+    try {
+      result = await selfSignup({ qrToken, ...values });
+    } catch {
+      setError("root", { message: CONNECTION_ERROR });
+      return;
     }
-    if (!normalizeMemberPhone(phone)) {
-      next.phone = "Nomor WhatsApp-nya kurang panjang. Contoh: 812 3456 7890.";
+
+    if (result.status === "ok") {
+      if (result.cardPath) {
+        setRedirecting(true);
+        router.push(result.cardPath);
+      }
+      return;
     }
-    const today = jakartaDateISO();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate) || birthDate > today || Number(birthDate.slice(0, 4)) < 1900) {
-      next.birthDate = "Pilih tanggal lahir kamu.";
+    if (result.status === "duplicate") {
+      const normalized = normalizeMemberPhone(values.phone);
+      setDuplicatePhone(normalized ? maskMemberPhone(normalized) : values.phone);
+      return;
     }
-    if (only) {
-      setErrors((current) => ({ ...current, [only]: next[only] }));
-      return !next[only];
+    if (result.status === "rate_limited") {
+      setRetryAfterMinutes(result.retryAfterMinutes);
+      return;
     }
-    setErrors(next);
-    return Object.keys(next).length === 0;
-  }
+    if (result.status === "invalid_qr") {
+      setQrRevoked(true);
+      return;
+    }
+    if (result.status === "invalid") {
+      // Show field errors when the client rules catch it; else a general hint.
+      if (await trigger()) setError("root", { message: "Cek nama, nomor, dan tanggal lahir." });
+      return;
+    }
+    setError("root", { message: CONNECTION_ERROR });
+  };
+
+  const pending = isSubmitting || redirecting;
+  const blocked = retryAfterMinutes !== null;
 
   return (
     <MemberShell title="Daftar member" subtitle="Isi 3 data. Langsung jadi member, gratis.">
       <form
         noValidate
         className="rounded-xl bg-background p-4 shadow-sm"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!validate()) return;
-          setPending(true);
-          setBlocked(false);
-          setErrors({});
-          void selfSignup({ qrToken, name, phone, birthDate, waConsent, website }).then((result) => {
-            if (result.status === "ok" && result.cardPath) {
-              router.push(result.cardPath);
-              return;
-            }
-            setPending(false);
-            if (result.status === "ok") return;
-            if (result.status === "duplicate") {
-              const normalized = normalizeMemberPhone(phone);
-              setDuplicatePhone(normalized ? maskMemberPhone(normalized) : phone);
-              return;
-            }
-            if (result.status === "rate_limited") {
-              setBlocked(true);
-              setRetryAfterMinutes(result.retryAfterMinutes);
-              window.setTimeout(() => setBlocked(false), result.retryAfterMinutes * 60 * 1000);
-              return;
-            }
-            if (result.status === "invalid_qr") {
-              setQrRevoked(true);
-              return;
-            }
-            if (result.status === "invalid") {
-              if (!validate()) return;
-              setErrors({ form: "Cek nama, nomor, dan tanggal lahir." });
-              return;
-            }
-            setErrors({ form: "Belum kedaftar. Koneksi putus. Isian kamu masih ada." });
-          }).catch(() => {
-            setPending(false);
-            setErrors({ form: "Belum kedaftar. Koneksi putus. Isian kamu masih ada." });
-          });
-        }}
+        onSubmit={handleSubmit(onSubmit)}
       >
         <div className="space-y-1.5">
           <Label htmlFor="signup-name">Nama panggilan</Label>
           <Input
             id="signup-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
+            {...register("name", {
+              validate: (value) => value.trim().length > 0 || "Isi nama panggilan kamu.",
+            })}
             required
             maxLength={40}
             autoComplete="nickname"
@@ -179,7 +176,7 @@ export function SelfSignupForm({ qrToken, qrState }: SelfSignupFormProps) {
             aria-invalid={Boolean(errors.name)}
             aria-describedby={errors.name ? "signup-name-error" : undefined}
           />
-          {errors.name ? <p id="signup-name-error" className="text-sm text-destructive">{errors.name}</p> : null}
+          {errors.name ? <p id="signup-name-error" className="text-sm text-destructive">{errors.name.message}</p> : null}
         </div>
         <div className="mt-4 space-y-1.5">
           <Label htmlFor="signup-phone">Nomor WhatsApp</Label>
@@ -187,9 +184,15 @@ export function SelfSignupForm({ qrToken, qrState }: SelfSignupFormProps) {
             <span className="pl-3 text-base text-muted-foreground" aria-hidden="true">+62</span>
             <Input
               id="signup-phone"
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-              onBlur={() => phone && validate("phone")}
+              {...register("phone", {
+                validate: (value) =>
+                  Boolean(normalizeMemberPhone(value)) ||
+                  "Nomor WhatsApp-nya kurang panjang. Contoh: 812 3456 7890.",
+                // Check the number as soon as they leave the field (if typed).
+                onBlur: () => {
+                  if (getValues("phone")) void trigger("phone");
+                },
+              })}
               inputMode="numeric"
               autoComplete="tel-national"
               className="h-11 border-0 text-base shadow-none focus-visible:ring-0 md:text-base"
@@ -198,36 +201,50 @@ export function SelfSignupForm({ qrToken, qrState }: SelfSignupFormProps) {
               required
             />
           </div>
-          {errors.phone ? <p id="signup-phone-error" className="text-sm text-destructive">{errors.phone}</p> : null}
+          {errors.phone ? <p id="signup-phone-error" className="text-sm text-destructive">{errors.phone.message}</p> : null}
         </div>
         <div className="mt-4 space-y-1.5">
           <Label htmlFor="signup-birth">Tanggal lahir</Label>
-          <DatePicker
-            id="signup-birth"
-            value={parseISODate(birthDate)}
-            onChange={(date) => {
-              const next = date ? formatISODate(date) : "";
-              setBirthDate(next);
-              if (errors.birthDate) {
-                setErrors((current) => ({ ...current, birthDate: undefined }));
-              }
-            }}
-            min={new Date(1900, 0, 1)}
-            max={parseISODate(jakartaDateISO())}
-            placeholder="Pilih tanggal lahir"
-            required
-            aria-invalid={Boolean(errors.birthDate)}
-            aria-describedby="signup-birth-hint"
-            className={errors.birthDate ? "[&_button]:border-destructive" : undefined}
+          <Controller
+            control={control}
+            name="birthDate"
+            rules={{ validate: validateBirthDate }}
+            render={({ field }) => (
+              <DatePicker
+                id="signup-birth"
+                value={parseLocalISODate(field.value)}
+                onChange={(date) => {
+                  field.onChange(date ? formatLocalISODate(date) : "");
+                  if (errors.birthDate) clearErrors("birthDate");
+                }}
+                min={new Date(1900, 0, 1)}
+                max={parseLocalISODate(jakartaDateISO())}
+                placeholder="Pilih tanggal lahir"
+                required
+                aria-invalid={Boolean(errors.birthDate)}
+                aria-describedby="signup-birth-hint"
+                className={errors.birthDate ? "[&_button]:border-destructive" : undefined}
+              />
+            )}
           />
           {errors.birthDate ? (
-            <p id="signup-birth-hint" className="text-sm text-destructive">{errors.birthDate}</p>
+            <p id="signup-birth-hint" className="text-sm text-destructive">{errors.birthDate.message}</p>
           ) : (
             <p id="signup-birth-hint" className="text-sm text-muted-foreground">Buat diskon ulang tahun 25%.</p>
           )}
         </div>
         <label className="mt-4 flex min-h-11 cursor-pointer items-start gap-3 border-t pt-4 text-sm">
-          <Checkbox checked={waConsent} onCheckedChange={(value) => setWaConsent(value === true)} className="mt-0.5" />
+          <Controller
+            control={control}
+            name="waConsent"
+            render={({ field }) => (
+              <Checkbox
+                checked={field.value}
+                onCheckedChange={(value) => field.onChange(value === true)}
+                className="mt-0.5"
+              />
+            )}
+          />
           <span>
             Boleh dihubungi lewat WhatsApp
             <span className="mt-1 block text-sm text-muted-foreground">
@@ -238,13 +255,11 @@ export function SelfSignupForm({ qrToken, qrState }: SelfSignupFormProps) {
         <input
           tabIndex={-1}
           autoComplete="off"
-          value={website}
-          onChange={(event) => setWebsite(event.target.value)}
+          {...register("website")}
           className="hidden"
           aria-hidden="true"
-          name="website"
         />
-        {errors.form ? <p className="mt-3 text-sm text-destructive" role="alert">{errors.form}</p> : null}
+        {errors.root ? <p className="mt-3 text-sm text-destructive" role="alert">{errors.root.message}</p> : null}
         {blocked ? (
           <p className="mt-3 text-sm text-muted-foreground" role="status">
             Terlalu banyak percobaan dari HP ini. {retryCopy(retryAfterMinutes)}

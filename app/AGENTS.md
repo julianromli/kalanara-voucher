@@ -99,14 +99,15 @@ return NextResponse.json({ status: "ok", message: "Already processed" });
 ```
 
 ## Admin Routes
-- Protected by `middleware.ts` (checks Supabase auth)
-- Uses `AuthContext` for client-side auth state
+- `proxy.ts` refreshes the Supabase session and redirects signed-out users (matcher: `/admin`, `/auth`, `/api/admin`, `/api/uploadthing` only)
+- `(protected)/layout.tsx` resolves the admin with `getCurrentAdminAccess` and each page calls `requireAdminRouteAccess`; client components do NOT re-check auth
+- `AuthContext` only carries the server-resolved user to client components (`useAuth().hasPermission`); login/logout are server actions in `lib/actions/auth.ts`
 - Roles: `SUPER_ADMIN`, `MANAGER`, `STAFF`
 
 ## Key Files
 | File | Purpose |
 |------|---------|
-| `layout.tsx` | Providers: Auth, Store, Toast, ThemeProvider |
+| `layout.tsx` | Root providers (Toast); ThemeProvider lives in `admin/layout.tsx` |
 | `page.tsx` | Landing with service catalog + animations |
 | `globals.css` | Tailwind + animation keyframes + utility classes |
 | `checkout/[id]/page.tsx` | Full checkout with delivery options |
@@ -136,8 +137,7 @@ Defined in `globals.css`:
 
 ## Common Gotchas
 - `params` is async in Next.js 16 - use `use(params)` or `await params`
-- Admin routes need both middleware check AND client-side auth check
+- Admin auth is enforced on the server (proxy + layout + page); don't add client-side redirect guards
 - Use `@/` imports, not relative `../../../`
 - Images: Use `next/image` with proper `width`/`height` or `fill`
-- Animations: Always set initial `opacity-0` before `isInView` triggers
 - `prefers-reduced-motion` is respected via media query in globals.css

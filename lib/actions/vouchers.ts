@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath, revalidateTag } from "next/cache";
+import { DASHBOARD_STATS_CACHE_TAG } from "@/lib/cache-tags";
 import { AdminPermission } from "@/lib/auth/admin-rbac";
 import {
   logAdminAudit,
@@ -14,9 +15,6 @@ import {
   type AdminPage,
 } from "@/lib/actions/admin-pagination";
 import { getAdminClient } from "@/lib/supabase/admin";
-import type { VoucherWithService } from "@/lib/database.types";
-import type { PublicVoucherLookup } from "@/lib/types";
-import { resolveServiceImageUrl } from "@/lib/utils/serviceImages";
 
 const VOUCHER_ADMIN_LIST_SELECT =
   "id, code, recipient_name, recipient_email, expiry_date, is_redeemed, amount, services(name, duration)";
@@ -64,7 +62,7 @@ interface HardDeleteVoucherRpcRow {
 }
 
 function revalidateVoucherAdminData() {
-  revalidateTag("dashboard-stats", "max");
+  revalidateTag(DASHBOARD_STATS_CACHE_TAG, "max");
   revalidatePath("/admin/dashboard", "page");
   revalidatePath("/admin/vouchers", "page");
   revalidatePath("/admin/purchases", "page");
@@ -88,7 +86,7 @@ function normalizeHardDeleteResult(
 ): DestructiveVoucherActionResult {
   if (!payload) {
     return createDeleteFailureResult(
-      "Fungsi penghapusan voucher permanen belum tersedia di database. Jalankan migration terbaru terlebih dahulu.",
+      "Penghapusan voucher permanen tidak mengembalikan hasil.",
     );
   }
 
@@ -104,27 +102,12 @@ function normalizeHardDeleteResult(
 async function hardDeleteVoucherTransactional(
   voucherId: string,
 ): Promise<DestructiveVoucherActionResult> {
-  const supabase = getAdminClient();
-  const rpc = supabase.rpc as unknown as (
-    fn: string,
-    args?: Record<string, unknown>,
-  ) => Promise<{
-    data: HardDeleteVoucherRpcRow[] | null;
-    error: { code?: string; message: string } | null;
-  }>;
-  const { data, error } = await rpc("hard_delete_voucher", {
+  const { data, error } = await getAdminClient().rpc("hard_delete_voucher", {
     target_voucher_id: voucherId,
   });
 
   if (error) {
     console.error("Error hard deleting voucher transactionally:", error);
-
-    if (error.code === "PGRST202") {
-      return createDeleteFailureResult(
-        "Fungsi penghapusan voucher permanen belum tersedia di database. Jalankan migration terbaru terlebih dahulu.",
-      );
-    }
-
     throw error;
   }
 
@@ -247,64 +230,6 @@ export async function getVoucherAdminSummary(): Promise<VoucherAdminSummary> {
   };
 }
 
-export async function getVoucherByCode(
-  code: string,
-): Promise<VoucherWithService | null> {
-  const supabase = getAdminClient();
-  const { data, error } = await supabase
-    .from("vouchers")
-    .select(`*, services(*)`)
-    .eq("code", code.toUpperCase())
-    .single();
-
-  if (error) {
-    console.error("Error fetching voucher by code:", error);
-    return null;
-  }
-
-  return data as VoucherWithService;
-}
-
-export async function getVoucherById(
-  id: string,
-): Promise<VoucherWithService | null> {
-  const supabase = getAdminClient();
-  const { data, error } = await supabase
-    .from("vouchers")
-    .select(`*, services(*)`)
-    .eq("id", id)
-    .single();
-
-  if (error) {
-    console.error("Error fetching voucher by id:", error);
-    return null;
-  }
-
-  return data as VoucherWithService;
-}
-
-export async function getPublicVoucherLookupByCode(
-  code: string,
-): Promise<PublicVoucherLookup | null> {
-  const voucher = await getVoucherByCode(code);
-  if (!voucher) {
-    return null;
-  }
-
-  return {
-    code: voucher.code,
-    recipientName: voucher.recipient_name,
-    expiryDate: voucher.expiry_date,
-    isRedeemed: voucher.is_redeemed,
-    amount: voucher.amount,
-    service: {
-      name: voucher.services.name,
-      duration: voucher.services.duration,
-      image: resolveServiceImageUrl(voucher.services.image_url),
-    },
-  };
-}
-
 export async function redeemVoucher(
   code: string,
 ): Promise<{ success: boolean; message: string }> {
@@ -320,18 +245,18 @@ export async function redeemVoucher(
     .single();
 
   if (fetchError || !voucher) {
-    return { success: false, message: "Voucher not found." };
+    return { success: false, message: "Voucher tidak ditemukan." };
   }
 
   if (voucher.is_redeemed) {
-    return { success: false, message: "Voucher has already been redeemed." };
+    return { success: false, message: "Voucher sudah pernah ditukarkan." };
   }
 
   const now = new Date();
   const expiryDate = new Date(voucher.expiry_date);
 
   if (expiryDate < now) {
-    return { success: false, message: "Voucher has expired." };
+    return { success: false, message: "Voucher sudah kedaluwarsa." };
   }
 
   // Redeem the voucher
@@ -345,7 +270,7 @@ export async function redeemVoucher(
 
   if (updateError) {
     console.error("Error redeeming voucher:", updateError);
-    return { success: false, message: "Failed to redeem voucher." };
+    return { success: false, message: "Gagal menukarkan voucher." };
   }
 
   logAdminAudit(access, {
@@ -354,7 +279,7 @@ export async function redeemVoucher(
     details: { code: voucher.code },
   });
 
-  revalidateTag("dashboard-stats", "max");
+  revalidateVoucherAdminData();
   return { success: true, message: `Voucher ${code} redeemed successfully!` };
 }
 
@@ -388,7 +313,7 @@ export async function extendVoucher(
       target: id,
       details: { days },
     });
-    revalidateTag("dashboard-stats", "max");
+    revalidateVoucherAdminData();
   }
   return !error;
 }
@@ -409,7 +334,7 @@ export async function voidVoucher(id: string): Promise<boolean> {
       action: "voucher.void",
       target: id,
     });
-    revalidateTag("dashboard-stats", "max");
+    revalidateVoucherAdminData();
   }
   return !error;
 }

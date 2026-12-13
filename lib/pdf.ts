@@ -4,6 +4,7 @@ import QRCode from "qrcode";
 import {
   VOUCHER_PDF_BACKGROUND_PATH,
   VOUCHER_PDF_FONT_PATHS,
+  VOUCHER_PDF_LOGO_PATH,
 } from "@/lib/voucher-pdf-assets";
 
 export class VoucherPdfAssetError extends Error {
@@ -114,8 +115,45 @@ function arrayBufferToBinaryString(buffer: ArrayBuffer): string {
   }
 }
 
+// Every voucher PDF uses the same background, logo and fonts, so each file is
+// read and encoded once per process. Entries are keyed by the resolved
+// location and dropped when loading fails, so the next PDF tries again.
+const assetCache = new Map<string, Promise<string | null>>();
+
+function memoizeAsset(
+  key: string,
+  load: () => Promise<string | null>
+): Promise<string | null> {
+  const cached = assetCache.get(key);
+  if (cached) return cached;
+
+  const pending = load().then(
+    (value) => {
+      if (value === null) assetCache.delete(key);
+      return value;
+    },
+    (error: unknown) => {
+      assetCache.delete(key);
+      throw error;
+    }
+  );
+  assetCache.set(key, pending);
+  return pending;
+}
+
+function publicAssetKey(assetPath: string): string {
+  return typeof window !== "undefined" ? assetPath : `${process.cwd()}|${assetPath}`;
+}
+
 // Load an image from `public/` as a data URL. Throws when the image cannot be read.
 async function loadImageAsBase64(imagePath: string): Promise<string> {
+  const dataUrl = await memoizeAsset(`image:${publicAssetKey(imagePath)}`, () =>
+    readImageAsBase64(imagePath)
+  );
+  return dataUrl as string;
+}
+
+async function readImageAsBase64(imagePath: string): Promise<string> {
   if (typeof window !== "undefined") {
     const response = await fetch(imagePath);
     if (!response.ok) {
@@ -158,7 +196,11 @@ function formatDate(dateString: string): string {
   return formatVoucherExpiryDate(dateString);
 }
 
-async function loadFontFile(localPath: string): Promise<string | null> {
+function loadFontFile(localPath: string): Promise<string | null> {
+  return memoizeAsset(`font:${publicAssetKey(localPath)}`, () => readFontFile(localPath));
+}
+
+async function readFontFile(localPath: string): Promise<string | null> {
   try {
     if (typeof window !== "undefined") {
       // Client-side: use fetch  
@@ -395,7 +437,7 @@ export async function generateVoucherPDF(data: VoucherPDFData): Promise<Blob> {
   // =========================================================================
   // Figma: x=116, y=62, w=266, h=236
   try {
-    const logo = await loadImageAsBase64("/voucher/logo.png");
+    const logo = await loadImageAsBase64(VOUCHER_PDF_LOGO_PATH);
     doc.addImage(logo, "PNG", 116, 62, 266, 236);
   } catch {
     // ignore

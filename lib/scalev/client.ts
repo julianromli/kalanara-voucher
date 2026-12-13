@@ -199,57 +199,36 @@ function uniqueKnownVABanks(bankCodes: string[]) {
   return [...new Set(bankCodes.filter(isScalevVABankCode))];
 }
 
-export async function getScalevCheckoutAvailability(
+/** The store and its payment codes exactly as Scalev lists them. Throws on any provider failure. */
+export interface ScalevPaymentListing {
+  store: ScalevStoreRecord;
+  paymentCodes: string[];
+}
+
+export async function fetchScalevPaymentListing(
   signal?: AbortSignal
-): Promise<ScalevCheckoutAvailability> {
+): Promise<ScalevPaymentListing> {
+  const store = signal ? await fetchScalevStore(signal) : await resolveScalevStore();
+  const paymentCodes = await scalevJsonRequest<string[]>(
+    `/stores/${store.id}/payment-methods`,
+    { signal }
+  );
+  return { store, paymentCodes };
+}
+
+/**
+ * Turns a provider listing into checkout availability, or, with no listing
+ * (the provider failed), the configured fallback methods.
+ */
+export function resolveScalevCheckoutAvailability(
+  listing: ScalevPaymentListing | null
+): ScalevCheckoutAvailability {
   const config = getScalevConfig();
-  const filterDisabledMethods = (methods: ScalevPaymentMethod[]) =>
-    methods.filter((method) => !config.disabledPaymentMethods.includes(method));
+  const fallbackEnabledMethods = config.fallbackPaymentMethods.filter(
+    (method) => !config.disabledPaymentMethods.includes(method)
+  );
 
-  try {
-    const store = signal
-      ? await fetchScalevStore(signal)
-      : await resolveScalevStore();
-    const paymentMethods = await scalevJsonRequest<string[]>(
-      `/stores/${store.id}/payment-methods`,
-      { signal }
-    );
-    const { paymentMethods: listedMethods, vaBanks: listedVABanks } =
-      splitScalevPaymentCodes(paymentMethods);
-    const allowedRuntimeMethods = filterDisabledMethods(listedMethods);
-    const fallbackEnabledMethods = config.fallbackPaymentMethods.filter(
-      (method) => !config.disabledPaymentMethods.includes(method)
-    );
-    const effectivePaymentMethods =
-      allowedRuntimeMethods.length > 0
-        ? allowedRuntimeMethods
-        : fallbackEnabledMethods;
-    const runtimeVABanks = [
-      ...new Set([
-        ...listedVABanks,
-        ...uniqueKnownVABanks(
-          Array.isArray(store.sub_payment_methods)
-            ? store.sub_payment_methods
-            : []
-        ),
-      ]),
-    ];
-    const requiresVABankFallback =
-      effectivePaymentMethods.includes("va") && runtimeVABanks.length === 0;
-    const usedFallback =
-      allowedRuntimeMethods.length === 0 || requiresVABankFallback;
-
-    return {
-      source: usedFallback ? "fallback" : "provider",
-      store,
-      paymentMethods: effectivePaymentMethods,
-      subPaymentMethods: requiresVABankFallback
-        ? config.fallbackVABanks
-        : runtimeVABanks,
-    };
-  } catch (error) {
-    console.warn("[Scalev] Falling back to configured payment methods:", error);
-
+  if (!listing) {
     return {
       source: "fallback",
       store: {
@@ -257,12 +236,52 @@ export async function getScalevCheckoutAvailability(
         name: config.storeNameSearch,
         unique_id: config.storeUniqueId,
       },
-      paymentMethods: config.fallbackPaymentMethods.filter(
-        (method) => !config.disabledPaymentMethods.includes(method)
-      ),
+      paymentMethods: fallbackEnabledMethods,
       subPaymentMethods: config.fallbackVABanks,
     };
   }
+
+  const { store } = listing;
+  const { paymentMethods: listedMethods, vaBanks: listedVABanks } =
+    splitScalevPaymentCodes(listing.paymentCodes);
+  const allowedRuntimeMethods = listedMethods.filter(
+    (method) => !config.disabledPaymentMethods.includes(method)
+  );
+  const effectivePaymentMethods =
+    allowedRuntimeMethods.length > 0 ? allowedRuntimeMethods : fallbackEnabledMethods;
+  const runtimeVABanks = [
+    ...new Set([
+      ...listedVABanks,
+      ...uniqueKnownVABanks(
+        Array.isArray(store.sub_payment_methods) ? store.sub_payment_methods : []
+      ),
+    ]),
+  ];
+  const requiresVABankFallback =
+    effectivePaymentMethods.includes("va") && runtimeVABanks.length === 0;
+  const usedFallback = allowedRuntimeMethods.length === 0 || requiresVABankFallback;
+
+  return {
+    source: usedFallback ? "fallback" : "provider",
+    store,
+    paymentMethods: effectivePaymentMethods,
+    subPaymentMethods: requiresVABankFallback ? config.fallbackVABanks : runtimeVABanks,
+  };
+}
+
+export async function getScalevCheckoutAvailability(
+  signal?: AbortSignal
+): Promise<ScalevCheckoutAvailability> {
+  // Local configuration errors surface here instead of hiding behind fallback.
+  getScalevConfig();
+
+  let listing: ScalevPaymentListing | null = null;
+  try {
+    listing = await fetchScalevPaymentListing(signal);
+  } catch (error) {
+    console.warn("[Scalev] Falling back to configured payment methods:", error);
+  }
+  return resolveScalevCheckoutAvailability(listing);
 }
 
 export async function listScalevProducts(search?: string) {

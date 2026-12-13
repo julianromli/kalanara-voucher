@@ -7,47 +7,22 @@ import { formatCurrency, APP_CONFIG } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { AddToCartButton } from "@/components/add-to-cart-button";
 import { TrackViewContent } from "@/components/track-view-content";
-import { getServiceById } from "@/lib/actions/services";
+import { getPublicServiceById, toService } from "@/lib/publicServices";
 import type { Service } from "@/lib/types";
-import type { ServiceWithCategory } from "@/lib/actions/services";
-import { resolveServiceImageUrl } from "@/lib/utils/serviceImages";
 import { splitServiceDescription } from "@/lib/utils/serviceDisplay";
 
 interface PageProps {
   params: Promise<{ id: string }>;
 }
 
-function toServiceModel(service: ServiceWithCategory | null): Service | null {
-  if (!service || !service.is_active) {
-    return null;
-  }
-
-  return {
-    id: service.id,
-    name: service.name,
-    description: service.description ?? "",
-    duration: service.duration,
-    price: service.price,
-    category: service.category_relation
-      ? {
-          id: service.category_relation.id,
-          slug: service.category_relation.slug,
-          name: service.category_relation.name,
-          isActive: service.category_relation.is_active,
-        }
-      : {
-          id: service.category_id ?? "",
-          slug: "",
-          name: "Layanan",
-          isActive: true,
-        },
-    image: resolveServiceImageUrl(service.image_url),
-  };
+async function getVoucherService(id: string): Promise<Service | null> {
+  const row = await getPublicServiceById(id);
+  return row ? toService(row) : null;
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params;
-  const service = toServiceModel(await getServiceById(id));
+  const service = await getVoucherService(id);
 
   if (!service) {
     return {
@@ -70,7 +45,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function VoucherDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const service = toServiceModel(await getServiceById(id));
+  const service = await getVoucherService(id);
 
   if (!service) {
     notFound();
@@ -93,7 +68,7 @@ export default async function VoucherDetailPage({ params }: PageProps) {
       <div className="max-w-7xl mx-auto px-4 pt-8">
         <Link
           href="/"
-          className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors group"
+          className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors duration-150 group"
         >
           <ChevronLeft
             size={20}
@@ -114,7 +89,7 @@ export default async function VoucherDetailPage({ params }: PageProps) {
               alt={service.name}
               fill
               sizes="(max-width: 768px) 100vw, 50vw"
-              priority
+              preload
               className="object-cover"
             />
             <div className="absolute top-4 right-4 bg-card/90 backdrop-blur px-4 py-2 rounded-full flex items-center gap-2 shadow-sm">

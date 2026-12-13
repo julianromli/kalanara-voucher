@@ -1,10 +1,13 @@
 import "server-only";
 
 import { revalidatePath, revalidateTag } from "next/cache";
-import { PUBLIC_SERVICES_CACHE_TAG } from "@/lib/cache-tags";
+import {
+  DASHBOARD_STATS_CACHE_TAG,
+  PUBLIC_SERVICES_CACHE_TAG,
+} from "@/lib/cache-tags";
 
 export function revalidateServiceCatalogData() {
-  revalidateTag("dashboard-stats", "max");
+  revalidateTag(DASHBOARD_STATS_CACHE_TAG, "max");
   revalidateTag(PUBLIC_SERVICES_CACHE_TAG, "max");
   revalidatePath("/", "page");
   revalidatePath("/admin/services", "page");

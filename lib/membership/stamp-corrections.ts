@@ -1,5 +1,6 @@
+import { parseLocalISODate } from "@/lib/local-date";
 import { formatMemberDate } from "@/lib/membership/format";
-import { tierName } from "@/lib/membership/rules";
+import { STAMP_CAP, addDays, tierName } from "@/lib/membership/rules";
 
 export const STAMP_AUDIT_ACTIONS = ["void", "service", "visit_date", "add_past"] as const;
 export type StampAuditAction = (typeof STAMP_AUDIT_ACTIONS)[number];
@@ -173,7 +174,7 @@ export function stampDateBounds(input: {
   today: string;
   origin?: string;
 }) {
-  const dayBeforeReset = shiftISODate(input.resetOn, -1);
+  const dayBeforeReset = addDays(input.resetOn, -1);
   const floor = input.origin && input.origin > input.cycleStart ? input.origin : input.cycleStart;
   return {
     min: floor,
@@ -192,7 +193,7 @@ export function periodForDate(periods: StampPeriod[], date: string): StampPeriod
 }
 
 export function periodLabel(period: Pick<StampPeriod, "cycleStart" | "resetOn">): string {
-  return `${formatMemberDate(period.cycleStart)} – ${formatMemberDate(shiftISODate(period.resetOn, -1))}`;
+  return `${formatMemberDate(period.cycleStart)} – ${formatMemberDate(addDays(period.resetOn, -1))}`;
 }
 
 export function isStampDateAllowed(
@@ -200,26 +201,8 @@ export function isStampDateAllowed(
   bounds: { min: string; max: string },
 ): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  if (localDateToISO(isoToLocalDate(value)) !== value) return false;
+  if (!parseLocalISODate(value)) return false;
   return value >= bounds.min && value <= bounds.max;
-}
-
-export function shiftISODate(value: string, days: number): string {
-  const [year, month, day] = value.split("-").map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day + days));
-  return date.toISOString().slice(0, 10);
-}
-
-/** Calendar date to a local Date at midnight, for the date picker. */
-export function isoToLocalDate(value: string): Date {
-  const [year, month, day] = value.split("-").map(Number);
-  return new Date(year, month - 1, day);
-}
-
-export function localDateToISO(value: Date): string {
-  const month = String(value.getMonth() + 1).padStart(2, "0");
-  const day = String(value.getDate()).padStart(2, "0");
-  return `${value.getFullYear()}-${month}-${day}`;
 }
 
 export function claimWarning(
@@ -258,7 +241,7 @@ export function stampCorrectionMessage(
     case "invalid_service":
       return "Treatment itu udah nggak aktif. Pilih treatment lain.";
     case "capped":
-      return "Stamp periode ini udah penuh (30).";
+      return `Stamp periode ini udah penuh (${STAMP_CAP}).`;
     case "unchanged":
       return "Nggak ada yang berubah.";
     case "network":

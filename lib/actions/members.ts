@@ -21,7 +21,7 @@ import {
   type MemberListRow,
 } from "@/lib/membership/list";
 import { nextUnclaimedMilestone } from "@/lib/membership/copy";
-import { formatISODate, parseISODate } from "@/lib/membership/rules";
+import { firstName, jakartaDateISO } from "@/lib/membership/format";
 import {
   STAMP_REASON_MAX,
   parseKeptClaims,
@@ -37,6 +37,7 @@ import { getAdminClient } from "@/lib/supabase/admin";
 import { loadMemberListData, loadStampLogRows } from "@/lib/membership/admin-data";
 import {
   filterStampLog,
+  isCalendarDay,
   normalizeStampLogFilter,
   paginateStampLog,
   type StampLogRow,
@@ -52,22 +53,10 @@ const birthDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 export type MemberActionError = { status: "error" };
 
-function jakartaToday(now = new Date()): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
-}
-
 function isRealBirthDate(value: string): boolean {
-  const parsed = birthDateSchema.safeParse(value);
-  if (!parsed.success) return false;
-  const date = parseISODate(value);
-  if (formatISODate(date) !== value) return false;
+  if (!isCalendarDay(value)) return false;
   const year = Number(value.slice(0, 4));
-  return year >= 1900 && value <= jakartaToday();
+  return year >= 1900 && value <= jakartaDateISO();
 }
 
 // Postgres accepts any 8-4-4-4-12 hex id. z.string().uuid() also checks the RFC
@@ -196,6 +185,8 @@ export interface ListMembersResult {
   milestones: number[];
 }
 
+const EMPTY_FOLLOW_UP: ListMembersResult["followUp"] = { nearReward: [], frequent: [] };
+
 export async function listMembers(
   input: ListMembersInput = {},
 ): Promise<ListMembersResult | MemberActionError> {
@@ -205,10 +196,12 @@ export async function listMembers(
   const { rows, milestones } = data;
   const query = (input.query ?? "").trim();
   const tier = input.tier ?? "all";
+  // The directory shows "Siap follow up" only on the unfiltered list.
+  const showFollowUp = !query && tier === "all";
   return {
     status: "ok",
     page: paginateMemberList(filterMemberList(rows, { query, tier }), input.page ?? 1),
-    followUp: pickFollowUpMembers(rows, milestones),
+    followUp: showFollowUp ? pickFollowUpMembers(rows, milestones) : EMPTY_FOLLOW_UP,
     milestones,
   };
 }
@@ -225,9 +218,9 @@ export async function listStampLog(
   input: ListStampLogInput = {},
 ): Promise<{ status: "ok"; page: AdminPage<StampLogRow> } | MemberActionError> {
   await requireAdminPermission(AdminPermission.MEMBERS_OPERATE);
-  const rows = await loadStampLogRows();
-  if (!rows) return failure();
   const filter = normalizeStampLogFilter(input);
+  const rows = await loadStampLogRows(filter);
+  if (!rows) return failure();
   return {
     status: "ok",
     page: paginateStampLog(filterStampLog(rows, filter), Number(input.page) || 1),
@@ -433,6 +426,10 @@ export async function addStamp(input: {
       details: { memberId: input.memberId, count: body?.count },
     });
   }
+  // The stamp changed the card (or the cap was hit): send the fresh summary
+  // back so the cashier view does not need another round trip.
+  const summary =
+    status === "ok" || status === "capped" ? await loadSummary(input.memberId) : null;
   return {
     status: status ?? "error",
     stampId: text(body?.stamp_id),
@@ -443,6 +440,7 @@ export async function addStamp(input: {
     openedReward: text(body?.opened_reward),
     resetOn: text(body?.reset_on),
     createdAt: text(body?.created_at),
+    summary,
   };
 }
 
@@ -465,7 +463,9 @@ export async function voidStamp(input: { stampId: string }) {
       details: { memberId: text(body.member_id) },
     });
   }
-  return { status: text(body?.status) ?? "error", memberId: text(body?.member_id) };
+  const memberId = text(body?.member_id);
+  const summary = body?.status === "ok" && memberId ? await loadSummary(memberId) : null;
+  return { status: text(body?.status) ?? "error", memberId, summary };
 }
 
 const reasonSchema = z
@@ -475,10 +475,7 @@ const reasonSchema = z
   .optional()
   .transform((value) => (value ? value : null));
 
-const visitDateSchema = birthDateSchema.refine((value) => {
-  const date = parseISODate(value);
-  return formatISODate(date) === value;
-});
+const visitDateSchema = birthDateSchema.refine(isCalendarDay);
 
 function correctionAuthor(access: Awaited<ReturnType<typeof requireAdminPermission>>) {
   return {
@@ -704,10 +701,12 @@ export async function claimReward(input: {
       details: { memberId: input.memberId, milestone: input.milestone },
     });
   }
+  const summary = body?.status === "ok" ? await loadSummary(input.memberId) : null;
   return {
     status: text(body?.status) ?? "error",
     claimId: text(body?.claim_id),
     rewardName: text(body?.reward_name),
+    summary,
   };
 }
 
@@ -730,7 +729,9 @@ export async function voidClaim(input: { claimId: string }) {
       details: { memberId: text(body.member_id) },
     });
   }
-  return { status: text(body?.status) ?? "error", memberId: text(body?.member_id) };
+  const memberId = text(body?.member_id);
+  const summary = body?.status === "ok" && memberId ? await loadSummary(memberId) : null;
+  return { status: text(body?.status) ?? "error", memberId, summary };
 }
 
 export async function redeemBirthday(input: {
@@ -757,10 +758,12 @@ export async function redeemBirthday(input: {
       details: { memberId: input.memberId },
     });
   }
+  const summary = body?.status === "ok" ? await loadSummary(input.memberId) : null;
   return {
     status: text(body?.status) ?? "error",
     windowStart: text(body?.window_start),
     windowEnd: text(body?.window_end),
+    summary,
   };
 }
 
@@ -778,7 +781,7 @@ export async function getMemberWaLink(input: {
   } catch {
     return failure();
   }
-  const message = `Halo ${summary.name.split(" ")[0]}, ini link kartu member Kalanara kamu: ${url}\nSimpan link ini buat buka QR-nya kapan aja.`;
+  const message = `Halo ${firstName(summary.name)}, ini link kartu member Kalanara kamu: ${url}\nSimpan link ini buat buka QR-nya kapan aja.`;
   const link = whatsAppLink(summary.phone, message);
   if (!link) return { status: "invalid_phone" as const };
   return { status: "ok" as const, url: link };
@@ -811,7 +814,7 @@ export async function listFollowups() {
   const { data, error } = await supabase.rpc("list_member_followups");
   if (error) return failure();
 
-  const today = jakartaToday();
+  const today = jakartaDateISO();
   const dayStart = new Date(`${today}T00:00:00+07:00`).toISOString();
   const dayEnd = new Date(`${today}T23:59:59.999+07:00`).toISOString();
   const { data: marked, error: markedError } = await supabase
@@ -822,7 +825,7 @@ export async function listFollowups() {
   if (markedError) return failure();
 
   const sentToday = (marked ?? []).filter(
-    (row) => row.marked_at && jakartaToday(new Date(row.marked_at)) === today,
+    (row) => row.marked_at && jakartaDateISO(new Date(row.marked_at)) === today,
   );
   const sentKeys = new Set(
     sentToday.map((row) => `${row.member_id}:${row.stage}:${row.anchor_date}`),
@@ -986,7 +989,7 @@ export async function buildFollowupMessage(input: {
   if (!summary) return failure();
   if (!summary.waConsent) return { status: "no_consent" as const };
   if (input.stage === "birthday" && summary.birthday.redeemed) {
-    const greeting = `Selamat ulang tahun, ${summary.name.split(" ")[0] || summary.name}! Semoga sehat dan bahagia selalu.`;
+    const greeting = `Selamat ulang tahun, ${firstName(summary.name)}! Semoga sehat dan bahagia selalu.`;
     const url = whatsAppLink(summary.phone, greeting);
     if (!url) return { status: "invalid_phone" as const, text: greeting };
     return { status: "ok" as const, url, text: greeting };
@@ -1019,7 +1022,7 @@ export async function buildFollowupMessage(input: {
   }
   const nextReward = summary.rewards.find((reward) => reward.milestone === next);
   const textValue = fillFollowupTemplate(template, {
-    nama: summary.name.split(" ")[0] || summary.name,
+    nama: firstName(summary.name),
     treatment: summary.lastTreatment?.serviceName || "treatment",
     stamp: String(summary.stampCount),
     sisa:
@@ -1127,7 +1130,7 @@ export async function getSignupQr() {
     .maybeSingle();
   if (error || !data) return failure();
 
-  const monthStart = `${jakartaToday().slice(0, 7)}-01`;
+  const monthStart = `${jakartaDateISO().slice(0, 7)}-01`;
   const [{ data: signups, error: signupError }, monthResult] = await Promise.all([
     supabase
       .from("members")

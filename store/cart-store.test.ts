@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { CartItem } from "@/store/cart-store";
 import { useCartStore } from "@/store/cart-store";
 
@@ -44,7 +45,6 @@ describe("useCartStore", () => {
       pendingCheckout: {
         paymentOrderId: "KSP-123",
         cartItemIds: ["cart-1"],
-        createdAt: 1,
       },
     });
 
@@ -53,7 +53,43 @@ describe("useCartStore", () => {
     expect(useCartStore.getState().pendingCheckout).toEqual({
       paymentOrderId: "KSP-123",
       cartItemIds: ["cart-1"],
-      createdAt: 1,
     });
+  });
+});
+
+describe("cart hydration", () => {
+  test("skips the localStorage read on first render, then loads the saved cart", async () => {
+    vi.resetModules();
+    const fresh = await import("@/store/cart-store");
+    localStorage.setItem(
+      "kalanara-cart",
+      JSON.stringify({
+        state: { items: [createCartItem("saved-1", "service-1")], pendingCheckout: null },
+        version: 0,
+      })
+    );
+
+    expect(fresh.useCartStore.getState().items).toEqual([]);
+    const { result } = renderHook(() => fresh.useCartHydrated());
+    await act(async () => {});
+
+    expect(result.current).toBe(true);
+    expect(fresh.useCartStore.getState().items.map((item) => item.id)).toEqual(["saved-1"]);
+  });
+
+  test("loads the saved cart before the first change is written", async () => {
+    vi.resetModules();
+    const fresh = await import("@/store/cart-store");
+    localStorage.setItem(
+      "kalanara-cart",
+      JSON.stringify({
+        state: { items: [createCartItem("saved-1", "service-1")], pendingCheckout: null },
+        version: 0,
+      })
+    );
+
+    fresh.useCartStore.getState().removeItem("missing");
+
+    expect(fresh.useCartStore.getState().items.map((item) => item.id)).toEqual(["saved-1"]);
   });
 });

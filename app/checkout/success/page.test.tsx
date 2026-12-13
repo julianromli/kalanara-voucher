@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import CheckoutSuccessPage from "@/app/checkout/success/page";
 import { ToastProvider } from "@/context/ToastContext";
 import {
@@ -46,6 +46,29 @@ function unpaidOrderDetailsResponse(
   };
 }
 
+function expectPaymentPageLink(href: string) {
+  const link = screen.getByRole("link", { name: "Buka Halaman Pembayaran" });
+  expect(link).toHaveAttribute("href", href);
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  return link;
+}
+
+function renderPage() {
+  return render(
+    <ToastProvider>
+      <CheckoutSuccessPage />
+    </ToastProvider>
+  );
+}
+
+function setVisibility(state: DocumentVisibilityState) {
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => state,
+  });
+}
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     push,
@@ -69,56 +92,93 @@ describe("CheckoutSuccessPage", () => {
   });
 
   test("shows QRIS instructions and payment recovery CTA while payment is pending", async () => {
-    const openMock = vi.fn();
-    vi.stubGlobal("open", openMock);
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({
-          status: "pending",
-          orderId: "KSP-123",
-          paymentStatus: "PENDING",
-          paymentLink: "https://app.scalev.id/order/public/secret-token",
-          paymentInstructions: {
-            kind: "qris",
-            qrString: "00020101021226TESTQRSTRING6304ABCD",
-            amount: 10000,
-            expiresAt: "2027-03-12T04:05:55.854402Z",
-            channelCode: "XENDIT",
-          },
-        }),
+        json: async () =>
+          unpaidOrderDetailsResponse({
+            paymentLink: "https://app.scalev.id/order/public/secret-token",
+            paymentInstructions: {
+              kind: "qris",
+              qrString: "00020101021226TESTQRSTRING6304ABCD",
+              amount: 10000,
+              expiresAt: "2027-03-12T04:05:55.854402Z",
+              channelCode: "XENDIT",
+            },
+          }),
       })
     );
 
-    render(
-      <ToastProvider>
-        <CheckoutSuccessPage />
-      </ToastProvider>
-    );
+    renderPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Buka Halaman Pembayaran" }));
-
-    expect(openMock).toHaveBeenCalledWith(
-      "https://app.scalev.id/order/public/secret-token",
-      "_blank"
+    expect(await screen.findByText(/Powered by/)).toBeInTheDocument();
+    const openPayment = expectPaymentPageLink(
+      "https://app.scalev.id/order/public/secret-token"
     );
-    expect(screen.getByText("Scan QRIS untuk membayar")).toBeInTheDocument();
-    expect(screen.getByText(/10\.000/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Cek Status Lagi" })).toBeInTheDocument();
     expect(
       screen.getByText("Bayar sebelum 11.05 WIB, 12 Maret 2027")
     ).toBeInTheDocument();
-    const checkStatus = screen.getByRole("button", { name: "Cek Status Lagi" });
-    const openPayment = screen.getByRole("button", { name: "Buka Halaman Pembayaran" });
+    const checkStatus = screen.getByRole("button", { name: "Cek Status Pembayaran" });
     expect(checkStatus).toHaveClass("bg-primary");
     expect(openPayment).toHaveClass("border");
     expect(openPayment).not.toHaveClass("bg-primary");
   });
 
+  test("shows the order time in Jakarta time", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => unpaidOrderDetailsResponse(),
+      })
+    );
+
+    renderPage();
+
+    expect(await screen.findByText("6 Desember 2026, 04.32 WIB")).toBeInTheDocument();
+  });
+
+  test("copies the order ID and total from labelled icon buttons", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => unpaidOrderDetailsResponse(),
+      })
+    );
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Salin Order ID" }));
+    expect(await screen.findByText("Order ID disalin.")).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith("KSP-1796506340001-ZUASNJ");
+
+    fireEvent.click(screen.getByRole("button", { name: "Salin total pembayaran" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("10000"));
+  });
+
+  test("tells the buyer when copying fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => unpaidOrderDetailsResponse(),
+      })
+    );
+
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Salin Order ID" }));
+    expect(await screen.findByText("Gagal menyalin Order ID.")).toBeInTheDocument();
+  });
+
   test("keeps the hosted payment button next to QRIS on the unpaid order details view", async () => {
-    const openMock = vi.fn();
-    vi.stubGlobal("open", openMock);
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
@@ -162,10 +222,8 @@ describe("CheckoutSuccessPage", () => {
     );
 
     expect(await screen.findByText(/Powered by/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Buka Halaman Pembayaran" }));
-    expect(openMock).toHaveBeenCalledWith(
-      "https://pay.kalanaraspa.com/o/06H4G7TT827KEZT08CKQQXH3WJ7DJW269H693DBJ",
-      "_blank"
+    expectPaymentPageLink(
+      "https://pay.kalanaraspa.com/o/06H4G7TT827KEZT08CKQQXH3WJ7DJW269H693DBJ"
     );
     expect(screen.getByRole("button", { name: "Download QR Code" })).toBeInTheDocument();
   });
@@ -186,7 +244,7 @@ describe("CheckoutSuccessPage", () => {
     );
 
     const checkStatus = await screen.findByRole("button", { name: "Cek Status Pembayaran" });
-    const openPayment = screen.getByRole("button", { name: "Buka Halaman Pembayaran" });
+    const openPayment = screen.getByRole("link", { name: "Buka Halaman Pembayaran" });
     const download = screen.getByRole("button", { name: "Download QR Code" });
 
     expect(checkStatus).toHaveClass("bg-primary");
@@ -307,7 +365,7 @@ describe("CheckoutSuccessPage", () => {
       expect(screen.queryByText(/Powered by/)).not.toBeInTheDocument();
 
       const checkStatus = screen.getByRole("button", { name: "Cek Status Pembayaran" });
-      const openPayment = screen.getByRole("button", { name: "Buka Halaman Pembayaran" });
+      const openPayment = screen.getByRole("link", { name: "Buka Halaman Pembayaran" });
       expect(checkStatus).toHaveClass("bg-primary");
       expect(openPayment).toHaveClass("border");
       expect(openPayment).not.toHaveClass("bg-primary");
@@ -344,29 +402,45 @@ describe("CheckoutSuccessPage", () => {
     expect(screen.queryByRole("button", { name: "Download QR Code" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Powered by/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cek Status Pembayaran" })).toHaveClass("bg-primary");
-    expect(screen.getByRole("button", { name: "Buka Halaman Pembayaran" })).not.toHaveClass("bg-primary");
+    expect(screen.getByRole("link", { name: "Buka Halaman Pembayaran" })).not.toHaveClass("bg-primary");
   });
 
-  test("styles the order history action with the design-system primary link treatment", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue({
+  test("Perbarui Status refreshes in place without hiding the order", async () => {
+    let resolveRefresh: ((value: unknown) => void) | undefined;
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
         ok: true,
         json: async () => unpaidOrderDetailsResponse(),
       })
-    );
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRefresh = resolve;
+          })
+      );
+    vi.stubGlobal("fetch", fetchMock);
 
-    render(
-      <ToastProvider>
-        <CheckoutSuccessPage />
-      </ToastProvider>
-    );
+    renderPage();
 
-    const history = await screen.findByRole("button", {
-      name: "Lihat Riwayat Status Pemesanan",
+    const refresh = await screen.findByRole("button", { name: "Perbarui Status" });
+    expect(refresh).toHaveClass("text-primary");
+    expect(refresh).not.toHaveClass("text-info");
+
+    fireEvent.click(refresh);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText("Memuat status pembayaran...")).not.toBeInTheDocument();
+    expect(screen.getByText("Belum Dibayar")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cek Status Pembayaran" })).toBeDisabled();
+
+    resolveRefresh?.({
+      ok: true,
+      json: async () => unpaidOrderDetailsResponse(),
     });
-    expect(history).toHaveClass("text-primary");
-    expect(history).not.toHaveClass("text-info");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Cek Status Pembayaran" })).toBeEnabled()
+    );
   });
 
   test("downloads a PNG of the QRIS named after the order", async () => {
@@ -443,16 +517,14 @@ describe("CheckoutSuccessPage", () => {
       "fetch",
       vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({
-          status: "pending",
-          orderId: "KSP-123",
-          paymentStatus: "PENDING",
-          paymentInstructions: {
-            kind: "qris",
-            qrImageUrl: "https://pay.example.com/qris/order.png",
-            amount: 10000,
-          },
-        }),
+        json: async () =>
+          unpaidOrderDetailsResponse({
+            paymentInstructions: {
+              kind: "qris",
+              qrImageUrl: "https://pay.example.com/qris/order.png",
+              amount: 10000,
+            },
+          }),
       })
     );
 
@@ -464,36 +536,25 @@ describe("CheckoutSuccessPage", () => {
 
     const image = await screen.findByRole("img", { name: "Kode QRIS" });
     expect(image).toHaveAttribute("src", "https://pay.example.com/qris/order.png");
-    expect(screen.getByText("Scan QRIS untuk membayar")).toBeInTheDocument();
   });
 
   test("shows hosted payment CTA for external payment links", async () => {
-    const openMock = vi.fn();
-    vi.stubGlobal("open", openMock);
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({
-          status: "pending",
-          orderId: "KSP-123",
-          paymentStatus: "PENDING",
-          paymentLink: "https://checkout.scalev.id/pay/hosted-123",
-        }),
+        json: async () =>
+          unpaidOrderDetailsResponse({
+            paymentLink: "https://checkout.scalev.id/pay/hosted-123",
+            paymentInstructions: undefined,
+          }),
       })
     );
 
-    render(
-      <ToastProvider>
-        <CheckoutSuccessPage />
-      </ToastProvider>
-    );
+    renderPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Buka Halaman Pembayaran" }));
-    expect(openMock).toHaveBeenCalledWith(
-      "https://checkout.scalev.id/pay/hosted-123",
-      "_blank"
-    );
+    expect(await screen.findByText("Belum Dibayar")).toBeInTheDocument();
+    expectPaymentPageLink("https://checkout.scalev.id/pay/hosted-123");
   });
 
   test("clears matching pending cart items after payment completes", async () => {
@@ -523,7 +584,6 @@ describe("CheckoutSuccessPage", () => {
       pendingCheckout: {
         paymentOrderId: "KSP-123",
         cartItemIds: ["cart-1"],
-        createdAt: 1,
       },
     });
 
@@ -535,7 +595,8 @@ describe("CheckoutSuccessPage", () => {
           status: "completed",
           orderId: "KSP-123",
           paymentStatus: "COMPLETED",
-          voucher: {
+          orderDetails: unpaidOrderDetailsResponse().orderDetails,
+          vouchers: [{
             voucherCode: "KSPV-001",
             paymentOrderId: "KSP-123",
             recipientName: "Penerima",
@@ -550,7 +611,7 @@ describe("CheckoutSuccessPage", () => {
             deliveryMethod: "WHATSAPP",
             sendTo: "PURCHASER",
             whatsappLink: "https://wa.me/6281234567890?text=Voucher",
-          },
+          }],
         }),
       })
     );
@@ -583,6 +644,7 @@ describe("CheckoutSuccessPage", () => {
           orderId: "KSP-123",
           statusSessionId: "status-session-1",
         }),
+        signal: expect.any(AbortSignal),
       });
     });
 
@@ -615,9 +677,11 @@ describe("CheckoutSuccessPage", () => {
         status: "completed",
         orderId: "KSP-123",
         paymentStatus: "COMPLETED",
-        voucher,
         vouchers: [voucher],
-        orderDetails: { customerEmail: "tri@example.com" },
+        orderDetails: {
+          ...unpaidOrderDetailsResponse().orderDetails,
+          customerEmail: "tri@example.com",
+        },
       }),
     });
 
@@ -779,6 +843,7 @@ describe("CheckoutSuccessPage initial status handoff", () => {
       expiresAt: "2027-03-12T04:05:55.854402Z",
       channelCode: "DURIANPAY",
     },
+    orderDetails: unpaidOrderDetailsResponse().orderDetails,
   };
 
   test("paints the QR from create-payment before the first status poll returns", async () => {
@@ -791,13 +856,11 @@ describe("CheckoutSuccessPage initial status handoff", () => {
       </ToastProvider>
     );
 
-    expect(screen.getByText("Scan QRIS untuk membayar")).toBeInTheDocument();
+    expect(screen.getByText(/Powered by/)).toBeInTheDocument();
     expect(
       screen.queryByText("Memuat status pembayaran...")
     ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Buka Halaman Pembayaran" })
-    ).toBeInTheDocument();
+    expectPaymentPageLink("https://app.scalev.id/order/public/secret-token");
   });
 
   test("still confirms with the server and drops the handoff once it answers", async () => {
@@ -897,8 +960,6 @@ describe("CheckoutSuccessPage virtual account", () => {
   });
 
   test("keeps the Scalev payment link next to the virtual account", async () => {
-    const open = vi.fn();
-    vi.stubGlobal("open", open);
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({ ok: true, json: async () => vaPayload })
@@ -910,13 +971,8 @@ describe("CheckoutSuccessPage virtual account", () => {
       </ToastProvider>
     );
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Buka Halaman Pembayaran" })
-    );
-    expect(open).toHaveBeenCalledWith(
-      "https://pay.kalanaraspa.com/o/secret-token",
-      "_blank"
-    );
+    expect(await screen.findByText("Nomor Virtual Account")).toBeInTheDocument();
+    expectPaymentPageLink("https://pay.kalanaraspa.com/o/secret-token");
   });
 
   test("without a number yet it keeps only the payment link", async () => {
@@ -935,8 +991,187 @@ describe("CheckoutSuccessPage virtual account", () => {
     );
 
     expect(
-      await screen.findByRole("button", { name: "Buka Halaman Pembayaran" })
+      await screen.findByRole("link", { name: "Buka Halaman Pembayaran" })
     ).toBeInTheDocument();
     expect(screen.queryByText("Nomor Virtual Account")).not.toBeInTheDocument();
+  });
+});
+
+describe("CheckoutSuccessPage polling", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    push.mockReset();
+    localStorage.clear();
+    sessionStorage.clear();
+    useCartStore.setState({ items: [], pendingCheckout: null });
+    setVisibility("visible");
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    setVisibility("visible");
+  });
+
+  const pendingResponse = (overrides: Record<string, unknown> = {}) => ({
+    ok: true,
+    json: async () => unpaidOrderDetailsResponse(overrides),
+  });
+
+  test("backs off from 2.5s to 5s to 10s while the payment stays pending", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-12-05T21:40:00.000Z"));
+    const fetchMock = vi.fn().mockResolvedValue(pendingResponse());
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderPage();
+    expect(await screen.findByText("Belum Dibayar")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // First minute: every 2.5s.
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60_000 - 2500);
+    const afterFirstMinute = fetchMock.mock.calls.length;
+    expect(afterFirstMinute).toBeGreaterThanOrEqual(24);
+    expect(afterFirstMinute).toBeLessThanOrEqual(26);
+
+    // Up to five minutes: every 5s.
+    await vi.advanceTimersByTimeAsync(60_000);
+    const fiveSecondPolls = fetchMock.mock.calls.length - afterFirstMinute;
+    expect(fiveSecondPolls).toBeGreaterThanOrEqual(11);
+    expect(fiveSecondPolls).toBeLessThanOrEqual(13);
+
+    // After five minutes: every 10s.
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    const beforeSlowPolls = fetchMock.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    const slowPolls = fetchMock.mock.calls.length - beforeSlowPolls;
+    expect(slowPolls).toBeGreaterThanOrEqual(5);
+    expect(slowPolls).toBeLessThanOrEqual(7);
+  });
+
+  test("stops at the payment deadline, says so, and Cek lagi starts again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-12-05T21:40:00.000Z"));
+    const fetchMock = vi.fn().mockResolvedValue(
+      pendingResponse({
+        paymentInstructions: {
+          kind: "qris",
+          qrString: "00020101021226DURIANPAYQRIS6304ABCD",
+          amount: 10000,
+          // One minute away; polling allows a two-minute grace on top.
+          expiresAt: "2026-12-05T21:41:00.000Z",
+        },
+      })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderPage();
+    expect(await screen.findByText("Belum Dibayar")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Kami belum menerima konfirmasi pembayaran/)
+    ).not.toBeInTheDocument();
+
+    await vi.advanceTimersByTimeAsync(3 * 60_000 + 10_000);
+    expect(
+      await screen.findByText(/Kami belum menerima konfirmasi pembayaran/)
+    ).toBeInTheDocument();
+    const callsWhenStopped = fetchMock.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(callsWhenStopped);
+
+    fireEvent.click(screen.getByRole("button", { name: "Cek lagi" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(callsWhenStopped + 1));
+    expect(screen.queryByText("Memuat status pembayaran...")).not.toBeInTheDocument();
+    expect(screen.getByText("Belum Dibayar")).toBeInTheDocument();
+  });
+
+  test("gives up after 30 minutes when there is no payment deadline", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-12-05T21:40:00.000Z"));
+    const fetchMock = vi.fn().mockResolvedValue(pendingResponse());
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderPage();
+    expect(await screen.findByText("Belum Dibayar")).toBeInTheDocument();
+
+    await vi.advanceTimersByTimeAsync(29 * 60_000);
+    expect(
+      screen.queryByText(/Kami belum menerima konfirmasi pembayaran/)
+    ).not.toBeInTheDocument();
+
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(
+      await screen.findByText(/Kami belum menerima konfirmasi pembayaran/)
+    ).toBeInTheDocument();
+  });
+
+  test("pauses while the tab is hidden and checks at once when it is back", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetchMock = vi.fn().mockResolvedValue(pendingResponse());
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderPage();
+    expect(await screen.findByText("Belum Dibayar")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    setVisibility("hidden");
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    setVisibility("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+    // Polling carries on from there.
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  test("checks at once when the window regains focus", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(pendingResponse())
+      .mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          ...unpaidOrderDetailsResponse(),
+          status: "failed",
+          paymentStatus: "FAILED",
+          message: "Pembayaran tidak berhasil diproses.",
+        }),
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderPage();
+    expect(await screen.findByText("Belum Dibayar")).toBeInTheDocument();
+
+    window.dispatchEvent(new Event("focus"));
+    expect(await screen.findByText("Pembayaran Tidak Berhasil")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // A final status ends polling.
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test("aborts the in-flight status request on unmount", async () => {
+    let signal: AbortSignal | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init: RequestInit) => {
+        signal = init.signal ?? undefined;
+        return new Promise(() => {});
+      })
+    );
+
+    const { unmount } = renderPage();
+    await waitFor(() => expect(signal).toBeDefined());
+    expect(signal?.aborted).toBe(false);
+
+    unmount();
+    expect(signal?.aborted).toBe(true);
   });
 });

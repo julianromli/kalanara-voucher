@@ -3,6 +3,10 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Navbar solid look: set by the navbar once scrolled (or variant="solid"), or
+   by any page that renders an element with data-navbar-solid (no dark hero). */
+@custom-variant nav-solid (&:where([data-nav-solid] *, body:has([data-navbar-solid]) *));
+
 @theme inline {
     --color-background: var(--background);
     --color-foreground: var(--foreground);
@@ -43,11 +47,6 @@
     --color-sidebar-primary: var(--sidebar-primary);
     --color-sidebar-foreground: var(--sidebar-foreground);
     --color-sidebar: var(--sidebar);
-    --color-chart-5: var(--chart-5);
-    --color-chart-4: var(--chart-4);
-    --color-chart-3: var(--chart-3);
-    --color-chart-2: var(--chart-2);
-    --color-chart-1: var(--chart-1);
     --color-ring: var(--ring);
     --color-input: var(--input);
     --color-border: var(--border);
@@ -140,12 +139,6 @@
     --duration-shimmer: 1350ms; /* skeleton loop (constant speed, not UI motion) */
     --duration-sweep: 2000ms; /* QR scanner line, looping back and forth */
 
-    /* Chart colors - spa-inspired */
-    --chart-1: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
-    --chart-2: oklch(0.6231 0.188 259.8145); /* blue #3b82f6 */
-    --chart-3: oklch(0.6056 0.2189 292.7172); /* purple #8b5cf6 */
-    --chart-4: oklch(0.7686 0.1647 70.0804); /* amber #f59e0b */
-    --chart-5: oklch(0.6959 0.1491 162.4796); /* teal #10b981 */
 
     /* Sidebar */
     --sidebar: oklch(0.9911 0 0); /* neutral #fcfcfc */
@@ -215,12 +208,6 @@
     --input: oklch(0.2603 0 0); /* neutral #242424 */
     --ring: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
 
-    /* Chart colors - spa-inspired dark */
-    --chart-1: oklch(0.328 0.0286 210.1658); /* brand dark green #23393d */
-    --chart-2: oklch(0.7137 0.1434 254.624); /* blue #60a5fa */
-    --chart-3: oklch(0.709 0.1592 293.5412); /* purple #a78bfa */
-    --chart-4: oklch(0.8369 0.1644 84.4286); /* amber #fbbf24 */
-    --chart-5: oklch(0.7845 0.1325 181.912); /* teal #2dd4bf */
 
     /* Sidebar */
     --sidebar: oklch(0.1822 0 0); /* neutral #121212 */
@@ -289,38 +276,6 @@
 }
 
 @layer utilities {
-    /* Spa-specific gradient backgrounds */
-    .bg-spa-gradient {
-        background: linear-gradient(
-            135deg,
-            var(--color-sage-50) 0%,
-            var(--color-sand-50) 50%,
-            var(--color-sand-100) 100%
-        );
-    }
-
-    .bg-spa-gradient-dark {
-        background: linear-gradient(
-            135deg,
-            var(--color-sage-950) 0%,
-            var(--color-sage-900) 50%,
-            var(--color-sand-950) 100%
-        );
-    }
-
-    /* Elegant text gradient for headings */
-    .text-spa-gradient {
-        background: linear-gradient(
-            135deg,
-            var(--color-sage-600) 0%,
-            var(--color-sage-500) 50%,
-            var(--color-sage-700) 100%
-        );
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
-        background-clip: text;
-    }
-
     /* Soft shadow for cards */
     .shadow-spa {
         box-shadow:
@@ -332,20 +287,6 @@
         box-shadow:
             0 10px 40px -4px rgba(93, 112, 72, 0.12),
             0 4px 16px -4px rgba(93, 112, 72, 0.06);
-    }
-
-    /* Decorative leaf pattern overlay */
-    .bg-leaf-pattern {
-        background-image: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M30 5c-5 10-15 15-25 15 10-5 15-15 15-25 5 10 15 15 25 15-10-5-15-15-15-25z' fill='%23d2d9c8' fill-opacity='0.15'/%3E%3C/svg%3E");
-    }
-}
-
-@layer base {
-    * {
-        @apply border-border outline-ring/50;
-    }
-    body {
-        @apply bg-background text-foreground;
     }
 }
 
@@ -374,6 +315,24 @@
 @keyframes skeleton-shimmer {
     100% {
         transform: translateX(100%);
+    }
+}
+
+/* QR scanner sweep: the full-height wrapper carries a line at its top edge */
+@keyframes qr-scan {
+    0%,
+    100% {
+        transform: translateY(0);
+    }
+    50% {
+        transform: translateY(calc(100% - 4px));
+    }
+}
+
+/* The sweep is movement, so it only runs when motion is allowed. */
+@media (prefers-reduced-motion: no-preference) {
+    .qr-scan-line {
+        animation: qr-scan var(--duration-sweep) ease-in-out infinite;
     }
 }
 
@@ -565,6 +524,63 @@
         0 1px 2px 0 oklch(0 0 0 / 0.5);
 }
 
+/*
+ * Review star rating. Radios sit in reverse DOM order (5..1) inside a
+ * row-reverse flex box, so "this star and every later sibling" is "this star
+ * and every lower one". Hover previews a rating; without hover the checked
+ * radio decides.
+ */
+.star-rating-star {
+    color: color-mix(in oklab, var(--muted-foreground) 30%, transparent);
+    transition:
+        color var(--duration-quick) var(--ease-out),
+        transform var(--duration-quick) var(--ease-out);
+}
+
+.star-rating-star svg {
+    fill: transparent;
+    transition: fill var(--duration-quick) var(--ease-out);
+}
+
+.star-rating input:checked ~ .star-rating-star {
+    color: var(--primary);
+}
+
+.star-rating input:checked ~ .star-rating-star svg {
+    fill: var(--primary);
+}
+
+.star-rating input:focus-visible + .star-rating-star {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .star-rating:hover .star-rating-star {
+        color: color-mix(in oklab, var(--muted-foreground) 30%, transparent);
+    }
+
+    .star-rating:hover .star-rating-star svg {
+        fill: transparent;
+    }
+
+    .star-rating .star-rating-star:hover,
+    .star-rating .star-rating-star:hover ~ .star-rating-star {
+        color: var(--primary);
+    }
+
+    .star-rating .star-rating-star:hover svg,
+    .star-rating .star-rating-star:hover ~ .star-rating-star svg {
+        fill: var(--primary);
+    }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .star-rating .star-rating-star:hover {
+        transform: scale(1.1);
+    }
+}
+
 /* Footer text links: full 44px row, colour-only hover */
 .footer-link {
     display: inline-flex;
@@ -606,7 +622,7 @@
     outline-offset: 2px;
 }
 
-.choice-option[data-selected="true"] {
+.choice-option:has(:checked) {
     border-color: var(--primary);
     background-color: color-mix(in oklch, var(--primary) 12%, var(--card));
 }
@@ -615,7 +631,7 @@
     background-color: color-mix(in oklch, var(--primary) 6%, var(--card));
 }
 
-.choice-option[data-selected="true"]:active {
+.choice-option:has(:checked):active {
     background-color: color-mix(in oklch, var(--primary) 16%, var(--card));
 }
 
@@ -630,11 +646,11 @@
     transition: border-color var(--duration-quick) var(--ease-out);
 }
 
-.choice-option[data-selected="true"] .choice-option-dot {
+.choice-option:has(:checked) .choice-option-dot {
     border-color: var(--primary);
 }
 
-.choice-option[data-selected="true"] .choice-option-dot::after {
+.choice-option:has(:checked) .choice-option-dot::after {
     content: "";
     width: 0.625rem;
     height: 0.625rem;
@@ -652,13 +668,13 @@
     color: var(--primary);
 }
 
-.choice-option[data-selected="true"] .choice-option-badge {
+.choice-option:has(:checked) .choice-option-badge {
     background-color: var(--card);
     box-shadow: 0 0 0 1px color-mix(in oklch, var(--primary) 20%, transparent);
 }
 
 @media (hover: hover) and (pointer: fine) {
-    .choice-option:not([data-selected="true"]):hover {
+    .choice-option:not(:has(:checked)):hover {
         border-color: color-mix(in oklch, var(--primary) 40%, var(--border));
     }
 }
@@ -720,5 +736,5 @@
  * the current globals.css (grep the live CSS for the value).
  */
 .css-build-sentinel {
-    --css-build-sentinel: 4;
+    --css-build-sentinel: 5;
 }

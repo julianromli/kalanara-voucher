@@ -56,12 +56,13 @@ function revalidateCmsPaths({
 }: {
   announcementChanged?: boolean;
 } = {}) {
+  // Every public read of site_settings and testimonials is cached under one
+  // of these tags (lib/publicLandingData.ts, lib/announcementSettings.ts), so
+  // the tags alone refresh "/" and the public layout.
   updateTag(LANDING_CMS_CACHE_TAG);
   if (announcementChanged) {
     updateTag(ANNOUNCEMENT_SETTINGS_CACHE_TAG);
   }
-  revalidatePath("/", "layout");
-  revalidatePath("/", "page");
   revalidatePath("/admin/crm", "page");
 }
 

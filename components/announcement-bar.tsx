@@ -22,86 +22,52 @@ function padCountdownPart(value: number): string {
   return String(value).padStart(2, "0");
 }
 
-function formatCountdown(timeLeft: {
-  days: number;
-  hours: number;
-  minutes: number;
-  seconds: number;
-}): string {
-  const clock = `${padCountdownPart(timeLeft.hours)}:${padCountdownPart(timeLeft.minutes)}:${padCountdownPart(timeLeft.seconds)}`;
-  return timeLeft.days > 0 ? `${padCountdownPart(timeLeft.days)}:${clock}` : clock;
-}
-
-function getCountdownPlaceholder(countdownEndAt?: string): string {
-  const target = getCountdownTarget(countdownEndAt);
-  if (!target) {
-    return "00:00:00";
-  }
-
-  const days = Math.floor(
-    Math.max(target.getTime() - Date.now(), 0) / (1000 * 60 * 60 * 24)
-  );
-  return days > 0 ? "00:00:00:00" : "00:00:00";
+function formatCountdown(msLeft: number): string {
+  const days = Math.floor(msLeft / (1000 * 60 * 60 * 24));
+  const hours = Math.floor((msLeft / (1000 * 60 * 60)) % 24);
+  const minutes = Math.floor((msLeft / 1000 / 60) % 60);
+  const seconds = Math.floor((msLeft / 1000) % 60);
+  const clock = `${padCountdownPart(hours)}:${padCountdownPart(minutes)}:${padCountdownPart(seconds)}`;
+  return days > 0 ? `${padCountdownPart(days)}:${clock}` : clock;
 }
 
 export function AnnouncementBar({
-  text = "FLASH SALE 5.5 ...... BERAKHIR DALAM",
+  text,
   countdownEndAt,
   countdownEnabled = true,
 }: AnnouncementBarProps) {
   const [isVisible, setIsVisible] = useState(true);
-  const [timeLeft, setTimeLeft] = useState({
-    days: 0,
-    hours: 0,
-    minutes: 0,
-    seconds: 0,
-  });
-  const [isMounted, setIsMounted] = useState(false);
+  // null until the first tick after mount: the server cannot know the clock.
+  const [countdown, setCountdown] = useState<string | null>(null);
 
-  const showCountdown = countdownEnabled && getCountdownTarget(countdownEndAt) !== null;
+  const target = countdownEnabled ? getCountdownTarget(countdownEndAt) : null;
+  const targetTime = target?.getTime() ?? null;
 
   useEffect(() => {
-    if (!showCountdown) {
-      return;
-    }
+    if (targetTime === null) return;
 
-    const target = getCountdownTarget(countdownEndAt);
-    if (!target) {
-      return;
-    }
-
-    const mountTimer = setTimeout(() => setIsMounted(true), 10);
-    const calculateTimeLeft = () => {
-      const now = new Date();
-      const difference = Math.max(target.getTime() - now.getTime(), 0);
-      const days = Math.floor(difference / (1000 * 60 * 60 * 24));
-      const hours = Math.floor((difference / (1000 * 60 * 60)) % 24);
-      const minutes = Math.floor((difference / 1000 / 60) % 60);
-      const seconds = Math.floor((difference / 1000) % 60);
-
-      setTimeLeft({ days, hours, minutes, seconds });
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const tick = () => {
+      const msLeft = Math.max(targetTime - Date.now(), 0);
+      setCountdown(formatCountdown(msLeft));
+      if (msLeft === 0 && interval !== undefined) clearInterval(interval);
+      return msLeft;
     };
 
-    calculateTimeLeft();
-    const timer = setInterval(calculateTimeLeft, 1000);
-    return () => {
-      clearInterval(timer);
-      clearTimeout(mountTimer);
-    };
-  }, [countdownEndAt, showCountdown]);
+    if (tick() > 0) interval = setInterval(tick, 1000);
+    return () => clearInterval(interval);
+  }, [targetTime]);
 
   if (!isVisible) return null;
 
   return (
     <div className="relative w-full bg-foreground text-background text-xs sm:text-sm py-2 px-12 text-center font-medium tracking-wide">
       {text}
-      {showCountdown ? (
+      {targetTime !== null ? (
         <>
           {" "}
           <span className="font-bold tabular-nums">
-            {isMounted
-              ? formatCountdown(timeLeft)
-              : getCountdownPlaceholder(countdownEndAt)}
+            {countdown ?? <span aria-hidden="true">--:--:--</span>}
           </span>
         </>
       ) : null}

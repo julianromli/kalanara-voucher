@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { DatePicker, formatISODate, parseISODate } from "@/components/ui/date-picker";
+import { DatePicker } from "@/components/ui/date-picker";
 import { parseTime, TimePicker } from "@/components/ui/time-picker";
+import { formatLocalISODate } from "@/lib/local-date";
 import { cn } from "@/lib/utils";
 
 export type DateTimePickerProps = {
@@ -86,7 +87,7 @@ export function parseDateTimeLocal(value: string): Date | undefined {
 /** Format a date as a local `YYYY-MM-DDTHH:mm` string. */
 export function formatDateTimeLocal(date: Date): string {
   const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-  return `${formatISODate(date)}T${time}`;
+  return `${formatLocalISODate(date)}T${time}`;
 }
 
 function atMinute(date: Date): Date {
@@ -106,7 +107,7 @@ export function clampDateTime(date: Date, min?: Date, max?: Date): Date {
 
 function timeBoundOnDay(bound: Date | undefined, day: Date): string | undefined {
   if (!bound) return undefined;
-  if (formatISODate(bound) !== formatISODate(day)) return undefined;
+  if (formatLocalISODate(bound) !== formatLocalISODate(day)) return undefined;
   return `${String(bound.getHours()).padStart(2, "0")}:${String(bound.getMinutes()).padStart(2, "0")}`;
 }
 
@@ -127,7 +128,7 @@ export function DateTimePicker({
   "aria-describedby": ariaDescribedBy,
   "aria-invalid": ariaInvalid,
 }: DateTimePickerProps) {
-  const dateValue = value ? parseISODate(formatISODate(value)) : undefined;
+  const dateValue = value ? new Date(value.getFullYear(), value.getMonth(), value.getDate()) : undefined;
   const timeValue = value
     ? `${String(value.getHours()).padStart(2, "0")}:${String(value.getMinutes()).padStart(2, "0")}`
     : "";

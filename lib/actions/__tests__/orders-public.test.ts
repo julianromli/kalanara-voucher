@@ -45,7 +45,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 import {
   getPublicOrderDetailsWithItems,
 } from "@/lib/payment/order-capability-reads";
-import { getOrderItemsByOrderId } from "@/lib/actions/orders";
+import { getOrderItemsByOrderId } from "@/lib/payment/order-reads";
 
 describe("getPublicOrderDetailsWithItems", () => {
   beforeEach(() => {

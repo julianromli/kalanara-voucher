@@ -1,29 +1,27 @@
 import "server-only";
 
+import { cacheLife, cacheTag } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database, Service } from "@/lib/database.types";
+import { PUBLIC_SERVICES_CACHE_TAG } from "@/lib/cache-tags";
+import type { Database, Service as ServiceRow } from "@/lib/database.types";
+import { getAdminClient } from "@/lib/supabase/admin";
+import type { Service } from "@/lib/types";
+import { resolveServiceImageUrl } from "@/lib/utils/serviceImages";
 
 export type ServiceCategoryRelation =
   Database["public"]["Tables"]["service_categories"]["Row"];
 
-export type ServiceWithCategory = Service & {
+export type ServiceWithCategory = ServiceRow & {
   category_relation: ServiceCategoryRelation | null;
 };
 
 const SERVICE_WITH_CATEGORY_SELECT =
   "*, category_relation:service_categories!category_id(*)";
-const SERVICE_BASE_SELECT = "*";
-const PGRST_EMBED_RELATION_MISSING = "PGRST200";
-
-interface LoadActivePublicServicesOptions {
-  categoryErrorPolicy?: "throw" | "null-relations";
-}
+/** Postgres invalid_text_representation, e.g. a non-UUID id in the URL. */
+const PG_INVALID_TEXT_REPRESENTATION = "22P02";
 
 export async function loadActivePublicServices(
-  supabase: SupabaseClient<Database>,
-  {
-    categoryErrorPolicy = "throw",
-  }: LoadActivePublicServicesOptions = {}
+  supabase: SupabaseClient<Database>
 ): Promise<ServiceWithCategory[]> {
   const { data, error } = await supabase
     .from("services")
@@ -31,64 +29,62 @@ export async function loadActivePublicServices(
     .eq("is_active", true)
     .order("created_at", { ascending: true });
 
-  if (!error) {
-    return (data as ServiceWithCategory[]) || [];
-  }
-
-  if (error.code !== PGRST_EMBED_RELATION_MISSING) {
+  if (error) {
     throw error;
   }
 
-  const { data: services, error: servicesError } = await supabase
+  return (data as ServiceWithCategory[]) || [];
+}
+
+/**
+ * One active service for the public voucher page (metadata and page share
+ * this cached read). Returns null for an unknown, inactive or malformed id.
+ */
+export async function getPublicServiceById(
+  id: string
+): Promise<ServiceWithCategory | null> {
+  "use cache";
+  cacheLife("hours");
+  cacheTag(PUBLIC_SERVICES_CACHE_TAG);
+
+  const { data, error } = await getAdminClient()
     .from("services")
-    .select(SERVICE_BASE_SELECT)
+    .select(SERVICE_WITH_CATEGORY_SELECT)
+    .eq("id", id)
     .eq("is_active", true)
-    .order("created_at", { ascending: true });
+    .maybeSingle();
 
-  if (servicesError) {
-    throw servicesError;
-  }
-
-  const categoryIds = Array.from(
-    new Set(
-      (services || [])
-        .map((service) => service.category_id)
-        .filter((categoryId): categoryId is string => Boolean(categoryId))
-    )
-  );
-
-  if (categoryIds.length === 0) {
-    return (services || []).map((service) => ({
-      ...service,
-      category_relation: null,
-    }));
-  }
-
-  const { data: categories, error: categoriesError } = await supabase
-    .from("service_categories")
-    .select(SERVICE_BASE_SELECT)
-    .in("id", categoryIds);
-
-  if (categoriesError) {
-    if (categoryErrorPolicy === "null-relations") {
-      console.error("Error fetching service categories:", categoriesError);
-      return (services || []).map((service) => ({
-        ...service,
-        category_relation: null,
-      }));
+  if (error) {
+    if (error.code === PG_INVALID_TEXT_REPRESENTATION) {
+      return null;
     }
-
-    throw categoriesError;
+    throw error;
   }
 
-  const categoriesById = new Map(
-    (categories || []).map((category) => [category.id, category])
-  );
+  return (data as ServiceWithCategory | null) ?? null;
+}
 
-  return (services || []).map((service) => ({
-    ...service,
-    category_relation: service.category_id
-      ? categoriesById.get(service.category_id) || null
-      : null,
-  }));
+/** Database service row (with its category) to the storefront `Service` model. */
+export function toService(service: ServiceWithCategory): Service {
+  return {
+    id: service.id,
+    name: service.name,
+    description: service.description ?? "",
+    duration: service.duration,
+    price: service.price,
+    category: service.category_relation
+      ? {
+          id: service.category_relation.id,
+          slug: service.category_relation.slug,
+          name: service.category_relation.name,
+          isActive: service.category_relation.is_active,
+        }
+      : {
+          id: service.category_id ?? "",
+          slug: "",
+          name: "Layanan",
+          isActive: true,
+        },
+    image: resolveServiceImageUrl(service.image_url),
+  };
 }

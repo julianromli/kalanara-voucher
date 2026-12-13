@@ -6,8 +6,9 @@ import {
   requireAdminPermission,
 } from "@/lib/auth/admin-rbac-server";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { appBaseUrl } from "@/lib/membership/urls";
-import { formatPhoneNumber, generateWhatsAppUrl } from "@/lib/utils/whatsapp";
+import { appUrl } from "@/lib/app-url";
+import { normalizeIndonesianPhone } from "@/lib/phone";
+import { generateWhatsAppUrl } from "@/lib/utils/whatsapp";
 import {
   asRecord,
   beginFailure,
@@ -204,7 +205,7 @@ export async function getVoucherWhatsAppLink(
     serviceDuration: voucher.services?.duration ?? 0,
     amount: voucher.amount,
     expiryDate: voucher.expiry_date,
-    verifyUrl: `${appBaseUrl()}/verify?code=${encodeURIComponent(voucher.code)}`,
+    verifyUrl: `${appUrl()}/verify?code=${encodeURIComponent(voucher.code)}`,
   });
 
   return { status: "ok", url };
@@ -227,7 +228,7 @@ export async function recordVoucherWhatsAppLinkCopied(
     p_channel: "WHATSAPP_LINK",
     p_target_kind: target,
     p_target_email: null,
-    p_target_phone: formatPhoneNumber(phone),
+    p_target_phone: normalizeIndonesianPhone(phone),
     p_save_as_recipient: false,
     p_requested_by: access.userId,
     p_requested_by_email: access.email,

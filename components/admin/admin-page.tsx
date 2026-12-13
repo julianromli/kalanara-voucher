@@ -83,19 +83,24 @@ interface AdminSurfaceProps {
   children: ReactNode;
   className?: string;
   padded?: boolean;
+  /** Dims the surface while a list navigation (filter, search, page) is pending. */
+  busy?: boolean;
 }
 
 export function AdminSurface({
   children,
   className,
   padded = true,
+  busy = false,
 }: AdminSurfaceProps) {
   return (
     <div
+      aria-busy={busy || undefined}
       className={cn(
         ADMIN_SURFACE_CLASS,
-        "overflow-hidden",
+        "overflow-hidden transition-opacity duration-150 ease-[var(--ease-out)]",
         padded && "p-4 md:p-5",
+        busy && "opacity-60",
         className,
       )}
     >

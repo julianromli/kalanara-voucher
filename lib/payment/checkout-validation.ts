@@ -1,4 +1,4 @@
-import { normalizeCustomerPhone } from "@/lib/discounts/service";
+import { normalizeIndonesianPhone } from "@/lib/phone";
 import {
   isScalevPaymentMethod,
   isScalevVABankCode,
@@ -139,7 +139,7 @@ export function validateCheckoutRequest(
   const customer = {
     customerName,
     customerEmail,
-    customerPhone: normalizeCustomerPhone(customerPhone),
+    customerPhone: normalizeIndonesianPhone(customerPhone),
   };
   // A bad recipient email rejects the whole checkout, never just its item.
   const rawLineItems = Array.isArray(data.lineItems) ? data.lineItems : [data];
@@ -179,7 +179,7 @@ export function validateCheckoutRequest(
     lineItems: normalizedLineItems.map((item) => ({
       ...item,
       recipientPhone: item.recipientPhone
-        ? normalizeCustomerPhone(item.recipientPhone)
+        ? normalizeIndonesianPhone(item.recipientPhone)
         : undefined,
     })),
     discountCode: getOptionalString(data.discountCode),

@@ -1,22 +1,13 @@
-export function appBaseUrl(): string {
-  const raw = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (!raw) {
-    throw new Error("NEXT_PUBLIC_APP_URL belum dikonfigurasi.");
-  }
-  return raw.replace(/\/$/, "");
-}
+import { appUrl } from "@/lib/app-url";
 
-export function tryAppBaseUrl(): string {
-  const raw = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  return raw ? raw.replace(/\/$/, "") : "";
-}
+export { appUrl as appBaseUrl, tryAppUrl as tryAppBaseUrl } from "@/lib/app-url";
 
 export function memberCardUrl(token: string): string {
-  return `${appBaseUrl()}/m/${token}`;
+  return `${appUrl()}/m/${token}`;
 }
 
 export function signupPageUrl(token: string): string {
-  return `${appBaseUrl()}/daftar/${token}`;
+  return `${appUrl()}/daftar/${token}`;
 }
 
 export function tokenTail(token: string): string {

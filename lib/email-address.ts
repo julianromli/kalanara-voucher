@@ -9,6 +9,11 @@ export function normalizeEmailAddress(value: string): string {
   return value.trim();
 }
 
+/** The comparison form of an address: trimmed and lowercased. */
+export function canonicalEmailAddress(value: string): string {
+  return normalizeEmailAddress(value).toLowerCase();
+}
+
 export function isValidEmailAddress(value: string): boolean {
   const email = normalizeEmailAddress(value);
   return email.length <= EMAIL_MAX_LENGTH && EMAIL_PATTERN.test(email);
@@ -19,7 +24,7 @@ export function sameEmailAddress(
   right: string | null | undefined
 ): boolean {
   if (!left || !right) return false;
-  return normalizeEmailAddress(left).toLowerCase() === normalizeEmailAddress(right).toLowerCase();
+  return canonicalEmailAddress(left) === canonicalEmailAddress(right);
 }
 
 // Popular inboxes in Indonesia. A domain one typo away from one of these

@@ -220,6 +220,19 @@ describe("CartCheckoutClient", () => {
     expect(screen.getAllByDisplayValue("0812 9999 0000")).toHaveLength(2);
   });
 
+  test("removing a voucher drops it from the form and the cart", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    renderCheckout();
+
+    expect(await screen.findAllByPlaceholderText("Nama penerima voucher")).toHaveLength(2);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Hapus Balinese Massage dari keranjang" })
+    );
+
+    expect(screen.getAllByPlaceholderText("Nama penerima voucher")).toHaveLength(1);
+    expect(useCartStore.getState().items.map((item) => item.id)).toEqual(["cart-2"]);
+  });
+
   test("associates cart labels with unique stable item controls and supports keyboard radios", async () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn());
@@ -433,8 +446,12 @@ describe("CartCheckoutClient", () => {
     expect(useCartStore.getState().pendingCheckout).toEqual({
       paymentOrderId: "KSP-123",
       cartItemIds: ["cart-1", "cart-2"],
-      createdAt: expect.any(Number),
     });
+    // The page is navigating away: the submit buttons stay disabled so a
+    // second tap cannot create a second order.
+    screen
+      .getAllByRole("button", { name: /Memproses/ })
+      .forEach((button) => expect(button).toBeDisabled());
     // QRIS lands on our own QR page in one navigation: no popup at all.
     expect(window.open).not.toHaveBeenCalled();
     expect(popup.close).not.toHaveBeenCalled();

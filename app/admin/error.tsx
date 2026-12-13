@@ -29,24 +29,24 @@ export default function AdminError({
 
           <div className="space-y-2">
             <h1 className="font-sans text-2xl font-semibold text-foreground">
-              Admin Error
+              Terjadi kesalahan
             </h1>
             <p className="text-pretty text-muted-foreground">
-              An error occurred in the admin section. This could be due to a
-              connection issue or temporary server problem.
+              Panel admin mengalami kesalahan. Biasanya karena koneksi terputus
+              atau gangguan server sementara.
             </p>
           </div>
 
           {error.digest ? (
             <p className="font-mono text-xs text-muted-foreground">
-              Error ID: {error.digest}
+              ID kesalahan: {error.digest}
             </p>
           ) : null}
 
           <div className="flex flex-col justify-center gap-3 sm:flex-row">
             <Button onClick={reset} className="gap-2">
               <HugeiconsIcon icon={RefreshIcon} size={18} />
-              Retry
+              Coba lagi
             </Button>
             <Button variant="outline" asChild>
               <Link href="/admin/dashboard" className="gap-2">

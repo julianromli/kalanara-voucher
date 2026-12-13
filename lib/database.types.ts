@@ -1332,6 +1332,18 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      hard_delete_voucher: {
+        Args: {
+          target_voucher_id: string;
+        };
+        Returns: {
+          success: boolean;
+          message: string;
+          detached_order_count: number;
+          deleted_review_count: number;
+          deleted_voucher_count: number;
+        }[];
+      };
       hard_delete_orders: {
         Args: {
           order_ids?: string[] | null;

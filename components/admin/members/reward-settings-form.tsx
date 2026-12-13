@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Gift, RotateCcw } from "lucide-react";
 import {
   AlertDialog,
@@ -32,6 +33,7 @@ interface RewardSettingsFormProps {
 }
 
 export function RewardSettingsForm({ initialRows, loadError }: RewardSettingsFormProps) {
+  const router = useRouter();
   const { showToast } = useToast();
   const [rows, setRows] = useState(initialRows);
   const [saved, setSaved] = useState(initialRows);
@@ -145,7 +147,7 @@ export function RewardSettingsForm({ initialRows, loadError }: RewardSettingsFor
     return (
       <div className="rounded-xl border p-4 text-sm text-destructive">
         <p>Reward gagal dimuat. Tombol simpan dimatiin biar reward lama nggak ketimpa.</p>
-        <Button type="button" variant="outline" className="mt-3" onClick={() => window.location.reload()}>
+        <Button type="button" variant="outline" className="mt-3" onClick={() => router.refresh()}>
           <RotateCcw className="size-4" />
           Coba lagi
         </Button>

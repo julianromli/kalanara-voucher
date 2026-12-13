@@ -5,6 +5,7 @@ import {
   logAdminAudit,
   requireAdminPermission,
 } from "@/lib/auth/admin-rbac-server";
+import { tryAppUrl } from "@/lib/app-url";
 import { getAdminClient } from "@/lib/supabase/admin";
 import type { Admin, AdminRole } from "@/lib/database.types";
 
@@ -262,13 +263,13 @@ export async function updateAdminUserProfile(
 }
 
 function buildAdminInviteRedirectUrl() {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  const origin = tryAppUrl();
 
-  if (!appUrl) {
+  if (!origin) {
     throw new Error("NEXT_PUBLIC_APP_URL belum dikonfigurasi untuk link undangan admin.");
   }
 
-  return `${appUrl.replace(/\/$/, "")}/auth/callback`;
+  return `${origin}/auth/callback`;
 }
 
 function getAdminUserCreationErrorMessage(message?: string) {
@@ -399,64 +400,4 @@ export async function updateAdminUserRole(
   });
 
   return data;
-}
-
-export async function deactivateAdminUser(id: string): Promise<Admin | null> {
-  const access = await requireAdminPermission(AdminPermission.USERS_MANAGE);
-
-  const supabase = getAdminClient();
-
-  const { data: existingAdmin, error: existingAdminError } = await supabase
-    .from("admins")
-    .select("*")
-    .eq("id", id)
-    .single();
-
-  if (existingAdminError || !existingAdmin) {
-    console.error("Error loading admin user for deactivation:", existingAdminError);
-    return null;
-  }
-
-  if (access.userId === id) {
-    logAdminLifecycleDenied(access, "admin_user.deactivate_denied", id, "self_deactivation_blocked");
-    return null;
-  }
-
-  if (existingAdmin.role === "SUPER_ADMIN") {
-    const superAdminCount = await getSuperAdminCount();
-
-    if (superAdminCount === 1) {
-      logAdminLifecycleDenied(
-        access,
-        "admin_user.deactivate_denied",
-        id,
-        "last_super_admin_must_remain"
-      );
-      return null;
-    }
-  }
-
-  const { error } = await supabase
-    .from("admins")
-    .delete()
-    .eq("id", id);
-
-  if (error) {
-    console.error("Error deactivating admin user:", error);
-    return null;
-  }
-
-  const { error: authError } = await supabase.auth.admin.deleteUser(id);
-
-  if (authError) {
-    console.error("Error removing auth user during admin deactivation:", authError);
-  }
-
-  logAdminAudit(access, {
-    action: "admin_user.deactivate",
-    target: existingAdmin.id,
-    details: { previousRole: existingAdmin.role },
-  });
-
-  return existingAdmin;
 }

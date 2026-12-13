@@ -5,15 +5,15 @@
 
 import "server-only";
 
-import {
-  getOrderItemsByOrderId,
-} from "@/lib/actions/orders";
+import { getOrderItemsByOrderId } from "@/lib/payment/order-reads";
 import {
   updateOrderVoucherId,
 } from "@/lib/payment/order-writes";
 import {
+  createVoucherExpiryLoader,
   createVoucherForPaidOrder,
   createVoucherForPaidOrderItem,
+  type VoucherExpiryLoader,
 } from "@/lib/payment/voucher-writes";
 import {
   claimVoucherDeliveries,
@@ -85,7 +85,8 @@ function validateVoucherSource(
 
 async function createVoucherForOrderItem(
   order: OrderWithService,
-  item: OrderItemWithService
+  item: OrderItemWithService,
+  loadExpiryDate: VoucherExpiryLoader
 ): Promise<Voucher | null> {
   if (item.voucher_id && item.vouchers) {
     return item.vouchers;
@@ -96,7 +97,7 @@ async function createVoucherForOrderItem(
     throw new Error(validationError);
   }
 
-  const voucher = await createVoucherForPaidOrderItem(order.id, item.id);
+  const voucher = await createVoucherForPaidOrderItem(order, item, loadExpiryDate);
   if (!voucher) {
     throw new Error("Failed to create voucher in database");
   }
@@ -119,7 +120,7 @@ async function createSingleVoucher(
     };
   }
 
-  const voucher = await createVoucherForPaidOrder(order.id);
+  const voucher = await createVoucherForPaidOrder(order);
   if (!voucher) {
     return {
       result: {
@@ -292,8 +293,9 @@ export async function createVoucherOnPaymentSuccess(
   try {
     const orderItems = await getOrderItemsByOrderId(order.id);
     if (orderItems.length > 0) {
+      const loadExpiryDate = createVoucherExpiryLoader();
       const createdVouchers = await Promise.all(
-        orderItems.map((item) => createVoucherForOrderItem(order, item))
+        orderItems.map((item) => createVoucherForOrderItem(order, item, loadExpiryDate))
       );
       const firstVoucher = createdVouchers.find(Boolean);
 

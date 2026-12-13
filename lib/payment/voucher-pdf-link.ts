@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { appUrl } from "@/lib/app-url";
 
 // Bump the version to invalidate every download link sent so far.
 const LINK_SIGNATURE_VERSION = "voucher-pdf-v1";
@@ -14,16 +15,6 @@ function getLinkSecret(): string {
   }
 
   return secret;
-}
-
-export function getAppUrl(): string {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
-
-  if (!appUrl) {
-    throw new Error("Missing required environment variable: NEXT_PUBLIC_APP_URL");
-  }
-
-  return appUrl.replace(/\/+$/, "");
 }
 
 export function normalizeVoucherCode(code: string): string {
@@ -50,7 +41,7 @@ export function isValidVoucherPdfSignature(code: string, signature: string): boo
  */
 export function buildVoucherPdfUrl(code: string): string {
   const normalizedCode = normalizeVoucherCode(code);
-  const url = new URL("/api/vouchers/pdf", getAppUrl());
+  const url = new URL("/api/vouchers/pdf", appUrl());
   url.searchParams.set("code", normalizedCode);
   url.searchParams.set("sig", signVoucherPdfCode(normalizedCode));
   return url.toString();
