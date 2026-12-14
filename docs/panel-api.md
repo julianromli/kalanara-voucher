@@ -1,0 +1,297 @@
+# Panel API (voucher side)
+
+The cashier panel (panel.kalanaraspa.com, Cloudflare Worker) reads and writes
+voucher member data through these endpoints on voucher.kalanaraspa.com. The
+panel never gets a Supabase key. The voucher server holds the database access
+and exposes only the member operations below.
+
+- Base URL: `https://voucher.kalanaraspa.com/api/panel`
+- Body: JSON, at most 32 KB.
+- Every request is signed (HMAC-SHA256). Every write also needs an `Idempotency-Key`.
+- Code: `lib/panel/*`, `app/api/panel/**`, migration `lib/supabase/migrations/043_panel_stamp_receipts.sql`.
+
+## Environment variables
+
+### Voucher (Vercel)
+
+| Name | Example | Notes |
+|---|---|---|
+| `PANEL_API_KEYS` | `[{"id":"panel-live-2026-12","secret":"<64 hex>","scope":"full"},{"id":"panel-staging-2026-12","secret":"<64 hex>","scope":"staging"}]` | JSON list. `id`: 1-40 chars `[A-Za-z0-9_.-]`. `secret`: at least 32 chars (use `openssl rand -hex 32`). `scope`: `full` or `staging`. Unset or malformed: every request gets 503 `service_unavailable`. |
+| `PANEL_ACTOR_ID` | `8f0c...` (uuid) | Written to the `*_by` columns (stamps, claims, birthday, voids, new members). Not a real admin login. Unset: writes get 503. Generate once with `uuidgen` and never change it. |
+| `PANEL_STAGING_TEST_HP` | `081299990000` | The one member a `staging` key may write to. Normalized like every member phone. Unset: staging keys cannot write at all. |
+
+### Panel (Cloudflare Worker secrets)
+
+| Name | Notes |
+|---|---|
+| `VOUCHER_PANEL_URL` | `https://voucher.kalanaraspa.com` (a plain var is fine) |
+| `VOUCHER_PANEL_KEY_ID` | the `id` of this worker's key |
+| `VOUCHER_PANEL_SECRET` | the `secret` of this worker's key (`npx wrangler secret put VOUCHER_PANEL_SECRET`) |
+
+Live uses the `full` key. Staging (`--env staging`) uses the `staging` key.
+The old `VOUCHER_SB_URL`, `VOUCHER_SB_KEY` and `VOUCHER_ADMIN_ID` are not used.
+`VOUCHER_TEST_HP` can stay as a second guard in the panel; the voucher enforces
+the same rule with `PANEL_STAGING_TEST_HP`.
+
+## Signing
+
+Headers on every request:
+
+| Header | Value |
+|---|---|
+| `X-Panel-Key-Id` | key id |
+| `X-Panel-Timestamp` | unix time in seconds; more than 60 s off the voucher clock is rejected |
+| `X-Panel-Signature` | lowercase hex HMAC-SHA256 of the string below, with the key secret |
+| `Idempotency-Key` | writes only (POST and PATCH except lookup and list). 1-120 chars `[A-Za-z0-9_.:-]` |
+| `Content-Type` | `application/json` when there is a body |
+
+String to sign (lines joined by `\n`, no trailing newline):
+
+```
+<timestamp>
+<METHOD in upper case>
+<path and query, e.g. /api/panel/members/lookup>
+<sha256 of the exact body bytes, lowercase hex; sha256 of "" for GET>
+```
+
+Sign the exact string you send as the body. Do not re-serialize it after signing.
+
+A bad key id, bad signature, stale timestamp or changed body all get the same
+answer: 401 `{ "ok": false, "code": "unauthorized", "message": "Permintaan panel tidak sah." }`.
+
+### Worker example (WebCrypto)
+
+```js
+const enc = new TextEncoder();
+
+function hex(buffer) {
+  return [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function sha256Hex(text) {
+  return hex(await crypto.subtle.digest("SHA-256", enc.encode(text)));
+}
+
+async function hmacHex(secret, text) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  return hex(await crypto.subtle.sign("HMAC", key, enc.encode(text)));
+}
+
+// voucherApi(env, "POST", "/api/panel/members/lookup", { phone })
+// voucherApi(env, "POST", `/api/panel/members/${id}/stamps`, body, { idempotencyKey: `nota-${notaId}-stamp` })
+export async function voucherApi(env, method, path, payload, { idempotencyKey } = {}) {
+  const body = payload === undefined ? "" : JSON.stringify(payload);
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = await hmacHex(
+    env.VOUCHER_PANEL_SECRET,
+    [timestamp, method, path, await sha256Hex(body)].join("\n")
+  );
+  const headers = {
+    "X-Panel-Key-Id": env.VOUCHER_PANEL_KEY_ID,
+    "X-Panel-Timestamp": timestamp,
+    "X-Panel-Signature": signature,
+  };
+  if (body) headers["Content-Type"] = "application/json";
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+
+  const response = await fetch(env.VOUCHER_PANEL_URL + path, {
+    method,
+    headers,
+    body: method === "GET" ? undefined : body,
+  });
+  // Always JSON: { ok: true, data } or { ok: false, code, message, data? }
+  return { status: response.status, ...(await response.json()) };
+}
+```
+
+Never log the secret, the signature input or member phones on the panel side.
+
+## Response shape
+
+```json
+{ "ok": true, "data": { ... } }
+{ "ok": false, "code": "reward_changed", "message": "Hadiah sudah diganti. ...", "data": { "rewardName": "..." } }
+```
+
+Branch on `code`, show `message` to the cashier. `data` on errors is optional
+and documented per endpoint. A 500 never contains database text.
+
+## Actor and roles
+
+Every write body carries the cashier:
+
+```json
+{ "actor": { "name": "Sari", "role": "kasir" }, ... }
+```
+
+- `name`: 1-60 chars. `role`: 1-20 chars `[a-z_]`, lower-cased.
+- `owner` and `admin` count as admin. Anything else (`kasir`, ...) does not.
+- The database records `PANEL_ACTOR_ID` as the actor. The cashier's name and
+  role go to the server audit log, and to profile and stamp-correction audits as
+  `panel:<name>` / `panel:<role>`.
+- The voucher trusts `actor.role` because the request is signed by the panel.
+  A panel bug or a leaked panel secret can therefore claim admin. Keep the
+  secret in Worker secrets only, and rotate it if in doubt.
+
+## Idempotency
+
+- Writes need `Idempotency-Key`. Use one key per user action, for example
+  `nota-<notaId>-stamp`, `nota-<notaId>-batal`, `claim-<memberId>-<milestone>-<date>`.
+- A retry with the same key and the same body gets the first answer again with
+  header `Idempotent-Replayed: true`. The same key with another body gets 409
+  `idempotency_key_reused`.
+- This replay cache is per server instance and lasts 10 minutes. The durable
+  guarantees come from the database: `receiptKey` for stamps (forever), and the
+  unique rules for claims (`reward_already_claimed`), birthday
+  (`birthday_already_redeemed`), registration (`member_exists`) and voids
+  (`already_voided`).
+
+## Staging scope
+
+A `staging` key may read every member, but it may write only to the member
+whose phone is `PANEL_STAGING_TEST_HP`. Registering or changing a phone is
+allowed only when the new phone is that number too. Anything else gets 403
+`staging_write_forbidden`. This is enforced by the voucher server, not by the panel.
+
+## Endpoints
+
+`{id}` is a member, stamp or claim uuid. Bad ids or bodies get 400 `invalid_request`.
+Member objects (`member` below) are the voucher member summary:
+
+```json
+{
+  "id": "uuid", "name": "Rina", "phone": "6281234567890", "birthDate": "1990-05-01",
+  "waConsent": true, "memberCode": "KSP123", "source": "cashier", "createdAt": "...",
+  "cardUrl": "https://voucher.kalanaraspa.com/m/<token>",
+  "stampCount": 3, "baseTier": 0, "effectiveTier": 0, "cycleStart": "2026-01-01",
+  "rolledCycles": 0, "tierBefore": null, "resetOn": "2027-01-01",
+  "birthday": { "eligible": false, "redeemed": false, "occurrence": "...", "windowStart": "...", "windowEnd": "...", "birthdayYear": 2027 },
+  "lastTreatment": null,
+  "rewards": [ { "milestone": 5, "name": "...", ... } ],
+  "stamps": [ { "id": "uuid", ... } ],
+  "claims": [ { "id": "uuid", ... } ],
+  "birthdayRedemptions": [ ... ]
+}
+```
+
+Phones are stored as `62...`. Send any common form (`0812...`, `+62 812...`, `62812...`).
+
+### Reads (no Idempotency-Key, no actor)
+
+| Panel function | Request | `data` |
+|---|---|---|
+| `vcLayanan` | `GET /services` | `{ services: [{ id, name, duration }] }` (active only) |
+| `memberCek`, `statusCustomer` | `POST /members/lookup` `{ phone }` | `{ found: false }` or `{ found: true, member }`. Errors: `invalid_phone` |
+| `memberDetail` | `GET /members/{id}` | `{ member, receipts: [{ receiptKey, stampIds, createdAt }] }` (last 100). Errors: `member_not_found` |
+| `memberList` | `POST /members/list` `{ q?, page?, pageSize? (max 50, default 50), tier? "all"/"0".."3" }` | `{ members: [{ id, name, phone, effectiveTier, stampCount, lastVisitAt, createdAt, nextMilestone, nextRewardName, waConsent }], page, pageSize, total, totalPages }` |
+| `memberDash` | `GET /members/dashboard` | `{ levels: { total, byTier: { "0".."3": n } }, followUp: { nearReward: [...], frequent: [...] }, today: { stamps, claims, newMembers, newMemberList: [{ id, name, phone, source, createdAt }] } }` |
+
+### Writes (Idempotency-Key and actor required)
+
+| Panel function | Request | `data` on success | Error codes |
+|---|---|---|---|
+| `memberDaftar` | `POST /members` `{ name (1-40), phone, birthDate "YYYY-MM-DD", waConsent, actor }` | `{ memberId, member }` | `invalid_phone`, `member_exists` (`data.memberId`), `staging_write_forbidden` |
+| `memberUbah` | `PATCH /members/{id}` `{ name, phone, birthDate, waConsent, actor }` (full profile) | `{ status: "ok"/"unchanged", fields, member }` | `member_not_found`, `phone_taken`, `invalid_phone`, `staging_write_forbidden` |
+| `vcStampNota` | `POST /members/{id}/stamps` `{ serviceId, count (1-30), receiptKey, actor }` | `{ receiptKey, requested, added, capped, stampIds, count, tierBefore, tierAfter, openedRewards, resetOn, replayed, member }` | `invalid_service`, `receipt_conflict`, `member_not_found` |
+| `memberTukar` | `POST /members/{id}/rewards/claim` `{ milestone (5,10,...,30), expectedName, serviceName?, actor }` | `{ claimId, rewardName, member }` | `reward_not_reached`, `reward_not_configured`, `reward_changed` (`data.rewardName`), `reward_already_claimed` |
+| `memberUltah` | `POST /members/{id}/birthday/redeem` `{ serviceName?, actor }` | `{ redemptionId, birthdayYear, member }` | `birthday_not_in_window`, `birthday_already_redeemed` |
+| `memberBatal` (stamp) | `POST /stamps/{id}/void` `{ reason?, confirmClaimed?, actor }` admin only | `{ stampId, via: "void"/"correction", member }` | `admin_required`, `stamp_not_found`, `already_voided`, `correction_reason_required`, `needs_confirm_claimed` (`data.claims`) |
+| `memberBatal` (claim) | `POST /claims/{id}/void` `{ actor }` admin only | `{ claimId, member }` | `admin_required`, `claim_not_found`, `claim_void_window_passed` |
+| `vcBatalNota` | `POST /receipts/void` `{ receiptKey, reason?, confirmClaimed?, actor }` | `{ receiptKey, memberId, stamps: [{ stampId, status: "ok"/"already_voided", via }] }` | `receipt_not_found`, `admin_required`, `correction_reason_required`, `needs_confirm_claimed` (`data` has `failedStampId`, `voided`, `claims`) |
+
+Notes:
+
+- **Stamps from a receipt.** Send the whole receipt in one call: `count` =
+  floor(normal price before discount / 250000). All stamps land in one database
+  transaction, or none do. `receiptKey` is the panel's nota id. Sending it again
+  returns the stored result with `replayed: true` and adds nothing, so the panel
+  can retry freely. The same key for another member is `receipt_conflict`. At the
+  30-stamp cap the call still succeeds with `capped: true` and `added` lower than
+  `requested` (can be 0). `serviceId` must be an active voucher service (see `GET /services`).
+  There is no same-day prompt: the panel's stamps always confirm.
+- **Voids.** Inside 5 minutes of the stamp or claim, the normal void runs.
+  After 5 minutes (or when a claimed reward depends on the stamp), a stamp void
+  becomes a correction: admin only, `reason` (1-200 chars) required, and
+  `confirmClaimed: true` to go ahead when claimed rewards stay recorded
+  (`needs_confirm_claimed` lists them). The correction is recorded in the
+  voucher's stamp audit with `panel:<name>`.
+- **Claim voids** only work inside 5 minutes. The voucher has no claim
+  correction, so later ones get `claim_void_window_passed`; fix those in the
+  voucher admin.
+- **Cancelled receipt.** `/receipts/void` voids the receipt's stamps newest
+  first. Inside 5 minutes any cashier may do it. After that it needs an admin
+  and a reason. If it stops halfway, `data.voided` lists what was done; sending
+  it again finishes the rest (already voided stamps count as done). It is
+  not a database transaction across stamps.
+- **Not supported:** "tandai hadiah lama" (marking an old reward as claimed). Do it in the voucher admin.
+
+## Error codes
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `unauthorized` | 401 | bad key id, signature or timestamp |
+| `service_unavailable` | 503 | voucher env not configured |
+| `rate_limited` | 429 | too many requests |
+| `payload_too_large` | 413 | body over 32 KB |
+| `invalid_request` | 400 | body, id or actor invalid |
+| `invalid_phone` | 400 | not an Indonesian mobile number |
+| `idempotency_key_required` | 400 | write without a valid Idempotency-Key |
+| `idempotency_key_reused` | 409 | same key, different request |
+| `admin_required` | 403 | actor role is not owner/admin |
+| `staging_write_forbidden` | 403 | staging key writing outside the test member |
+| `member_not_found` / `stamp_not_found` / `claim_not_found` / `receipt_not_found` | 404 | |
+| `member_exists` | 409 | phone already a member (`data.memberId`) |
+| `phone_taken` | 409 | new phone belongs to another member |
+| `invalid_service` | 422 | service missing or inactive |
+| `receipt_conflict` | 409 | receiptKey used for another member |
+| `reward_not_reached` / `reward_not_configured` / `reward_changed` / `reward_already_claimed` | 409 | |
+| `birthday_not_in_window` / `birthday_already_redeemed` | 409 | |
+| `already_voided` | 409 | |
+| `correction_reason_required` | 422 | void after 5 minutes without a reason |
+| `needs_confirm_claimed` | 409 | resend with `confirmClaimed: true` |
+| `claim_void_window_passed` | 409 | claim older than 5 minutes |
+| `server_error` | 500 | retry; details are only in the voucher logs |
+
+## Rate limits
+
+- In the app (per server instance, a backstop only): 120 requests a minute per
+  key id, 300 a minute per IP.
+- Real limit: add a Vercel Firewall rule (Project > Firewall > Add rule), not
+  created by this PR:
+  - If: request path starts with `/api/panel/`
+  - Then: Rate limit, fixed window 60 s, 120 requests, keyed by IP; action Deny (429).
+  - Cloudflare Workers egress from many IPs, so the per-IP rule mainly stops floods; keep it generous.
+
+## Logging
+
+Each panel request writes one `[Admin Audit]` line (same format as the voucher
+admin): `actorId` = `PANEL_ACTOR_ID`, `actorEmail` = `panel:<cashier name>`
+(or `panel:<key id>` on reads), `actorRole` = `panel:<role>`, `action`
+(`panel.*`), `target`, and `details` with key id, scope and result code.
+Member phones appear only as the last 3 digits (`…890`). Member names are never
+logged. Failures log `[Panel API] handler failed` with the database error code only.
+
+## Key rotation
+
+1. Generate a new secret: `openssl rand -hex 32`.
+2. Vercel: add a new entry with a new `id` to `PANEL_API_KEYS` (keep the old
+   one), redeploy.
+3. Panel: `npx wrangler secret put VOUCHER_PANEL_KEY_ID` and
+   `npx wrangler secret put VOUCHER_PANEL_SECRET` (add `--env staging` for staging).
+4. Check a request works, then remove the old entry from `PANEL_API_KEYS` and redeploy.
+
+To cut the panel off at once: remove its entry from `PANEL_API_KEYS` and redeploy.
+
+## Local tests
+
+- `bunx vitest run app/api/panel lib/panel-stamp-receipts-migration.test.ts`:
+  every endpoint through its route handler, with the Supabase client faked.
+- `scripts/test-panel-migration-local.sh`: applies all migrations to a
+  throwaway local Postgres (Supabase roles stubbed) and runs
+  `test/sql/panel-stamp-receipts.test.sql` against migration 043.

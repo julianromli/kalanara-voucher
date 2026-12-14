@@ -32,7 +32,7 @@ type MemberListDbRow = {
   wa_consent: boolean;
 };
 
-function toMemberListRow(row: MemberListDbRow): MemberListRow {
+export function toMemberListRow(row: MemberListDbRow): MemberListRow {
   return {
     id: row.id,
     name: row.name,
