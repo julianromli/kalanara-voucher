@@ -1515,6 +1515,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      panel_member_dashboard: {
+        Args: { p_near_limit: number; p_frequent_limit: number; p_new_member_limit: number };
+        Returns: Json;
+      };
       panel_add_stamps: {
         Args: {
           p_member_id: string;

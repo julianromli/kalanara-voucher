@@ -24,6 +24,9 @@ BEGIN
   ASSERT has_function_privilege('service_role', 'public.panel_add_stamps(uuid, uuid, uuid, integer, text)', 'EXECUTE'), 'service_role cannot execute';
   ASSERT NOT has_table_privilege('anon', 'public.panel_stamp_receipts', 'SELECT'), 'anon can read receipts';
   ASSERT NOT has_table_privilege('authenticated', 'public.panel_stamp_receipts', 'SELECT'), 'authenticated can read receipts';
+  ASSERT NOT has_table_privilege('anon', 'public.panel_stamp_receipts', 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'), 'anon can write receipts';
+  ASSERT NOT has_table_privilege('authenticated', 'public.panel_stamp_receipts', 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'), 'authenticated can write receipts';
+  ASSERT NOT has_table_privilege('public', 'public.panel_stamp_receipts', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'), 'PUBLIC has receipt privileges';
   ASSERT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.panel_stamp_receipts'::regclass), 'RLS off';
   ASSERT (SELECT NOT prosecdef FROM pg_proc WHERE oid = 'public.panel_add_stamps(uuid, uuid, uuid, integer, text)'::regprocedure), 'not SECURITY INVOKER';
   ASSERT (SELECT proconfig = ARRAY['search_path=""'] FROM pg_proc WHERE oid = 'public.panel_add_stamps(uuid, uuid, uuid, integer, text)'::regprocedure), 'search_path not empty';

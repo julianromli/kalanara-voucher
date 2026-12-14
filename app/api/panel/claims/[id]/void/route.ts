@@ -12,12 +12,12 @@ import { panelFail, panelOk, panelRoute, throwDbError } from "@/lib/panel/route"
 
 const bodySchema = z.object({});
 
-// Admin only, inside 5 minutes. The voucher has no claim correction, so an
+// Admin key only, inside 5 minutes. The voucher has no claim correction, so an
 // older claim is refused with claim_void_window_passed.
 export const POST = panelRoute({ action: "panel.claim_void", write: true }, async (context) => {
   const id = panelIdSchema.safeParse(context.params.id);
   if (!id.success || !parseBody(bodySchema, context.body)) return panelFail("invalid_request");
-  if (!context.actor?.isAdmin) return panelFail("admin_required", undefined, { target: id.data });
+  if (!context.isAdmin) return panelFail("admin_required", undefined, { target: id.data });
 
   const supabase = getAdminClient();
   const { data: claim, error } = await supabase

@@ -29,3 +29,29 @@ describe("panel stamp receipts migration contract", () => {
     expect(sql).not.toMatch(/INSERT INTO public\.member_stamps/i);
   });
 });
+
+const sql044 = readFileSync(
+  join(process.cwd(), "lib/supabase/migrations/044_panel_dashboard_and_service_check.sql"),
+  "utf8"
+);
+const dashboardSignature = "public.panel_member_dashboard(integer, integer, integer)";
+
+describe("panel dashboard and service check migration contract", () => {
+  test("the dashboard runs as the caller, read only, service_role only", () => {
+    expect(sql044).toMatch(/STABLE\s+SECURITY INVOKER\s+SET search_path = ''/);
+    expect(sql044).not.toMatch(/SECURITY DEFINER/);
+    expect(sql044).toContain(`REVOKE ALL ON FUNCTION ${dashboardSignature}
+  FROM PUBLIC, anon, authenticated;`);
+    expect(sql044).toContain(`GRANT EXECUTE ON FUNCTION ${dashboardSignature}
+  TO service_role;`);
+  });
+
+  test("panel_add_stamps checks the service before the first member_add_stamp", () => {
+    const serviceCheck = sql044.indexOf("FROM public.services WHERE id = p_service_id AND is_active = true");
+    const firstStamp = sql044.indexOf("public.member_add_stamp(p_member_id, p_service_id, p_actor_id, true)");
+    expect(serviceCheck).toBeGreaterThan(0);
+    expect(serviceCheck).toBeLessThan(firstStamp);
+    expect(sql044).toContain(`REVOKE ALL ON FUNCTION ${signature}
+  FROM PUBLIC, anon, authenticated;`);
+  });
+});

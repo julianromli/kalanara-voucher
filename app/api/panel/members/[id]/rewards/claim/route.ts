@@ -3,6 +3,7 @@ import { getAdminClient } from "@/lib/supabase/admin";
 import {
   asRecord,
   guardMemberWrite,
+  isRecentPanelWrite,
   loadPanelMember,
   panelIdSchema,
   panelServiceNameSchema,
@@ -46,6 +47,33 @@ export const POST = panelRoute({ action: "panel.reward_claim", write: true }, as
   const result = asRecord(data);
   const status = textValue(result?.status) ?? "";
 
+  if (status === "already_claimed") {
+    const { data: existing, error: lookupError } = await getAdminClient()
+      .from("member_reward_claims")
+      .select("id, reward_name, service_name, claimed_by, claimed_at")
+      .eq("member_id", id.data)
+      .eq("milestone", input.milestone)
+      .order("claimed_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (lookupError) throwDbError(lookupError);
+    if (
+      existing &&
+      existing.reward_name === input.expectedName &&
+      isRecentPanelWrite(
+        context,
+        { by: existing.claimed_by, at: existing.claimed_at, serviceName: existing.service_name },
+        input.serviceName
+      )
+    ) {
+      const member = await loadPanelMember(id.data);
+      return panelOk(
+        { claimId: existing.id, rewardName: existing.reward_name, replayed: true, member },
+        { ...audit, details: { ...audit.details, claimId: existing.id, replayed: true } }
+      );
+    }
+  }
+
   if (FAILURES[status]) {
     const rewardName = textValue(result?.reward_name);
     return panelFail(FAILURES[status], rewardName ? { rewardName } : undefined, audit);
@@ -54,7 +82,7 @@ export const POST = panelRoute({ action: "panel.reward_claim", write: true }, as
 
   const member = await loadPanelMember(id.data);
   return panelOk(
-    { claimId: textValue(result?.claim_id), rewardName: textValue(result?.reward_name), member },
+    { claimId: textValue(result?.claim_id), rewardName: textValue(result?.reward_name), replayed: false, member },
     { ...audit, details: { ...audit.details, claimId: result?.claim_id } }
   );
 });

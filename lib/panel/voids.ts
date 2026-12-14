@@ -35,7 +35,7 @@ export async function voidPanelStamp(
   if (status === "not_found") return { done: false, stampId, code: "stamp_not_found" };
   if (status !== "too_late" && status !== "reward_claimed") throwDbError({ code: `status:${status}` });
 
-  if (!context.actor?.isAdmin) return { done: false, stampId, code: "admin_required" };
+  if (!context.isAdmin) return { done: false, stampId, code: "admin_required" };
   if (!input.reason) return { done: false, stampId, code: "correction_reason_required" };
 
   const correction = await supabase.rpc("member_correct_void_stamp", {
