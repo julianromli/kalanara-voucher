@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { Clock } from "lucide-react";
 import { useCountdown, type CountdownParts } from "@/hooks/use-countdown";
 import { cn } from "@/lib/utils";
@@ -18,23 +19,24 @@ interface PromoCountdownProps {
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
+const DAY_FORMAT = new Intl.DateTimeFormat("id-ID", {
+  timeZone: "Asia/Jakarta",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+const TIME_FORMAT = new Intl.DateTimeFormat("id-ID", {
+  timeZone: "Asia/Jakarta",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
 /** "15 Desember 2026, 23.59 WIB": the deadline in words for every variant. */
 export function formatPromoDeadline(endAt: string): string {
   const date = new Date(endAt);
-  const day = new Intl.DateTimeFormat("id-ID", {
-    timeZone: "Asia/Jakarta",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(date);
-  const time = new Intl.DateTimeFormat("id-ID", {
-    timeZone: "Asia/Jakarta",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  })
-    .format(date)
-    .replace(":", ".");
+  const day = DAY_FORMAT.format(date);
+  const time = TIME_FORMAT.format(date).replace(":", ".");
   return `${day}, ${time} WIB`;
 }
 
@@ -58,10 +60,10 @@ const UNITS = [
  */
 export function PromoCountdown({ endAt, variant, className }: PromoCountdownProps) {
   const { parts, ended, msSinceEnd } = useCountdown(endAt);
+  const deadline = useMemo(() => formatPromoDeadline(endAt), [endAt]);
 
   if (ended && msSinceEnd > ENDED_GRACE_MS) return null;
 
-  const deadline = formatPromoDeadline(endAt);
   const srText = ended
     ? "Promo berakhir."
     : `Harga promo berlaku sampai ${deadline}.`;

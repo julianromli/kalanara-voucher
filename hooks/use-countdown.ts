@@ -24,6 +24,7 @@ function subscribe(listener: () => void) {
     if (listeners.size === 0 && timer !== undefined) {
       clearInterval(timer);
       timer = undefined;
+      now = 0;
     }
   };
 }

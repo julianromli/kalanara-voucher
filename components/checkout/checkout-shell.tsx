@@ -63,7 +63,7 @@ export function CheckoutShell({
           <p className="mt-3 text-sm text-muted-foreground sm:text-base">
             {description}
           </p>
-          {notice ? <div className="mt-5">{notice}</div> : null}
+          {notice}
         </div>
         {children}
       </div>

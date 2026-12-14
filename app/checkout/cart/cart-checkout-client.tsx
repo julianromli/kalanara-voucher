@@ -269,7 +269,7 @@ function CartCheckoutFormView({
       description="Isi data kamu, lalu bayar sekali untuk semua voucher."
       announcementRef={announcementRef}
       notice={
-        promoEndAt ? <PromoCountdown endAt={promoEndAt} variant="notice" /> : null
+        promoEndAt ? <PromoCountdown endAt={promoEndAt} variant="notice" className="mt-5" /> : null
       }
     >
       <CheckoutFormLayout

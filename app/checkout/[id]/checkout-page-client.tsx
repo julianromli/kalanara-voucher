@@ -135,7 +135,7 @@ export function CheckoutPageClient({
       description="Isi data kamu, lalu lanjut ke pembayaran."
       announcementRef={announcementRef}
       notice={
-        promoEndAt ? <PromoCountdown endAt={promoEndAt} variant="notice" /> : null
+        promoEndAt ? <PromoCountdown endAt={promoEndAt} variant="notice" className="mt-5" /> : null
       }
     >
       <CheckoutFormLayout
