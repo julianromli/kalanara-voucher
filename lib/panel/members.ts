@@ -7,6 +7,7 @@ import { tryAppBaseUrl } from "@/lib/membership/urls";
 import { getAdminClient } from "@/lib/supabase/admin";
 import {
   maskPhoneTail,
+  PANEL_IDEMPOTENCY_TTL_MS,
   panelFail,
   throwDbError,
   type PanelContext,
@@ -112,4 +113,22 @@ export function claimList(value: unknown) {
     .map(asRecord)
     .filter((row): row is Record<string, unknown> => row !== null)
     .map((row) => ({ milestone: numberValue(row.milestone), rewardName: textValue(row.reward_name) }));
+}
+
+/**
+ * True when a claim or redemption row was written by the panel within the
+ * replay window. The replay cache lives in one server instance, so a retry
+ * that reaches another instance (or comes after a restart) sees the unique
+ * rule instead of its first answer. A matching recent panel row is that first
+ * answer, so the route returns it as success with replayed: true.
+ */
+export function isRecentPanelWrite(
+  context: PanelContext,
+  row: { by: string | null; at: string | null; serviceName: string | null },
+  serviceName: string | undefined
+): boolean {
+  if (row.by !== context.actorId || !row.at) return false;
+  const age = Date.now() - Date.parse(row.at);
+  if (!Number.isFinite(age) || age < 0 || age > PANEL_IDEMPOTENCY_TTL_MS) return false;
+  return (row.serviceName ?? "") === (serviceName?.trim() ?? "");
 }

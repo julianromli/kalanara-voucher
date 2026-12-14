@@ -13,7 +13,11 @@ import { z } from "zod";
 
 export const PANEL_MAX_SKEW_SECONDS = 60;
 
-export type PanelScope = "full" | "staging";
+// full     reads and cashier writes on every member
+// admin    everything full can do, plus voids and corrections (admin actions)
+// staging  reads; writes and admin actions only on the PANEL_STAGING_TEST_HP member
+export const PANEL_SCOPES = ["full", "admin", "staging"] as const;
+export type PanelScope = (typeof PANEL_SCOPES)[number];
 
 export interface PanelKey {
   id: string;
@@ -26,7 +30,7 @@ const keyListSchema = z
     z.object({
       id: z.string().regex(/^[A-Za-z0-9_.-]{1,40}$/),
       secret: z.string().min(32),
-      scope: z.enum(["full", "staging"]),
+      scope: z.enum(PANEL_SCOPES),
     })
   )
   .min(1);
@@ -42,6 +46,15 @@ export function loadPanelKeys(raw: string | undefined = process.env.PANEL_API_KE
   } catch {
     return null;
   }
+}
+
+/**
+ * Admin authority comes only from the signing key, never from the request
+ * body. A staging key may run admin actions because every staging write is
+ * already confined to the test member.
+ */
+export function keyGrantsAdmin(key: PanelKey): boolean {
+  return key.scope === "admin" || key.scope === "staging";
 }
 
 export function sha256Hex(body: string): string {

@@ -24,7 +24,7 @@ export const GET = panelRoute({ action: "panel.member_detail", write: false }, a
   if (!id.success) return panelFail("invalid_request");
 
   const member = await loadPanelMember(id.data);
-  if (!member) return panelFail("member_not_found");
+  if (!member) return panelFail("member_not_found", undefined, { target: id.data });
 
   const { data, error } = await getAdminClient()
     .from("panel_stamp_receipts")
@@ -41,7 +41,7 @@ export const GET = panelRoute({ action: "panel.member_detail", write: false }, a
       stampIds: row.stamp_ids,
       createdAt: row.created_at,
     })),
-  });
+  }, { target: id.data });
 });
 
 const updateSchema = z.object({

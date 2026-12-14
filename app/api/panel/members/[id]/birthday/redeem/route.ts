@@ -3,6 +3,7 @@ import { getAdminClient } from "@/lib/supabase/admin";
 import {
   asRecord,
   guardMemberWrite,
+  isRecentPanelWrite,
   loadPanelMember,
   numberValue,
   panelIdSchema,
@@ -34,7 +35,31 @@ export const POST = panelRoute({ action: "panel.birthday_redeem", write: true },
   const status = textValue(result?.status);
 
   if (status === "not_in_window") return panelFail("birthday_not_in_window", undefined, audit);
-  if (status === "already_redeemed") return panelFail("birthday_already_redeemed", undefined, audit);
+  if (status === "already_redeemed") {
+    const { data: existing, error: lookupError } = await getAdminClient()
+      .from("member_birthday_redemptions")
+      .select("id, birthday_year, service_name, redeemed_by, redeemed_at")
+      .eq("member_id", id.data)
+      .order("redeemed_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (lookupError) throwDbError(lookupError);
+    if (
+      existing &&
+      isRecentPanelWrite(
+        context,
+        { by: existing.redeemed_by, at: existing.redeemed_at, serviceName: existing.service_name },
+        input.serviceName
+      )
+    ) {
+      const member = await loadPanelMember(id.data);
+      return panelOk(
+        { redemptionId: existing.id, birthdayYear: existing.birthday_year, replayed: true, member },
+        { ...audit, details: { replayed: true } }
+      );
+    }
+    return panelFail("birthday_already_redeemed", undefined, audit);
+  }
   if (status !== "ok") throwDbError({ code: `status:${status}` });
 
   const member = await loadPanelMember(id.data);
@@ -42,6 +67,7 @@ export const POST = panelRoute({ action: "panel.birthday_redeem", write: true },
     {
       redemptionId: textValue(result?.redemption_id),
       birthdayYear: numberValue(result?.birthday_year),
+      replayed: false,
       member,
     },
     audit

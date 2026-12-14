@@ -17,8 +17,9 @@ const bodySchema = z.object({
 
 // Cancelled receipt (batal nota): void every stamp it gave, newest first.
 // Inside 5 minutes any cashier may do it; after that it is an admin
-// correction with a reason. Stamps already voided count as done, so a retry
-// after a partial failure finishes the job.
+// correction with a reason and an admin key. Stamps already voided count as
+// done, so a retry after a partial failure finishes the job; partial failures
+// are never replayed from the idempotency cache.
 export const POST = panelRoute({ action: "panel.receipt_void", write: true }, async (context) => {
   const input = parseBody(bodySchema, context.body);
   if (!input) return panelFail("invalid_request");
@@ -44,7 +45,10 @@ export const POST = panelRoute({ action: "panel.receipt_void", write: true }, as
       return panelFail(
         result.code,
         { receiptKey: input.receiptKey, failedStampId: stampId, voided: stamps, ...(result.data as object | undefined) },
-        { target: input.receiptKey, details: { memberId: receipt.member_id, voided: stamps.length } }
+        { target: input.receiptKey, details: { memberId: receipt.member_id, voided: stamps.length } },
+        // Resumable: the panel resends (maybe with a reason or confirmClaimed)
+        // under the same Idempotency-Key, so this answer is not replayed.
+        { replayable: false }
       );
     }
     stamps.push(result);

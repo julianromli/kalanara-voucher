@@ -49,10 +49,9 @@ export const POST = panelRoute({ action: "panel.member_register", write: true },
       .eq("phone", phone)
       .maybeSingle();
     if (lookupError) throwDbError(lookupError);
-    return panelFail("member_exists", existing ? { memberId: existing.id } : undefined, {
-      ...audit,
-      target: existing?.id,
-    });
+    // Another unique column (member_code, card_token) collided: not the phone.
+    if (!existing) throwDbError(error);
+    return panelFail("member_exists", { memberId: existing.id }, { ...audit, target: existing.id });
   }
 
   const member = await loadPanelMember(data.id);
