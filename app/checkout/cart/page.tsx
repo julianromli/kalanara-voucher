@@ -6,6 +6,7 @@ import {
   getScalevCheckoutConfig,
   getUnavailableScalevCheckoutConfig,
 } from "@/lib/scalev/checkout-config";
+import { getPromoCountdownEndAt } from "@/lib/promoCountdown";
 
 export default function CartCheckoutPage() {
   return (
@@ -19,12 +20,18 @@ async function ProviderCartCheckout() {
   // Opt into request time outside the catch below, so a prerender stops here
   // instead of logging the postponed connection() as a provider failure.
   await connection();
-  const initialPaymentConfig = await getScalevCheckoutConfig().catch((error) => {
-    console.error("[Scalev] Failed to preload cart checkout config:", error);
-    return getUnavailableScalevCheckoutConfig();
-  });
+  const [initialPaymentConfig, promoEndAt] = await Promise.all([
+    getScalevCheckoutConfig().catch((error) => {
+      console.error("[Scalev] Failed to preload cart checkout config:", error);
+      return getUnavailableScalevCheckoutConfig();
+    }),
+    getPromoCountdownEndAt(),
+  ]);
 
   return (
-    <CartCheckoutClient initialPaymentConfig={initialPaymentConfig} />
+    <CartCheckoutClient
+      initialPaymentConfig={initialPaymentConfig}
+      promoEndAt={promoEndAt}
+    />
   );
 }

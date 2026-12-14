@@ -81,7 +81,8 @@ describe("AnnouncementBar", () => {
       vi.advanceTimersByTime(3000);
     });
 
-    expect(screen.getByText("00:00:00")).toBeInTheDocument();
+    expect(screen.getByText("PROMO BERAKHIR")).toBeInTheDocument();
+    expect(screen.queryByText(/Promo me time/)).not.toBeInTheDocument();
     expect(clearIntervalSpy).toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
   });

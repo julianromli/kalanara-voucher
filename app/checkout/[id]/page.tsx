@@ -9,6 +9,7 @@ import {
 } from "@/lib/scalev/checkout-config";
 import type { Service } from "@/lib/types";
 import { toService } from "@/lib/publicServices";
+import { getPromoCountdownEndAt } from "@/lib/promoCountdown";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -31,15 +32,19 @@ export default async function CheckoutPage({ params }: PageProps) {
 }
 
 async function ProviderCheckout({ service }: { service: Service }) {
-  const initialPaymentConfig = await getScalevCheckoutConfig().catch((error) => {
-    console.error("[Scalev] Failed to preload single checkout config:", error);
-    return getUnavailableScalevCheckoutConfig();
-  });
+  const [initialPaymentConfig, promoEndAt] = await Promise.all([
+    getScalevCheckoutConfig().catch((error) => {
+      console.error("[Scalev] Failed to preload single checkout config:", error);
+      return getUnavailableScalevCheckoutConfig();
+    }),
+    getPromoCountdownEndAt(),
+  ]);
 
   return (
     <CheckoutPageClient
       service={service}
       initialPaymentConfig={initialPaymentConfig}
+      promoEndAt={promoEndAt}
     />
   );
 }

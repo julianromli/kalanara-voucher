@@ -43,6 +43,7 @@ import {
 import type { ScalevCheckoutConfig } from "@/lib/scalev/types";
 import { DeliveryMethod, SendTo } from "@/lib/types";
 import { type CartItem, useCartHydrated, useCartStore } from "@/store/cart-store";
+import { PromoCountdown } from "@/components/promo-countdown";
 
 interface CartRecipientForm {
   cartItemId: string;
@@ -65,6 +66,8 @@ interface CartCheckoutForm {
 
 interface CartCheckoutClientProps {
   initialPaymentConfig: ScalevCheckoutConfig;
+  /** Promo end time for the countdown notice; null hides it. */
+  promoEndAt?: string | null;
 }
 
 type CartForm = UseFormReturn<CartCheckoutForm>;
@@ -96,7 +99,10 @@ function copyRecipientFields(
   }
 }
 
-export function CartCheckoutClient({ initialPaymentConfig }: CartCheckoutClientProps) {
+export function CartCheckoutClient({
+  initialPaymentConfig,
+  promoEndAt,
+}: CartCheckoutClientProps) {
   // The saved cart loads after mount; until then show the checkout skeleton
   // rather than a flash of "Keranjang masih kosong".
   const isHydrated = useCartHydrated();
@@ -121,7 +127,12 @@ export function CartCheckoutClient({ initialPaymentConfig }: CartCheckoutClientP
     );
   }
 
-  return <CartCheckoutFormView initialPaymentConfig={initialPaymentConfig} />;
+  return (
+    <CartCheckoutFormView
+      initialPaymentConfig={initialPaymentConfig}
+      promoEndAt={promoEndAt}
+    />
+  );
 }
 
 function lineItemDefaults(item: CartItem): CartRecipientForm {
@@ -137,7 +148,10 @@ function lineItemDefaults(item: CartItem): CartRecipientForm {
   };
 }
 
-function CartCheckoutFormView({ initialPaymentConfig }: CartCheckoutClientProps) {
+function CartCheckoutFormView({
+  initialPaymentConfig,
+  promoEndAt,
+}: CartCheckoutClientProps) {
   const { showToast } = useToast();
   const { announcementRef, announce } = useScreenReaderAnnouncement();
   const items = useCartStore((state) => state.items);
@@ -254,6 +268,9 @@ function CartCheckoutFormView({ initialPaymentConfig }: CartCheckoutClientProps)
       title="Checkout Keranjang"
       description="Isi data kamu, lalu bayar sekali untuk semua voucher."
       announcementRef={announcementRef}
+      notice={
+        promoEndAt ? <PromoCountdown endAt={promoEndAt} variant="notice" className="mt-5" /> : null
+      }
     >
       <CheckoutFormLayout
         checkout={checkout}

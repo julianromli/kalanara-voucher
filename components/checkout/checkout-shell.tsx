@@ -17,6 +17,8 @@ interface CheckoutShellProps {
   description: string;
   /** Polite live region for screen reader announcements. */
   announcementRef: Ref<HTMLDivElement>;
+  /** Optional notice under the heading, such as the promo countdown. */
+  notice?: ReactNode;
   children: ReactNode;
 }
 
@@ -25,6 +27,7 @@ export function CheckoutShell({
   title,
   description,
   announcementRef,
+  notice,
   children,
 }: CheckoutShellProps) {
   const router = useRouter();
@@ -60,6 +63,7 @@ export function CheckoutShell({
           <p className="mt-3 text-sm text-muted-foreground sm:text-base">
             {description}
           </p>
+          {notice}
         </div>
         {children}
       </div>

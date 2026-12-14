@@ -10,6 +10,8 @@ import { TrackViewContent } from "@/components/track-view-content";
 import { getPublicServiceById, toService } from "@/lib/publicServices";
 import type { Service } from "@/lib/types";
 import { splitServiceDescription } from "@/lib/utils/serviceDisplay";
+import { PromoCountdown } from "@/components/promo-countdown";
+import { getPromoCountdownEndAt } from "@/lib/promoCountdown";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -45,7 +47,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function VoucherDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const service = await getVoucherService(id);
+  const [service, promoEndAt] = await Promise.all([
+    getVoucherService(id),
+    getPromoCountdownEndAt(),
+  ]);
 
   if (!service) {
     notFound();
@@ -142,6 +147,9 @@ export default async function VoucherDetailPage({ params }: PageProps) {
               </div>
             </div>
 
+            {promoEndAt ? (
+              <PromoCountdown endAt={promoEndAt} variant="notice" className="mb-4" />
+            ) : null}
             <div className="mt-auto bg-card p-5 sm:p-6 rounded-2xl border border-border shadow-spa">
               <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
                 <div>
