@@ -132,8 +132,10 @@ export function PromoCountdown({ endAt, variant, className }: PromoCountdownProp
             "Promo berakhir"
           ) : (
             <>
-              Promo berakhir dalam{" "}
-              <span className="font-semibold tabular-nums">{formatClock(parts)}</span>
+              Berakhir dalam{" "}
+              <span className="whitespace-nowrap font-semibold tabular-nums">
+                {formatClock(parts)}
+              </span>
             </>
           )}
         </span>
