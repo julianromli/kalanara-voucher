@@ -1327,6 +1327,47 @@ export type Database = {
           }
         ];
       };
+      panel_stamp_receipts: {
+        Row: {
+          receipt_key: string;
+          member_id: string;
+          service_id: string | null;
+          requested_count: number;
+          stamp_ids: string[];
+          result: Json;
+          created_by: string;
+          created_at: string;
+        };
+        Insert: {
+          receipt_key: string;
+          member_id: string;
+          service_id?: string | null;
+          requested_count: number;
+          stamp_ids?: string[];
+          result: Json;
+          created_by: string;
+          created_at?: string;
+        };
+        Update: {
+          receipt_key?: string;
+          member_id?: string;
+          service_id?: string | null;
+          requested_count?: number;
+          stamp_ids?: string[];
+          result?: Json;
+          created_by?: string;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "panel_stamp_receipts_member_id_fkey";
+            columns: ["member_id"];
+            isOneToOne: false;
+            referencedRelation: "members";
+            referencedColumns: ["id"];
+          }
+        ];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -1471,6 +1512,16 @@ export type Database = {
           p_service_id: string;
           p_admin_id: string;
           p_confirm_same_day: boolean;
+        };
+        Returns: Json;
+      };
+      panel_add_stamps: {
+        Args: {
+          p_member_id: string;
+          p_service_id: string;
+          p_actor_id: string;
+          p_count: number;
+          p_receipt_key: string;
         };
         Returns: Json;
       };

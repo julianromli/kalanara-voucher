@@ -2,6 +2,7 @@
 
 import { headers } from "next/headers";
 import { z } from "zod";
+import { isRealBirthDate } from "@/lib/membership/birth-date";
 import { normalizeMemberPhone } from "@/lib/membership/phone";
 import { parseMemberScan } from "@/lib/membership/scan";
 import { signupIpLimiter, signupPhoneLimiter } from "@/lib/membership/signup-limit";
@@ -51,12 +52,6 @@ const serviceNameSchema = z.string().trim().min(1).max(80);
 const birthDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 export type MemberActionError = { status: "error" };
-
-function isRealBirthDate(value: string): boolean {
-  if (!isCalendarDay(value)) return false;
-  const year = Number(value.slice(0, 4));
-  return year >= 1900 && value <= jakartaDateISO();
-}
 
 // Postgres accepts any 8-4-4-4-12 hex id. z.string().uuid() also checks the RFC
 // version and variant bits, which the hand-seeded services (Deep Sleep, Me Time

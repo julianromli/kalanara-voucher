@@ -1,0 +1,60 @@
+import { z } from "zod";
+import { getAdminClient } from "@/lib/supabase/admin";
+import {
+  asRecord,
+  guardMemberWrite,
+  loadPanelMember,
+  panelIdSchema,
+  panelServiceNameSchema,
+  parseBody,
+  textValue,
+} from "@/lib/panel/members";
+import { panelFail, panelOk, panelRoute, throwDbError } from "@/lib/panel/route";
+import type { PanelErrorCode } from "@/lib/panel/errors";
+
+const bodySchema = z.object({
+  milestone: z.union([z.literal(5), z.literal(10), z.literal(15), z.literal(20), z.literal(25), z.literal(30)]),
+  // The reward name the cashier saw; a renamed reward is refused (reward_changed).
+  expectedName: z.string().trim().min(1).max(40),
+  serviceName: panelServiceNameSchema.optional(),
+});
+
+const FAILURES: Record<string, PanelErrorCode> = {
+  not_reached: "reward_not_reached",
+  not_configured: "reward_not_configured",
+  reward_changed: "reward_changed",
+  already_claimed: "reward_already_claimed",
+};
+
+export const POST = panelRoute({ action: "panel.reward_claim", write: true }, async (context) => {
+  const id = panelIdSchema.safeParse(context.params.id);
+  const input = parseBody(bodySchema, context.body);
+  if (!id.success || !input) return panelFail("invalid_request");
+
+  const guard = await guardMemberWrite(context, id.data);
+  if ("failure" in guard) return guard.failure;
+  const audit = { target: id.data, details: { milestone: input.milestone } };
+
+  const { data, error } = await getAdminClient().rpc("member_claim_reward", {
+    p_member_id: id.data,
+    p_milestone: input.milestone,
+    p_service_name: input.serviceName ?? "",
+    p_admin_id: context.actorId,
+    p_expected_name: input.expectedName,
+  });
+  if (error) throwDbError(error);
+  const result = asRecord(data);
+  const status = textValue(result?.status) ?? "";
+
+  if (FAILURES[status]) {
+    const rewardName = textValue(result?.reward_name);
+    return panelFail(FAILURES[status], rewardName ? { rewardName } : undefined, audit);
+  }
+  if (status !== "ok") throwDbError({ code: `status:${status}` });
+
+  const member = await loadPanelMember(id.data);
+  return panelOk(
+    { claimId: textValue(result?.claim_id), rewardName: textValue(result?.reward_name), member },
+    { ...audit, details: { ...audit.details, claimId: result?.claim_id } }
+  );
+});
