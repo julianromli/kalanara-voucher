@@ -4,6 +4,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { SiteContainer } from "@/components/site-container";
 import { AddToCartButton } from "@/components/add-to-cart-button";
+import { PromoCountdown } from "@/components/promo-countdown";
 import { formatCurrency } from "@/lib/constants";
 import type { Service } from "@/lib/types";
 import {
@@ -19,6 +20,8 @@ import type { ServicesCopy } from "@/lib/landingCopy";
 interface ServicesSectionProps {
   services: Service[];
   copy: ServicesCopy;
+  /** Promo end time; when set, the bundle block and every card count down. */
+  promoEndAt?: string | null;
 }
 
 function hasOwnPhoto(image: string) {
@@ -61,7 +64,7 @@ function priceService(service: Service): PricedService {
   return { service, listPrice, body, savings };
 }
 
-export function ServicesSection({ services, copy }: ServicesSectionProps) {
+export function ServicesSection({ services, copy, promoEndAt }: ServicesSectionProps) {
   const priced = services.map(priceService);
   const bundles = priced
     .filter((item) => isBundleService(item.service))
@@ -81,24 +84,29 @@ export function ServicesSection({ services, copy }: ServicesSectionProps) {
             className="mb-20 rounded-2xl bg-primary px-5 py-10 text-primary-foreground sm:px-8 md:mb-28 md:px-10 md:py-14"
             role="region"
           >
-            <div className="mb-8 flex max-w-prose flex-col md:mb-10">
-              <p className="text-sm font-medium uppercase tracking-[0.12em] text-primary-foreground/75">
-                Paling hemat
-              </p>
-              <h2
-                id="bundles-title"
-                className="t-title mt-2 text-3xl sm:text-4xl"
-              >
-                Paket bundle
-              </h2>
-              <p className="t-lede mt-3 text-base text-primary-foreground/80">
-                Beli beberapa voucher sekaligus, hemat lebih banyak. Bisa dipakai
-                sendiri atau dibagi ke orang tersayang.
-              </p>
+            <div className="mb-8 flex flex-col gap-6 md:mb-10 lg:flex-row lg:items-end lg:justify-between">
+              <div className="flex max-w-prose flex-col">
+                <p className="text-sm font-medium uppercase tracking-[0.12em] text-primary-foreground/75">
+                  Paling hemat
+                </p>
+                <h2
+                  id="bundles-title"
+                  className="t-title mt-2 text-3xl sm:text-4xl"
+                >
+                  Paket bundle
+                </h2>
+                <p className="t-lede mt-3 text-base text-primary-foreground/80">
+                  Beli beberapa voucher sekaligus, hemat lebih banyak. Bisa dipakai
+                  sendiri atau dibagi ke orang tersayang.
+                </p>
+              </div>
+              {promoEndAt ? (
+                <PromoCountdown endAt={promoEndAt} variant="panel" className="shrink-0" />
+              ) : null}
             </div>
             <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2">
               {bundles.map((item) => (
-                <BundleItem key={item.service.id} item={item} />
+                <BundleItem key={item.service.id} item={item} promoEndAt={promoEndAt} />
               ))}
             </ul>
           </div>
@@ -119,7 +127,7 @@ export function ServicesSection({ services, copy }: ServicesSectionProps) {
         {singles.length > 0 ? (
           <ul className="grid grid-cols-1 gap-x-6 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
             {singles.map((item) => (
-              <ServiceItem key={item.service.id} item={item} />
+              <ServiceItem key={item.service.id} item={item} promoEndAt={promoEndAt} />
             ))}
           </ul>
         ) : bundles.length > 0 ? null : (
@@ -132,7 +140,12 @@ export function ServicesSection({ services, copy }: ServicesSectionProps) {
   );
 }
 
-function ServiceItem({ item }: { item: PricedService }) {
+interface ItemProps {
+  item: PricedService;
+  promoEndAt?: string | null;
+}
+
+function ServiceItem({ item, promoEndAt }: ItemProps) {
   const { service, listPrice, body, savings } = item;
   const name = displayServiceName(service.name, service.duration);
   const categoryName = service.category?.name?.trim();
@@ -221,6 +234,9 @@ function ServiceItem({ item }: { item: PricedService }) {
               <HugeiconsIcon icon={ArrowRight01Icon} size={16} aria-hidden />
             </Link>
           </div>
+          {promoEndAt ? (
+            <PromoCountdown endAt={promoEndAt} variant="card" className="mb-3" />
+          ) : null}
           <AddToCartButton service={service} layout="card" />
         </div>
       </div>
@@ -239,7 +255,7 @@ function SavingsBadge({ savings }: { savings: Savings }) {
   );
 }
 
-function BundleItem({ item }: { item: PricedService }) {
+function BundleItem({ item, promoEndAt }: ItemProps) {
   const { service, listPrice, body, savings } = item;
   const name = displayServiceName(service.name, service.duration);
   const detailHref = `/voucher/${service.id}`;
@@ -305,6 +321,9 @@ function BundleItem({ item }: { item: PricedService }) {
               <HugeiconsIcon icon={ArrowRight01Icon} size={16} aria-hidden />
             </Link>
           </div>
+          {promoEndAt ? (
+            <PromoCountdown endAt={promoEndAt} variant="card" className="mb-3" />
+          ) : null}
           <AddToCartButton service={service} layout="card" />
         </div>
       </div>

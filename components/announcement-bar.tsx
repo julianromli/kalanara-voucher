@@ -39,6 +39,7 @@ export function AnnouncementBar({
   const [isVisible, setIsVisible] = useState(true);
   // null until the first tick after mount: the server cannot know the clock.
   const [countdown, setCountdown] = useState<string | null>(null);
+  const [ended, setEnded] = useState(false);
 
   const target = countdownEnabled ? getCountdownTarget(countdownEndAt) : null;
   const targetTime = target?.getTime() ?? null;
@@ -50,6 +51,7 @@ export function AnnouncementBar({
     const tick = () => {
       const msLeft = Math.max(targetTime - Date.now(), 0);
       setCountdown(formatCountdown(msLeft));
+      setEnded(msLeft === 0);
       if (msLeft === 0 && interval !== undefined) clearInterval(interval);
       return msLeft;
     };
@@ -62,15 +64,21 @@ export function AnnouncementBar({
 
   return (
     <div className="relative w-full bg-foreground text-background text-xs sm:text-sm py-2 px-12 text-center font-medium tracking-wide">
-      {text}
-      {targetTime !== null ? (
+      {targetTime !== null && ended ? (
+        "PROMO BERAKHIR"
+      ) : (
         <>
-          {" "}
-          <span className="font-bold tabular-nums">
-            {countdown ?? <span aria-hidden="true">--:--:--</span>}
-          </span>
+          {text}
+          {targetTime !== null ? (
+            <>
+              {" "}
+              <span className="font-bold tabular-nums">
+                {countdown ?? <span aria-hidden="true">--:--:--</span>}
+              </span>
+            </>
+          ) : null}
         </>
-      ) : null}
+      )}
       <button
         type="button"
         onClick={() => setIsVisible(false)}

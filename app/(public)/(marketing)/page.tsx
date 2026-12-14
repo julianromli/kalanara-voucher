@@ -12,14 +12,19 @@ import { getPublicLandingData } from "@/lib/publicLandingData";
 import { toService } from "@/lib/publicServices";
 import { btnLightClassName } from "@/lib/btn-light";
 import { cn } from "@/lib/utils";
+import { PromoCountdown } from "@/components/promo-countdown";
+import { getPromoCountdownEndAt } from "@/lib/promoCountdown";
 
 export default async function LandingPage() {
-  const {
-    services: dbServices,
-    heroImageUrl: configuredHeroImageUrl,
-    testimonials: activeTestimonials,
-    landingCopy,
-  } = await getPublicLandingData();
+  const [
+    {
+      services: dbServices,
+      heroImageUrl: configuredHeroImageUrl,
+      testimonials: activeTestimonials,
+      landingCopy,
+    },
+    promoEndAt,
+  ] = await Promise.all([getPublicLandingData(), getPromoCountdownEndAt()]);
 
   const services = dbServices.map(toService);
   const heroImageUrl =
@@ -70,12 +75,19 @@ export default async function LandingPage() {
                   {hero.secondaryCta}
                 </Link>
               </div>
+              {promoEndAt ? (
+                <PromoCountdown endAt={promoEndAt} variant="hero" className="mt-10" />
+              ) : null}
             </div>
           </SiteContainer>
         </div>
       </section>
 
-      <ServicesSection services={services} copy={landingCopy.services} />
+      <ServicesSection
+        services={services}
+        copy={landingCopy.services}
+        promoEndAt={promoEndAt}
+      />
       <MeTimeSection copy={landingCopy.meTime} />
       <FlashSaleTestimonials
         testimonials={activeTestimonials}

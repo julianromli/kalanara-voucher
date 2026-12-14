@@ -27,11 +27,14 @@ import {
   recipientPhoneRules,
 } from "@/lib/checkout/form-rules";
 import type { ScalevCheckoutConfig } from "@/lib/scalev/types";
+import { PromoCountdown } from "@/components/promo-countdown";
 import { DeliveryMethod, SendTo, type Service } from "@/lib/types";
 
 interface CheckoutPageClientProps {
   service: Service;
   initialPaymentConfig: ScalevCheckoutConfig;
+  /** Promo end time for the countdown notice; null hides it. */
+  promoEndAt?: string | null;
 }
 
 interface CheckoutForm {
@@ -49,6 +52,7 @@ interface CheckoutForm {
 export function CheckoutPageClient({
   service,
   initialPaymentConfig,
+  promoEndAt,
 }: CheckoutPageClientProps) {
   const { announcementRef, announce } = useScreenReaderAnnouncement();
   const {
@@ -130,6 +134,9 @@ export function CheckoutPageClient({
       title="Selesaikan Pembelian"
       description="Isi data kamu, lalu lanjut ke pembayaran."
       announcementRef={announcementRef}
+      notice={
+        promoEndAt ? <PromoCountdown endAt={promoEndAt} variant="notice" /> : null
+      }
     >
       <CheckoutFormLayout
         checkout={checkout}
