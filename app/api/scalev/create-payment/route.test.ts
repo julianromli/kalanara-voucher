@@ -3,9 +3,16 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 const {
   createScalevCheckoutMock,
   scheduleExpiredOrderStatusSessionCleanupMock,
+  verifyTurnstileTokenMock,
 } = vi.hoisted(() => ({
   createScalevCheckoutMock: vi.fn(),
   scheduleExpiredOrderStatusSessionCleanupMock: vi.fn(),
+  verifyTurnstileTokenMock: vi.fn(),
+}));
+
+vi.mock("@/lib/turnstile", () => ({
+  TURNSTILE_CHECKOUT_ACTION: "checkout",
+  verifyTurnstileToken: verifyTurnstileTokenMock,
 }));
 
 vi.mock("@/lib/payment/checkout-service", () => ({
@@ -23,6 +30,49 @@ vi.mock("@/lib/payment/order-status-sessions", () => ({
 describe("POST /api/scalev/create-payment", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    verifyTurnstileTokenMock.mockResolvedValue({ ok: true });
+  });
+
+  test("refuses a failed bot check before the checkout service runs", async () => {
+    const { POST } = await import("@/app/api/scalev/create-payment/route");
+    verifyTurnstileTokenMock.mockResolvedValue({ ok: false, reason: "rejected" });
+
+    const response = await POST(
+      new Request("http://localhost/api/scalev/create-payment", {
+        method: "POST",
+        headers: { "x-forwarded-for": "203.0.113.7" },
+        body: JSON.stringify({ customerName: "Faiz", turnstileToken: "bad" }),
+      }) as never
+    );
+
+    expect(verifyTurnstileTokenMock).toHaveBeenCalledWith("bad", {
+      remoteIp: "203.0.113.7",
+      expectedAction: "checkout",
+    });
+    expect(createScalevCheckoutMock).not.toHaveBeenCalled();
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      success: false,
+      errorCode: "BOT_CHECK_FAILED",
+    });
+  });
+
+  test("keeps the token out of the data sent to the checkout service", async () => {
+    const { POST } = await import("@/app/api/scalev/create-payment/route");
+    createScalevCheckoutMock.mockResolvedValue({
+      success: false,
+      status: 400,
+      body: { success: false, errorCode: "INVALID_CHECKOUT_DATA" },
+    });
+
+    await POST(
+      new Request("http://localhost/api/scalev/create-payment", {
+        method: "POST",
+        body: JSON.stringify({ customerName: "Faiz", turnstileToken: "good" }),
+      }) as never
+    );
+
+    expect(createScalevCheckoutMock).toHaveBeenCalledWith({ customerName: "Faiz" });
   });
 
   test("passes parsed request data to the checkout service", async () => {

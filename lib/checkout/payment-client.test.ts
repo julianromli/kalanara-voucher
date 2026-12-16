@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { readInitialStatus } from "@/lib/checkout/initial-status";
 import {
+  CheckoutRequestError,
   POPUP_BLOCKED_MESSAGE,
   submitCheckoutPayment,
 } from "@/lib/checkout/payment-client";
@@ -49,6 +50,34 @@ describe("submitCheckoutPayment", () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     window.sessionStorage.clear();
+  });
+
+  test("a refused email comes back with its code and address", async () => {
+    vi.stubGlobal("open", vi.fn());
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        json: async () => ({
+          success: false,
+          error: "Email sementara tidak bisa dipakai. Gunakan email aktif.",
+          errorCode: "DISPOSABLE_EMAIL",
+          rejectedEmail: "tri@mailinator.com",
+        }),
+      })
+    );
+
+    const error = await submitCheckoutPayment({
+      request,
+      onPopupBlocked: vi.fn(),
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(CheckoutRequestError);
+    expect(error).toMatchObject({
+      message: "Email sementara tidak bisa dipakai. Gunakan email aktif.",
+      errorCode: "DISPOSABLE_EMAIL",
+      rejectedEmail: "tri@mailinator.com",
+    });
   });
 
   test("never opens a popup for QRIS and lands on the status page in one step", async () => {

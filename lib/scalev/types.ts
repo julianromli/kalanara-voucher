@@ -69,6 +69,8 @@ interface ScalevCheckoutBaseRequest {
   discountCode?: string;
   paymentMethod?: ScalevPaymentMethod;
   subPaymentMethod?: ScalevVABankCode;
+  /** Cloudflare Turnstile token; read and removed by the create-payment route. */
+  turnstileToken?: string;
 }
 
 export interface ScalevLegacyCheckoutRequest extends ScalevCheckoutBaseRequest {
@@ -99,6 +101,8 @@ export type ScalevCheckoutRequest =
 
 export type ScalevCreatePaymentErrorCode =
   | "INVALID_CHECKOUT_DATA"
+  | "DISPOSABLE_EMAIL"
+  | "BOT_CHECK_FAILED"
   | "SERVICE_UNAVAILABLE"
   | "PAYMENT_METHOD_UNAVAILABLE"
   | "DISCOUNT_CODE_INVALID"
@@ -126,6 +130,8 @@ export interface ScalevCreatePaymentResponse {
   initialStatus?: PublicOrderStatusPayload;
   error?: string;
   errorCode?: ScalevCreatePaymentErrorCode;
+  /** With DISPOSABLE_EMAIL: the address that was refused, as submitted. */
+  rejectedEmail?: string;
 }
 
 export interface CheckoutDiscountSummary {

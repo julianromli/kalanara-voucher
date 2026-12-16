@@ -1,5 +1,6 @@
 import type {
   ScalevCheckoutRequest,
+  ScalevCreatePaymentErrorCode,
   ScalevCreatePaymentResponse,
 } from "@/lib/scalev/types";
 import { saveInitialStatus } from "@/lib/checkout/initial-status";
@@ -9,6 +10,19 @@ export const POPUP_BLOCKED_MESSAGE =
   "Popup pembayaran diblokir browser. Buka halaman pembayaran dari halaman status pembayaran.";
 
 export const PAYMENT_REDIRECTING_PATH = "/checkout/redirecting";
+
+/** A refused create-payment call, with the server's code for the form. */
+export class CheckoutRequestError extends Error {
+  readonly errorCode?: ScalevCreatePaymentErrorCode;
+  readonly rejectedEmail?: string;
+
+  constructor(result: ScalevCreatePaymentResponse) {
+    super(result.error || "Gagal membuat pembayaran.");
+    this.name = "CheckoutRequestError";
+    this.errorCode = result.errorCode;
+    this.rejectedEmail = result.rejectedEmail;
+  }
+}
 
 export interface CompletedPayment {
   paymentOrderId: string;
@@ -46,7 +60,7 @@ export async function submitCheckoutPayment({
       !result.statusSessionId ||
       (!result.complimentary && !result.paymentLink)
     ) {
-      throw new Error(result.error || "Gagal membuat pembayaran.");
+      throw new CheckoutRequestError(result);
     }
 
     if (result.initialStatus) {

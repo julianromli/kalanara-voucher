@@ -161,6 +161,46 @@ describe("createScalevCheckout", () => {
     );
   });
 
+  test("refuses a disposable buyer email before any Scalev or database call", async () => {
+    const { createScalevCheckout } = await import(
+      "@/lib/payment/checkout-service"
+    );
+
+    const result = await createScalevCheckout({
+      ...validCheckout,
+      customerEmail: "jisejocev@mailinator.com",
+    });
+
+    expect(result).toMatchObject({
+      success: false,
+      status: 400,
+      body: {
+        errorCode: "DISPOSABLE_EMAIL",
+        rejectedEmail: "jisejocev@mailinator.com",
+      },
+    });
+    expect(mocks.getServiceById).not.toHaveBeenCalled();
+    expect(mocks.createPendingOrder).not.toHaveBeenCalled();
+    expect(mocks.createScalevOrder).not.toHaveBeenCalled();
+  });
+
+  test("refuses a disposable recipient email", async () => {
+    const { createScalevCheckout } = await import(
+      "@/lib/payment/checkout-service"
+    );
+
+    const result = await createScalevCheckout({
+      ...validCheckout,
+      recipientEmail: "Penerima@YopMail.com",
+    });
+
+    expect(result).toMatchObject({
+      success: false,
+      body: { errorCode: "DISPOSABLE_EMAIL", rejectedEmail: "Penerima@YopMail.com" },
+    });
+    expect(mocks.createPendingOrder).not.toHaveBeenCalled();
+  });
+
   test("starts the payment-method check and the catalog sync together", async () => {
     const { createScalevCheckout } = await import(
       "@/lib/payment/checkout-service"

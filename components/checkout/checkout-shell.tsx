@@ -3,6 +3,7 @@
 import type { FormEventHandler, ReactNode, Ref } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
+import { CheckoutTurnstile } from "@/components/checkout/checkout-turnstile";
 import { PaymentSelector } from "@/components/checkout/payment-selector";
 import {
   MobileCheckoutCta,
@@ -118,6 +119,10 @@ export function CheckoutFormLayout({
               onRetry={payment.retryPaymentOptions}
             />
           )}
+          <CheckoutTurnstile
+            turnstileRef={checkout.turnstileRef}
+            onToken={checkout.setTurnstileToken}
+          />
         </div>
         <PricingSummary
           subtotal={checkout.summarySubtotal}
