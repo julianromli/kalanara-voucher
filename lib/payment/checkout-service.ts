@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getServiceById } from "@/lib/actions/services";
+import { isDisposableEmailAddress } from "@/lib/disposable-email";
 import {
   DISCOUNT_PAYABLE_AMOUNT_MESSAGE,
   isComplimentaryCheckoutTotal,
@@ -88,6 +89,22 @@ function failure(
     body: { success: false, error, errorCode },
     status,
   };
+}
+
+export const DISPOSABLE_EMAIL_MESSAGE =
+  "Email sementara tidak bisa dipakai. Gunakan email aktif.";
+
+/** The first buyer or recipient address on a disposable inbox domain. */
+function findDisposableCheckoutEmail(
+  checkout: ValidatedCheckoutRequest
+): string | undefined {
+  const emails = [
+    checkout.customerEmail,
+    ...checkout.lineItems.map((item) => item.recipientEmail),
+  ];
+  return emails.find(
+    (email): email is string => Boolean(email) && isDisposableEmailAddress(email!)
+  );
 }
 
 function extractPaymentLink(
@@ -545,6 +562,14 @@ export async function createScalevCheckout(
         "INVALID_CHECKOUT_DATA",
         400
       );
+    }
+
+    // Before any Scalev call, so a throwaway inbox never creates an order.
+    const disposableEmail = findDisposableCheckoutEmail(checkout);
+    if (disposableEmail) {
+      const refused = failure(DISPOSABLE_EMAIL_MESSAGE, "DISPOSABLE_EMAIL", 400);
+      refused.body.rejectedEmail = disposableEmail;
+      return refused;
     }
 
     const serviceRows = await Promise.all(

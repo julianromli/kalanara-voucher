@@ -7,6 +7,7 @@ import { useCheckoutDiscount } from "@/hooks/use-checkout-discount";
 import { usePaymentOptions } from "@/hooks/usePaymentOptions";
 import { usePrefetchPaymentStatus } from "@/hooks/use-prefetch-payment-status";
 import {
+  CheckoutRequestError,
   type CompletedPayment,
   getPaymentStatusPath,
   POPUP_BLOCKED_MESSAGE,
@@ -34,6 +35,11 @@ interface UseCheckoutSubmitOptions {
   serviceIds: string[];
   /** Prefix for the console error when create-payment fails. */
   errorLabel: string;
+  /**
+   * The server refused an address (a disposable inbox). The page puts the
+   * message on the field that holds it; the toast still shows.
+   */
+  onRejectedEmail?: (email: string, message: string) => void;
 }
 
 /**
@@ -47,6 +53,7 @@ export function useCheckoutSubmit({
   customerPhone,
   serviceIds,
   errorLabel,
+  onRejectedEmail,
 }: UseCheckoutSubmitOptions) {
   const router = useRouter();
   usePrefetchPaymentStatus();
@@ -106,6 +113,13 @@ export function useCheckoutSubmit({
       router.push(getPaymentStatusPath(result));
     } catch (error) {
       console.error(`${errorLabel}:`, error);
+      if (
+        error instanceof CheckoutRequestError &&
+        error.errorCode === "DISPOSABLE_EMAIL" &&
+        error.rejectedEmail
+      ) {
+        onRejectedEmail?.(error.rejectedEmail, error.message);
+      }
       showToast(
         error instanceof Error
           ? error.message

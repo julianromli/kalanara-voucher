@@ -28,6 +28,7 @@ import {
 } from "@/lib/checkout/form-rules";
 import type { ScalevCheckoutConfig } from "@/lib/scalev/types";
 import { PromoCountdown } from "@/components/promo-countdown";
+import { sameEmailAddress } from "@/lib/email-address";
 import { DeliveryMethod, SendTo, type Service } from "@/lib/types";
 
 interface CheckoutPageClientProps {
@@ -61,6 +62,7 @@ export function CheckoutPageClient({
     handleSubmit,
     getValues,
     clearErrors,
+    setError,
     setFocus,
     setValue,
     formState: { errors },
@@ -94,6 +96,13 @@ export function CheckoutPageClient({
     customerPhone,
     serviceIds: [service.id],
     errorLabel: "Scalev checkout error",
+    onRejectedEmail: (email, message) => {
+      const fields = (["customerEmail", "recipientEmail"] as const).filter(
+        (field) => sameEmailAddress(getValues(field), email)
+      );
+      fields.forEach((field) => setError(field, { type: "server", message }));
+      if (fields[0]) setFocus(fields[0]);
+    },
   });
 
   // Runs when the buyer changes who the voucher is for or how it is sent:

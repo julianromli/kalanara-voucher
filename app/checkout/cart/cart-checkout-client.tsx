@@ -41,6 +41,7 @@ import {
   recipientPhoneRules,
 } from "@/lib/checkout/form-rules";
 import type { ScalevCheckoutConfig } from "@/lib/scalev/types";
+import { sameEmailAddress } from "@/lib/email-address";
 import { DeliveryMethod, SendTo } from "@/lib/types";
 import { type CartItem, useCartHydrated, useCartStore } from "@/store/cart-store";
 import { PromoCountdown } from "@/components/promo-countdown";
@@ -172,6 +173,7 @@ function CartCheckoutFormView({
     register,
     handleSubmit,
     getValues,
+    setError,
     setFocus,
     formState: { errors },
   } = form;
@@ -189,6 +191,20 @@ function CartCheckoutFormView({
     customerPhone,
     serviceIds: items.map((item) => item.service.id),
     errorLabel: "Cart checkout error",
+    onRejectedEmail: (email, message) => {
+      const values = getValues();
+      const fields: Array<"customerEmail" | `lineItems.${number}.recipientEmail`> = [];
+      if (sameEmailAddress(values.customerEmail, email)) fields.push("customerEmail");
+      values.lineItems.forEach((item, index) => {
+        // Followers of Voucher 1 show its fields, so only Voucher 1 gets the error.
+        if (values.sameRecipient && index > 0) return;
+        if (sameEmailAddress(item.recipientEmail, email)) {
+          fields.push(`lineItems.${index}.recipientEmail`);
+        }
+      });
+      fields.forEach((field) => setError(field, { type: "server", message }));
+      if (fields[0]) setFocus(fields[0]);
+    },
   });
 
   const handleSameRecipientChange = (checked: boolean) => {
