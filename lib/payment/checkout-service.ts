@@ -2,6 +2,7 @@ import "server-only";
 
 import { getServiceById } from "@/lib/actions/services";
 import { isDisposableEmailAddress } from "@/lib/disposable-email";
+import { getEmailDomainStatus } from "@/lib/email-domain-mx";
 import {
   DISCOUNT_PAYABLE_AMOUNT_MESSAGE,
   isComplimentaryCheckoutTotal,
@@ -94,17 +95,32 @@ function failure(
 export const DISPOSABLE_EMAIL_MESSAGE =
   "Email sementara tidak bisa dipakai. Gunakan email aktif.";
 
+export const UNDELIVERABLE_EMAIL_MESSAGE =
+  "Domain email ini tidak bisa menerima email. Cek lagi alamatnya.";
+
+/** Buyer and recipient addresses, each once. */
+function checkoutEmails(checkout: ValidatedCheckoutRequest): string[] {
+  const emails = [
+    checkout.customerEmail,
+    ...checkout.lineItems.map((item) => item.recipientEmail),
+  ].filter((email): email is string => Boolean(email));
+  return [...new Set(emails)];
+}
+
 /** The first buyer or recipient address on a disposable inbox domain. */
 function findDisposableCheckoutEmail(
   checkout: ValidatedCheckoutRequest
 ): string | undefined {
-  const emails = [
-    checkout.customerEmail,
-    ...checkout.lineItems.map((item) => item.recipientEmail),
-  ];
-  return emails.find(
-    (email): email is string => Boolean(email) && isDisposableEmailAddress(email!)
-  );
+  return checkoutEmails(checkout).find(isDisposableEmailAddress);
+}
+
+/** The first address whose domain has no mail server (no MX, null MX, no domain). */
+async function findUndeliverableCheckoutEmail(
+  checkout: ValidatedCheckoutRequest
+): Promise<string | undefined> {
+  const emails = checkoutEmails(checkout);
+  const statuses = await Promise.all(emails.map(getEmailDomainStatus));
+  return emails.find((_email, index) => statuses[index] === "no-mail");
 }
 
 function extractPaymentLink(
@@ -569,6 +585,17 @@ export async function createScalevCheckout(
     if (disposableEmail) {
       const refused = failure(DISPOSABLE_EMAIL_MESSAGE, "DISPOSABLE_EMAIL", 400);
       refused.body.rejectedEmail = disposableEmail;
+      return refused;
+    }
+
+    const undeliverableEmail = await findUndeliverableCheckoutEmail(checkout);
+    if (undeliverableEmail) {
+      const refused = failure(
+        UNDELIVERABLE_EMAIL_MESSAGE,
+        "EMAIL_DOMAIN_UNDELIVERABLE",
+        400
+      );
+      refused.body.rejectedEmail = undeliverableEmail;
       return refused;
     }
 
