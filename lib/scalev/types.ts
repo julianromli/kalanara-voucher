@@ -102,6 +102,7 @@ export type ScalevCheckoutRequest =
 export type ScalevCreatePaymentErrorCode =
   | "INVALID_CHECKOUT_DATA"
   | "DISPOSABLE_EMAIL"
+  | "EMAIL_DOMAIN_UNDELIVERABLE"
   | "BOT_CHECK_FAILED"
   | "SERVICE_UNAVAILABLE"
   | "PAYMENT_METHOD_UNAVAILABLE"
@@ -130,7 +131,10 @@ export interface ScalevCreatePaymentResponse {
   initialStatus?: PublicOrderStatusPayload;
   error?: string;
   errorCode?: ScalevCreatePaymentErrorCode;
-  /** With DISPOSABLE_EMAIL: the address that was refused, as submitted. */
+  /**
+   * With DISPOSABLE_EMAIL or EMAIL_DOMAIN_UNDELIVERABLE: the address that
+   * was refused, as submitted.
+   */
   rejectedEmail?: string;
 }
 

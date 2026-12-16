@@ -38,7 +38,8 @@ interface UseCheckoutSubmitOptions {
   /** Prefix for the console error when create-payment fails. */
   errorLabel: string;
   /**
-   * The server refused an address (a disposable inbox). The page puts the
+   * The server refused an address (a disposable inbox, or a domain that
+   * cannot receive mail). The page puts the
    * message on the field that holds it; the toast still shows.
    */
   onRejectedEmail?: (email: string, message: string) => void;
@@ -123,11 +124,7 @@ export function useCheckoutSubmit({
       router.push(getPaymentStatusPath(result));
     } catch (error) {
       console.error(`${errorLabel}:`, error);
-      if (
-        error instanceof CheckoutRequestError &&
-        error.errorCode === "DISPOSABLE_EMAIL" &&
-        error.rejectedEmail
-      ) {
+      if (error instanceof CheckoutRequestError && error.rejectedEmail) {
         onRejectedEmail?.(error.rejectedEmail, error.message);
       }
       showToast(

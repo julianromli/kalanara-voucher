@@ -2,6 +2,7 @@ import "server-only";
 
 import { getServiceById } from "@/lib/actions/services";
 import { isDisposableEmailAddress } from "@/lib/disposable-email";
+import { getEmailDomainStatus } from "@/lib/email-domain-mx";
 import {
   DISCOUNT_PAYABLE_AMOUNT_MESSAGE,
   isComplimentaryCheckoutTotal,
@@ -94,17 +95,42 @@ function failure(
 export const DISPOSABLE_EMAIL_MESSAGE =
   "Email sementara tidak bisa dipakai. Gunakan email aktif.";
 
+export const UNDELIVERABLE_EMAIL_MESSAGE =
+  "Domain email ini tidak bisa menerima email. Cek lagi alamatnya.";
+
+/** Buyer and recipient addresses, each once. */
+function checkoutEmails(checkout: ValidatedCheckoutRequest): string[] {
+  const emails = [
+    checkout.customerEmail,
+    ...checkout.lineItems.map((item) => item.recipientEmail),
+  ].filter((email): email is string => Boolean(email));
+  return [...new Set(emails)];
+}
+
 /** The first buyer or recipient address on a disposable inbox domain. */
 function findDisposableCheckoutEmail(
   checkout: ValidatedCheckoutRequest
 ): string | undefined {
-  const emails = [
-    checkout.customerEmail,
-    ...checkout.lineItems.map((item) => item.recipientEmail),
-  ];
-  return emails.find(
-    (email): email is string => Boolean(email) && isDisposableEmailAddress(email!)
-  );
+  return checkoutEmails(checkout).find(isDisposableEmailAddress);
+}
+
+// A cart can name any number of recipients; DNS work per checkout stays
+// bounded. The buyer comes first, so the buyer's address is always checked.
+const MAX_EMAIL_DOMAIN_CHECKS = 10;
+const EMAIL_DOMAIN_CHECK_CONCURRENCY = 4;
+
+/** The first address whose domain cannot receive mail (see lib/email-domain-mx). */
+async function findUndeliverableCheckoutEmail(
+  checkout: ValidatedCheckoutRequest
+): Promise<string | undefined> {
+  const emails = checkoutEmails(checkout).slice(0, MAX_EMAIL_DOMAIN_CHECKS);
+  for (let start = 0; start < emails.length; start += EMAIL_DOMAIN_CHECK_CONCURRENCY) {
+    const batch = emails.slice(start, start + EMAIL_DOMAIN_CHECK_CONCURRENCY);
+    const statuses = await Promise.all(batch.map((email) => getEmailDomainStatus(email)));
+    const refused = batch.find((_email, index) => statuses[index] === "no-mail");
+    if (refused) return refused;
+  }
+  return undefined;
 }
 
 function extractPaymentLink(
@@ -569,6 +595,17 @@ export async function createScalevCheckout(
     if (disposableEmail) {
       const refused = failure(DISPOSABLE_EMAIL_MESSAGE, "DISPOSABLE_EMAIL", 400);
       refused.body.rejectedEmail = disposableEmail;
+      return refused;
+    }
+
+    const undeliverableEmail = await findUndeliverableCheckoutEmail(checkout);
+    if (undeliverableEmail) {
+      const refused = failure(
+        UNDELIVERABLE_EMAIL_MESSAGE,
+        "EMAIL_DOMAIN_UNDELIVERABLE",
+        400
+      );
+      refused.body.rejectedEmail = undeliverableEmail;
       return refused;
     }
 

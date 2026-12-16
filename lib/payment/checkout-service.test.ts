@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { DeliveryMethod, SendTo } from "@/lib/types";
 
 const mocks = vi.hoisted(() => ({
+  getEmailDomainStatus: vi.fn(),
   createPendingOrder: vi.fn(),
   createPendingOrderItems: vi.fn(),
   markOrderFailed: vi.fn(),
@@ -19,6 +20,10 @@ const mocks = vi.hoisted(() => ({
   getOrderForStatus: vi.fn(),
   createVouchers: vi.fn(),
   loadInitialStatus: vi.fn(),
+}));
+
+vi.mock("@/lib/email-domain-mx", () => ({
+  getEmailDomainStatus: mocks.getEmailDomainStatus,
 }));
 
 vi.mock("@/lib/payment/order-writes", () => ({
@@ -98,6 +103,7 @@ const discountQuote = {
 describe("createScalevCheckout", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.getEmailDomainStatus.mockResolvedValue("ok");
     mocks.getAvailability.mockResolvedValue({
       paymentMethods: ["qris", "va"],
       subPaymentMethods: ["BCA"],
@@ -182,6 +188,82 @@ describe("createScalevCheckout", () => {
     expect(mocks.getServiceById).not.toHaveBeenCalled();
     expect(mocks.createPendingOrder).not.toHaveBeenCalled();
     expect(mocks.createScalevOrder).not.toHaveBeenCalled();
+  });
+
+  test("refuses an address whose domain cannot receive mail", async () => {
+    const { createScalevCheckout } = await import(
+      "@/lib/payment/checkout-service"
+    );
+    mocks.getEmailDomainStatus.mockImplementation(async (email: string) =>
+      email.endsWith("@test.com") ? "no-mail" : "ok"
+    );
+
+    const result = await createScalevCheckout({
+      ...validCheckout,
+      customerEmail: "mail@test.com",
+    });
+
+    expect(result).toMatchObject({
+      success: false,
+      status: 400,
+      body: {
+        errorCode: "EMAIL_DOMAIN_UNDELIVERABLE",
+        rejectedEmail: "mail@test.com",
+      },
+    });
+    expect(mocks.getServiceById).not.toHaveBeenCalled();
+    expect(mocks.createPendingOrder).not.toHaveBeenCalled();
+  });
+
+  test("checks each distinct address once and lets an unknown DNS answer through", async () => {
+    const { createScalevCheckout } = await import(
+      "@/lib/payment/checkout-service"
+    );
+    mocks.getEmailDomainStatus.mockResolvedValue("unknown");
+
+    const result = await createScalevCheckout({
+      ...validCheckout,
+      recipientEmail: validCheckout.customerEmail,
+    });
+
+    expect(mocks.getEmailDomainStatus).toHaveBeenCalledTimes(1);
+    expect(result.success).toBe(true);
+  });
+
+  test("bounds DNS work: at most 10 addresses, a few at a time", async () => {
+    const { createScalevCheckout } = await import(
+      "@/lib/payment/checkout-service"
+    );
+    let inFlight = 0;
+    let peak = 0;
+    mocks.getEmailDomainStatus.mockImplementation(async () => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await Promise.resolve();
+      inFlight -= 1;
+      return "ok";
+    });
+    const item = {
+      serviceId: "service-1",
+      recipientName: "Penerima",
+      deliveryMethod: DeliveryMethod.EMAIL,
+      sendTo: SendTo.RECIPIENT,
+    };
+
+    await createScalevCheckout({
+      customerName: "Faiz",
+      customerEmail: "faiz@example.com",
+      customerPhone: "081234567890",
+      paymentMethod: "qris",
+      lineItems: Array.from({ length: 30 }, (_, index) => ({
+        ...item,
+        recipientEmail: `r${index}@domain${index}.id`,
+      })),
+    });
+
+    expect(mocks.getEmailDomainStatus).toHaveBeenCalledTimes(10);
+    expect(mocks.getEmailDomainStatus).toHaveBeenNthCalledWith(1, "faiz@example.com");
+    expect(peak).toBeLessThanOrEqual(4);
   });
 
   test("refuses a disposable recipient email", async () => {
