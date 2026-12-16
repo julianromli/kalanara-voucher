@@ -27,6 +27,15 @@ describe("getEmailDomainStatus", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
+  /** Answers for the looked-up domain; gmail.com (the control) stays healthy. */
+  function answerFor(answer: () => Promise<unknown>) {
+    resolveMx.mockImplementation((domain: string) =>
+      domain === "gmail.com"
+        ? Promise.resolve([{ priority: 5, exchange: "gmail-smtp-in.l.google.com" }])
+        : answer()
+    );
+  }
+
   test("a domain with mail servers is ok", async () => {
     resolveMx.mockResolvedValue([{ priority: 10, exchange: "mx00.mail.com" }]);
     await expect(getEmailDomainStatus("tri@mail.com")).resolves.toBe("ok");
@@ -42,17 +51,27 @@ describe("getEmailDomainStatus", () => {
     ["no MX record (test.com)", dnsError("ENODATA")],
     ["a domain that does not exist", dnsError("ENOTFOUND")],
   ])("refuses %s", async (_label, error) => {
-    resolveMx.mockRejectedValue(error);
+    answerFor(() => Promise.reject(error));
     await expect(getEmailDomainStatus("mail@test.com")).resolves.toBe("no-mail");
   });
 
   test.each([[[{ priority: 0, exchange: "" }]], [[{ priority: 0, exchange: "." }]], [[]]])(
     "refuses a null or empty MX answer (%#)",
     async (records) => {
-      resolveMx.mockResolvedValue(records);
+      answerFor(() => Promise.resolve(records));
       await expect(getEmailDomainStatus("a@example.com")).resolves.toBe("no-mail");
     }
   );
+
+  test("does not refuse when the resolver also fails the control domain", async () => {
+    resolveMx.mockRejectedValue(dnsError("ENODATA"));
+
+    await expect(getEmailDomainStatus("mail@test.com")).resolves.toBe("unknown");
+    expect(resolveMx).toHaveBeenCalledWith("gmail.com");
+    // A broken resolver is not cached as proof against the domain.
+    await getEmailDomainStatus("mail@test.com");
+    expect(resolveMx.mock.calls.filter(([d]) => d === "test.com")).toHaveLength(2);
+  });
 
   test.each(["ETIMEOUT", "ESERVFAIL", "ECONNREFUSED", "EREFUSED"])(
     "lets the address through when DNS fails with %s",

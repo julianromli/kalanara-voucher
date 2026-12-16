@@ -10,13 +10,17 @@ import { canonicalEmailAddress } from "@/lib/email-address";
  *
  * Only a definite DNS answer refuses an address. Timeouts and server
  * failures return "unknown" and the checkout goes ahead, so a DNS hiccup
- * never blocks a real buyer.
+ * never blocks a real buyer. A "no mail" answer also has to survive a
+ * control lookup of a domain that surely has MX records: a resolver that
+ * answers "no data" for everything is broken, not proof.
  */
 export type EmailDomainStatus = "ok" | "no-mail" | "unknown";
 
 const LOOKUP_TIMEOUT_MS = 3_000;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 2_000;
+const CONTROL_DOMAIN = "gmail.com";
+const CONTROL_TTL_MS = 10 * 60 * 1000;
 
 // Big inboxes are known to take mail: no lookup needed.
 const KNOWN_MAIL_DOMAINS = new Set([
@@ -78,6 +82,17 @@ async function lookupMx(domain: string): Promise<EmailDomainStatus> {
   }
 }
 
+let controlCheck: { healthy: boolean; expiresAt: number } | undefined;
+
+/** Does this server's DNS find MX records for a domain that has them? */
+async function resolverIsHealthy(): Promise<boolean> {
+  if (controlCheck && controlCheck.expiresAt > Date.now()) return controlCheck.healthy;
+  const healthy = (await lookupMx(CONTROL_DOMAIN)) === "ok";
+  if (!healthy) console.warn("[Email MX] Control lookup failed; not refusing addresses");
+  controlCheck = { healthy, expiresAt: Date.now() + CONTROL_TTL_MS };
+  return healthy;
+}
+
 export async function getEmailDomainStatus(email: string): Promise<EmailDomainStatus> {
   const canonical = canonicalEmailAddress(email);
   const domain = canonical.slice(canonical.lastIndexOf("@") + 1).replace(/\.$/, "");
@@ -88,6 +103,7 @@ export async function getEmailDomainStatus(email: string): Promise<EmailDomainSt
   if (cached && cached.expiresAt > Date.now()) return cached.status;
 
   const status = await lookupMx(domain);
+  if (status === "no-mail" && !(await resolverIsHealthy())) return "unknown";
   if (status !== "unknown") remember(domain, status);
   return status;
 }
@@ -95,4 +111,5 @@ export async function getEmailDomainStatus(email: string): Promise<EmailDomainSt
 /** Test hook: forget cached answers. */
 export function clearEmailDomainCache() {
   cache.clear();
+  controlCheck = undefined;
 }
