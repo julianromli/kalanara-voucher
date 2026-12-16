@@ -2,6 +2,8 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import type { TurnstileInstance } from "@marsidev/react-turnstile";
+import { TURNSTILE_SITE_KEY } from "@/components/checkout/checkout-turnstile";
 import { useToast } from "@/context/ToastContext";
 import { useCheckoutDiscount } from "@/hooks/use-checkout-discount";
 import { usePaymentOptions } from "@/hooks/usePaymentOptions";
@@ -66,6 +68,11 @@ export function useCheckoutSubmit({
     showToast,
   });
   const [isProcessing, setIsProcessing] = useState(false);
+  // Turnstile token for the next submit; null while the check is running,
+  // after it expired, and after a submit used it (tokens pass only once).
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const turnstileRef = useRef<TurnstileInstance | undefined>(undefined);
+  const waitingForBotCheck = Boolean(TURNSTILE_SITE_KEY) && !turnstileToken;
   // State updates land after the click; the ref stops a second submit
   // (double click, Enter) that arrives before the button re-renders disabled.
   const inFlightRef = useRef(false);
@@ -77,6 +84,7 @@ export function useCheckoutSubmit({
   // onSubmit never runs without a usable payment method.
   const submitDisabled =
     isProcessing ||
+    waitingForBotCheck ||
     (!isComplimentary &&
       (!payment.paymentMethod ||
         (payment.paymentMethod === "va" && !payment.subPaymentMethod) ||
@@ -102,9 +110,11 @@ export function useCheckoutSubmit({
           : undefined,
     };
 
+    const botCheckFields = turnstileToken ? { turnstileToken } : {};
+
     try {
       const result = await submitCheckoutPayment({
-        request: { ...body, ...paymentFields },
+        request: { ...body, ...paymentFields, ...botCheckFields },
         onPopupBlocked: () => showToast(POPUP_BLOCKED_MESSAGE, "info"),
       });
       onCreated?.(result);
@@ -126,6 +136,9 @@ export function useCheckoutSubmit({
           : "Gagal memproses pembayaran. Silakan coba lagi.",
         "error"
       );
+      // The server spent the token: fetch a fresh one for the next try.
+      setTurnstileToken(null);
+      turnstileRef.current?.reset();
       inFlightRef.current = false;
       setIsProcessing(false);
     }
@@ -140,5 +153,7 @@ export function useCheckoutSubmit({
     isComplimentary,
     submitDisabled,
     submitCheckout,
+    turnstileRef,
+    setTurnstileToken,
   };
 }

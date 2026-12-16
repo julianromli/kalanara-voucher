@@ -69,6 +69,8 @@ interface ScalevCheckoutBaseRequest {
   discountCode?: string;
   paymentMethod?: ScalevPaymentMethod;
   subPaymentMethod?: ScalevVABankCode;
+  /** Cloudflare Turnstile token; read and removed by the create-payment route. */
+  turnstileToken?: string;
 }
 
 export interface ScalevLegacyCheckoutRequest extends ScalevCheckoutBaseRequest {

@@ -11,8 +11,8 @@ const contentSecurityPolicy = [
   "object-src 'none'",
   "frame-ancestors 'none'",
   "form-action 'self'",
-  // Next.js inline bootstrap scripts and the Meta Pixel loader.
-  "script-src 'self' 'unsafe-inline' https://connect.facebook.net",
+  // Next.js inline bootstrap scripts, the Meta Pixel loader, and Turnstile.
+  "script-src 'self' 'unsafe-inline' https://connect.facebook.net https://challenges.cloudflare.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
@@ -29,8 +29,10 @@ const contentSecurityPolicy = [
     "https://*.ufs.sh",
     "https://utfs.io",
     "https://api.emailjs.com",
+    "https://challenges.cloudflare.com",
   ].join(" "),
-  "frame-src 'self'",
+  // Turnstile renders its challenge in an iframe.
+  "frame-src 'self' https://challenges.cloudflare.com",
   "worker-src 'self' blob:",
 ].join("; ");
 
