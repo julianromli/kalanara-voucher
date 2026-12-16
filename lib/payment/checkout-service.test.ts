@@ -230,6 +230,42 @@ describe("createScalevCheckout", () => {
     expect(result.success).toBe(true);
   });
 
+  test("bounds DNS work: at most 10 addresses, a few at a time", async () => {
+    const { createScalevCheckout } = await import(
+      "@/lib/payment/checkout-service"
+    );
+    let inFlight = 0;
+    let peak = 0;
+    mocks.getEmailDomainStatus.mockImplementation(async () => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await Promise.resolve();
+      inFlight -= 1;
+      return "ok";
+    });
+    const item = {
+      serviceId: "service-1",
+      recipientName: "Penerima",
+      deliveryMethod: DeliveryMethod.EMAIL,
+      sendTo: SendTo.RECIPIENT,
+    };
+
+    await createScalevCheckout({
+      customerName: "Faiz",
+      customerEmail: "faiz@example.com",
+      customerPhone: "081234567890",
+      paymentMethod: "qris",
+      lineItems: Array.from({ length: 30 }, (_, index) => ({
+        ...item,
+        recipientEmail: `r${index}@domain${index}.id`,
+      })),
+    });
+
+    expect(mocks.getEmailDomainStatus).toHaveBeenCalledTimes(10);
+    expect(mocks.getEmailDomainStatus).toHaveBeenNthCalledWith(1, "faiz@example.com");
+    expect(peak).toBeLessThanOrEqual(4);
+  });
+
   test("refuses a disposable recipient email", async () => {
     const { createScalevCheckout } = await import(
       "@/lib/payment/checkout-service"

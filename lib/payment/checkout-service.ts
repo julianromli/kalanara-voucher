@@ -114,13 +114,23 @@ function findDisposableCheckoutEmail(
   return checkoutEmails(checkout).find(isDisposableEmailAddress);
 }
 
-/** The first address whose domain has no mail server (no MX, null MX, no domain). */
+// A cart can name any number of recipients; DNS work per checkout stays
+// bounded. The buyer comes first, so the buyer's address is always checked.
+const MAX_EMAIL_DOMAIN_CHECKS = 10;
+const EMAIL_DOMAIN_CHECK_CONCURRENCY = 4;
+
+/** The first address whose domain cannot receive mail (see lib/email-domain-mx). */
 async function findUndeliverableCheckoutEmail(
   checkout: ValidatedCheckoutRequest
 ): Promise<string | undefined> {
-  const emails = checkoutEmails(checkout);
-  const statuses = await Promise.all(emails.map(getEmailDomainStatus));
-  return emails.find((_email, index) => statuses[index] === "no-mail");
+  const emails = checkoutEmails(checkout).slice(0, MAX_EMAIL_DOMAIN_CHECKS);
+  for (let start = 0; start < emails.length; start += EMAIL_DOMAIN_CHECK_CONCURRENCY) {
+    const batch = emails.slice(start, start + EMAIL_DOMAIN_CHECK_CONCURRENCY);
+    const statuses = await Promise.all(batch.map((email) => getEmailDomainStatus(email)));
+    const refused = batch.find((_email, index) => statuses[index] === "no-mail");
+    if (refused) return refused;
+  }
+  return undefined;
 }
 
 function extractPaymentLink(
