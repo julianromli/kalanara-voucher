@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -14,6 +15,18 @@ import { btnLightClassName } from "@/lib/btn-light";
 import { cn } from "@/lib/utils";
 import { PromoCountdown } from "@/components/promo-countdown";
 import { getPromoCountdownEndAt } from "@/lib/promoCountdown";
+import { getSharePreviewCopy } from "@/lib/seasonalPromoCopy";
+import { metadata as siteMetadata } from "@/app/layout";
+
+/** During a seasonal promo, links shared to WhatsApp and social say so. */
+export async function generateMetadata(): Promise<Metadata> {
+  const preview = getSharePreviewCopy(await getPromoCountdownEndAt());
+  if (!preview) return {};
+  return {
+    openGraph: { ...siteMetadata.openGraph, ...preview },
+    twitter: { ...siteMetadata.twitter, ...preview },
+  };
+}
 
 export default async function LandingPage() {
   const [

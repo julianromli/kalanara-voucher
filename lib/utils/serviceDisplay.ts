@@ -10,6 +10,9 @@
 const LIST_PRICE_LINE =
   /^\s*harga\s+normal\s*:?\s*rp\.?\s*([\d.,]+?)(?:,-|,00)?\s*(?:\r?\n|$)/i;
 
+/** "Hemat : Rp 28.000,-": the card already shows the savings it computed. */
+const SAVINGS_LINE = /^hemat\s*:?\s*rp\.?\s*[\d.,]+(?:,?-)?$/i;
+
 export interface ServiceDescriptionParts {
   /** The "harga normal" amount, when it is higher than the selling price. */
   listPrice: number | null;
@@ -38,7 +41,7 @@ export function splitServiceDescription(
   const body = rest
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter(Boolean)
+    .filter((line) => line && !(match && SAVINGS_LINE.test(line)))
     .join(" · ");
 
   return {

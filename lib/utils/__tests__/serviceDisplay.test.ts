@@ -26,6 +26,15 @@ describe("splitServiceDescription", () => {
     expect(parts.body).toBe("Day 1 · Foot-bath, Body Massage");
   });
 
+  it("drops the savings line, which the card already shows", () => {
+    expect(
+      splitServiceDescription(
+        "Harga Normal : Rp 690.000,-\nHemat : Rp  103.500,-\n\nFootbath, Body Massage",
+        586500
+      )
+    ).toEqual({ listPrice: 690000, body: "Footbath, Body Massage" });
+  });
+
   it("leaves descriptions without a list price alone", () => {
     expect(
       splitServiceDescription("Footbath, Manicure, Pedicure\n", 210000)
