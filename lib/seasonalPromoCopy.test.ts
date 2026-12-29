@@ -5,7 +5,7 @@ import {
   getSharePreviewCopy,
 } from "@/lib/seasonalPromoCopy";
 
-const NEW_YEAR_END = "2027-01-03T16:59:00.000Z"; // 3 Januari 2027, 23.59 WIB
+const NEW_YEAR_END = "2027-01-04T16:59:00.000Z"; // 4 Januari 2027, 23.59 WIB
 
 describe("seasonal promo copy", () => {
   it("uses the new year wording while the 1.1 countdown is on", () => {

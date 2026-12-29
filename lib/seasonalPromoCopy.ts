@@ -45,7 +45,7 @@ const SEASONAL_PROMOS: readonly SeasonalPromo[] = [
     sharePreview: {
       title: "Flash Sale Tahun Baru 2027 | Kalanara Spa Galaxy Bekasi",
       description:
-        "Buka 2027 dengan me time. Diskon 10% semua paket spa, 1–3 Januari. Voucher berlaku 3 bulan, khusus wanita.",
+        "Buka 2027 dengan me time. Diskon 10% semua paket spa, 1–4 Januari. Voucher berlaku 3 bulan, khusus wanita.",
     },
   },
 ];
