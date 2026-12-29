@@ -16,6 +16,7 @@ import {
   splitServiceDescription,
 } from "@/lib/utils/serviceDisplay";
 import type { ServicesCopy } from "@/lib/landingCopy";
+import { getBundleCopy } from "@/lib/seasonalPromoCopy";
 
 interface ServicesSectionProps {
   services: Service[];
@@ -70,6 +71,7 @@ export function ServicesSection({ services, copy, promoEndAt }: ServicesSectionP
     .filter((item) => isBundleService(item.service))
     .sort((a, b) => (b.savings?.amount ?? 0) - (a.savings?.amount ?? 0));
   const singles = priced.filter((item) => !isBundleService(item.service));
+  const bundleCopy = getBundleCopy(promoEndAt);
 
   return (
     <section
@@ -87,17 +89,16 @@ export function ServicesSection({ services, copy, promoEndAt }: ServicesSectionP
             <div className="mb-8 flex flex-col gap-6 md:mb-10 lg:flex-row lg:items-end lg:justify-between">
               <div className="flex max-w-prose flex-col">
                 <p className="text-sm font-medium uppercase tracking-[0.12em] text-primary-foreground/75">
-                  Paling hemat
+                  {bundleCopy.eyebrow}
                 </p>
                 <h2
                   id="bundles-title"
                   className="t-title mt-2 text-3xl sm:text-4xl"
                 >
-                  Paket bundle
+                  {bundleCopy.title}
                 </h2>
                 <p className="t-lede mt-3 text-base text-primary-foreground/80">
-                  Beli beberapa voucher sekaligus, hemat lebih banyak. Bisa dipakai
-                  sendiri atau dibagi ke orang tersayang.
+                  {bundleCopy.description}
                 </p>
               </div>
               {promoEndAt ? (
