@@ -239,6 +239,8 @@ Phones are stored as `62...`. Send any common form (`0812...`, `+62 812...`, `62
 | `memberBatal` (stamp) | `POST /stamps/{id}/void` `{ reason?, confirmClaimed?, actor }` admin key only | `{ stampId, via: "void"/"correction", member }` | `admin_required`, `stamp_not_found`, `already_voided`, `correction_reason_required`, `needs_confirm_claimed` (`data.claims`) |
 | `memberBatal` (claim) | `POST /claims/{id}/void` `{ actor }` admin key only | `{ claimId, member }` | `admin_required`, `claim_not_found`, `claim_void_window_passed` |
 | `vcBatalNota` | `POST /receipts/void` `{ receiptKey, reason?, confirmClaimed?, actor }` | `{ receiptKey, memberId, stamps: [{ stampId, status: "ok"/"already_voided", via }] }` | `receipt_not_found`, `admin_required`, `correction_reason_required`, `needs_confirm_claimed` (`data` has `failedStampId`, `voided`, `claims`) |
+| `vtJalan` (redeem) | `POST /vouchers/redeem` `{ code, receiptKey, redeemedAt (ISO, receipt time), actor }` | `{ code, redeemedAt, replayed }` | `voucher_not_found`, `voucher_already_redeemed` (`data.redeemedAt`), `voucher_expired`, `staging_write_forbidden` |
+| `vtJalan` (cancel) | `POST /vouchers/restore` `{ code, receiptKey, redeemedAt, actor }` | `{ code, replayed }` | `voucher_not_found`, `voucher_redemption_mismatch` (`data.redeemedAt`), `staging_write_forbidden` |
 
 Notes:
 
@@ -264,6 +266,13 @@ Notes:
   and a reason. If it stops halfway, `data.voided` lists what was done; sending
   it again finishes the rest (already voided stamps count as done). It is
   not a database transaction across stamps.
+- **Vouchers.** `redeemedAt` is the receipt's own time. It is stored as
+  `vouchers.redeemed_at` and identifies the redemption: the same time again is a
+  replay, and `/vouchers/restore` undoes only a redemption with that exact time,
+  never one made in the voucher admin. It may be at most 30 days old (late
+  retries), and expiry is checked against it. A staging key cannot change any
+  voucher. No migration is needed. Checking a code stays on the public
+  `GET /api/vouchers/public-lookup`.
 - **Not supported:** "tandai hadiah lama" (marking an old reward as claimed). Do it in the voucher admin.
 
 ## Error codes
@@ -291,6 +300,8 @@ Notes:
 | `correction_reason_required` | 422 | void after 5 minutes without a reason |
 | `needs_confirm_claimed` | 409 | resend with `confirmClaimed: true` |
 | `claim_void_window_passed` | 409 | claim older than 5 minutes |
+| `voucher_not_found` | 404 | |
+| `voucher_already_redeemed` / `voucher_expired` / `voucher_redemption_mismatch` | 409 | |
 | `server_error` | 500 | retry; details are only in the voucher logs |
 
 ## Rate limits
