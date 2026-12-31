@@ -694,6 +694,135 @@
     pointer-events: none;
 }
 
+/* New-year surprise: paper envelopes. Seasonal, so motion runs longer than UI. */
+.envelope {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    perspective: 600px;
+}
+
+.envelope-body,
+.envelope-flap,
+.envelope-letter {
+    position: absolute;
+}
+
+.envelope-body {
+    inset: 0;
+    border-radius: 2px 2px 0.375rem 0.375rem;
+    background:
+        linear-gradient(to top right, var(--color-sand-200) 49.6%, transparent 50%) left / 50% 100% no-repeat,
+        linear-gradient(to top left, var(--color-sand-200) 49.6%, transparent 50%) right / 50% 100% no-repeat,
+        var(--color-sand-100);
+    box-shadow: 0 8px 18px -8px rgb(0 0 0 / 0.55);
+}
+
+.envelope-flap {
+    inset: 0 0 38% 0;
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+    background-color: var(--color-sand-50);
+    filter: brightness(0.97);
+    transform-origin: top;
+    transition: transform 420ms var(--ease-out);
+}
+
+.envelope-seal {
+    position: absolute;
+    top: 62%;
+    left: 50%;
+    display: grid;
+    place-items: center;
+    width: 26%;
+    aspect-ratio: 1;
+    translate: -50% -50%;
+    border-radius: 999px;
+    background-color: #3f6b66;
+    color: var(--color-sand-50);
+    box-shadow:
+        inset 0 0 0 1.5px rgb(255 255 255 / 0.28),
+        0 1px 3px rgb(0 0 0 / 0.35);
+    transition:
+        opacity 140ms linear,
+        transform 200ms var(--ease-out);
+}
+
+.envelope-seal svg {
+    width: 58%;
+    height: 58%;
+}
+
+.envelope[data-open="true"] .envelope-seal {
+    opacity: 0;
+    transform: scale(1.35);
+}
+
+.envelope-letter {
+    inset: 10% 8% 12%;
+    border-radius: 0.25rem;
+    background-color: #fff;
+    opacity: 0;
+    transition:
+        transform 420ms var(--ease-out) 260ms,
+        opacity 120ms linear 240ms;
+}
+
+.envelope[data-open="true"] .envelope-flap {
+    transform: rotateX(180deg);
+}
+
+.envelope[data-open="true"] .envelope-letter {
+    opacity: 1;
+    transform: translateY(-46%);
+}
+
+@keyframes envelope-wiggle {
+    0%,
+    88%,
+    100% {
+        transform: rotate(0);
+    }
+    91% {
+        transform: rotate(-5deg);
+    }
+    94% {
+        transform: rotate(5deg);
+    }
+    97% {
+        transform: rotate(-3deg);
+    }
+}
+
+@keyframes gift-reveal {
+    from {
+        opacity: 0;
+        transform: translateY(14px);
+    }
+}
+
+.gift-reveal {
+    animation: gift-reveal 380ms var(--ease-out) both;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .envelope-wiggle {
+        animation: envelope-wiggle 4.5s ease-in-out infinite;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .envelope-flap,
+    .envelope-letter,
+    .envelope-seal {
+        transition: none;
+    }
+
+    .gift-reveal {
+        animation-name: fadeOnly;
+    }
+}
+
 /* Accessibility - Respect reduced motion preference.
  * Gentler, not zero: entrances keep a short fade, movement and scale go.
  * Colour transitions stay because they carry state, not travel. */
