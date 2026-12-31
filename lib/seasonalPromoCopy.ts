@@ -17,12 +17,22 @@ export interface SharePreviewCopy {
   description: string;
 }
 
+/** Wording of the envelope surprise and its floating button on the landing. */
+export interface SurpriseCopy {
+  /** Year the hero fireworks spell out. */
+  year: string;
+  teaser: string;
+  title: string;
+  description: string;
+}
+
 interface SeasonalPromo {
   /** First and last end time (exclusive) that belong to this promo, WIB. */
   endsFrom: string;
   endsBefore: string;
   bundles: BundleCopy;
   sharePreview: SharePreviewCopy;
+  surprise: SurpriseCopy;
 }
 
 export const DEFAULT_BUNDLE_COPY: BundleCopy = {
@@ -46,6 +56,12 @@ const SEASONAL_PROMOS: readonly SeasonalPromo[] = [
       title: "Flash Sale Tahun Baru 2027 | Kalanara Spa Galaxy Bekasi",
       description:
         "Buka 2027 dengan me time. Diskon 10% semua paket spa, 1–4 Januari. Voucher berlaku 3 bulan, khusus wanita.",
+    },
+    surprise: {
+      year: "2027",
+      teaser: "Ada kejutan buat kamu",
+      title: "Selamat tahun baru! Ini buat kamu",
+      description: "Tiga amplop, tiga cara mulai 2027. Pilih satu, lihat isinya.",
     },
   },
 ];
@@ -71,4 +87,9 @@ export function getSharePreviewCopy(
   promoEndAt?: string | null
 ): SharePreviewCopy | null {
   return findSeasonalPromo(promoEndAt)?.sharePreview ?? null;
+}
+
+/** New-year fireworks and envelope surprise; null outside a seasonal promo. */
+export function getSurpriseCopy(promoEndAt?: string | null): SurpriseCopy | null {
+  return findSeasonalPromo(promoEndAt)?.surprise ?? null;
 }

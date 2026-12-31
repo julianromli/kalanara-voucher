@@ -41,7 +41,7 @@ export function formatPromoDeadline(endAt: string): string {
 }
 
 /** "1 hari 04:05:06" or "04:05:06"; dashes before mount. */
-function formatClock(parts: CountdownParts | null): string {
+export function formatClock(parts: CountdownParts | null): string {
   if (!parts) return "--:--:--";
   const clock = `${pad(parts.hours)}:${pad(parts.minutes)}:${pad(parts.seconds)}`;
   return parts.days > 0 ? `${parts.days} hari ${clock}` : clock;

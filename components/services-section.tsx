@@ -45,6 +45,39 @@ interface Savings {
   percent: number;
 }
 
+/** A bundle offered inside one envelope of the landing surprise. */
+export interface SurpriseGift {
+  service: Service;
+  name: string;
+  body: string;
+  listPrice: number;
+  savings: Savings;
+}
+
+const SURPRISE_GIFT_COUNT = 3;
+
+/** The envelope already says it is a promo, so drop those words from the name. */
+function giftName(service: Service): string {
+  return displayServiceName(service.name, service.duration)
+    .replace(/^best deal\s+/i, "")
+    .replace(/\s*-\s*flash sale\s*[\d.]*/i, "")
+    .trim();
+}
+
+/** The easiest bundles to say yes to: real savings, lowest price first. */
+export function pickSurpriseGifts(services: Service[]): SurpriseGift[] {
+  return services
+    .filter(isBundleService)
+    .map(priceService)
+    .flatMap(({ service, listPrice, body, savings }) =>
+      listPrice && savings
+        ? [{ service, name: giftName(service), body, listPrice, savings }]
+        : []
+    )
+    .sort((a, b) => a.service.price - b.service.price)
+    .slice(0, SURPRISE_GIFT_COUNT);
+}
+
 /** A service with its description parsed once: list price, body text, savings. */
 interface PricedService {
   service: Service;
