@@ -59,6 +59,13 @@ export const PANEL_ERRORS = {
     status: 409,
     message: "Tukar hadiah hanya bisa dibatalkan dalam 5 menit.",
   },
+  voucher_not_found: { status: 404, message: "Kode voucher tidak ditemukan." },
+  voucher_already_redeemed: { status: 409, message: "Voucher sudah pernah ditukarkan." },
+  voucher_expired: { status: 409, message: "Voucher sudah kedaluwarsa." },
+  voucher_redemption_mismatch: {
+    status: 409,
+    message: "Voucher ditukar lewat jalur lain, jadi tidak bisa dikembalikan dari nota ini.",
+  },
   server_error: { status: 500, message: "Terjadi kesalahan di server voucher. Coba lagi." },
 } as const satisfies Record<string, { status: number; message: string }>;
 
