@@ -226,6 +226,7 @@ Phones are stored as `62...`. Send any common form (`0812...`, `+62 812...`, `62
 | `memberDetail` | `GET /members/{id}` | `{ member, receipts: [{ receiptKey, stampIds, createdAt }] }` (last 100). Errors: `member_not_found` |
 | `memberList` | `POST /members/list` `{ q?, page?, pageSize? (max 50, default 50), tier? "all"/"0".."3" }` | `{ members: [{ id, name, phone, effectiveTier, stampCount, lastVisitAt, createdAt, nextMilestone, nextRewardName, waConsent }], page, pageSize, total, totalPages }` |
 | `memberDash` | `GET /members/dashboard` (needs migration 044) | `{ levels: { total, byTier: { "0".."3": n } }, followUp: { nearReward: [...], frequent: [...] }, today: { stamps, claims, newMembers, newMemberList: [{ id, name, phone, source, createdAt }] } }` |
+| `cekVoucher` | `POST /vouchers/price` `{ code }` | `{ code, listAmount, paidAmount }`. `paidAmount` is what the buyer paid after discount, or `null` when no order is linked. A staging key may read it. Errors: `voucher_not_found` |
 
 ### Writes (Idempotency-Key and actor required)
 

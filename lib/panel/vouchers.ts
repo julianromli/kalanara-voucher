@@ -40,6 +40,47 @@ export async function loadVoucherState(code: string) {
   return data;
 }
 
+/**
+ * `amount` on a voucher is the list price. The price after discount lives on
+ * the order that issued it. `paidAmount` is null when no order is linked
+ * (vouchers made by hand), never a guess.
+ */
+export async function loadVoucherPaidAmount(
+  code: string
+): Promise<{ listAmount: number; paidAmount: number | null } | null> {
+  const db = getAdminClient();
+  const { data: voucher, error } = await db
+    .from("vouchers")
+    .select("amount, source_order_id, source_order_item_id")
+    .eq("code", code)
+    .maybeSingle();
+  if (error) throwDbError(error);
+  if (!voucher) return null;
+
+  let paid: number | null = null;
+  if (voucher.source_order_item_id) {
+    const item = await db
+      .from("order_items")
+      .select("final_unit_price")
+      .eq("id", voucher.source_order_item_id)
+      .maybeSingle();
+    if (item.error) throwDbError(item.error);
+    paid = item.data?.final_unit_price ?? null;
+  } else if (voucher.source_order_id) {
+    const order = await db
+      .from("orders")
+      .select("subtotal_amount, discount_amount, total_amount")
+      .eq("id", voucher.source_order_id)
+      .maybeSingle();
+    if (order.error) throwDbError(order.error);
+    if (order.data) {
+      const { subtotal_amount: subtotal, discount_amount: discount, total_amount: total } = order.data;
+      paid = subtotal > 0 ? Math.max(0, subtotal - (discount ?? 0)) : total;
+    }
+  }
+  return { listAmount: voucher.amount, paidAmount: paid === null ? null : Math.round(paid) };
+}
+
 export function isSameInstant(a: string | null, b: string): boolean {
   return a !== null && new Date(a).getTime() === new Date(b).getTime();
 }
