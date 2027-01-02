@@ -138,8 +138,9 @@ BEGIN
   IF v_id IS NOT NULL THEN
     RETURN v_id;
   END IF;
-  INSERT INTO public.actors (kind, display_name, role, external_key)
-  VALUES ('panel', v_name, p_role, v_key)
+  -- A derived id stays valid in server caches even after a database restore.
+  INSERT INTO public.actors (id, kind, display_name, role, external_key)
+  VALUES (md5(v_key)::uuid, 'panel', v_name, p_role, v_key)
   ON CONFLICT (external_key) DO UPDATE SET role = EXCLUDED.role, updated_at = now()
   RETURNING id INTO v_id;
   RETURN v_id;
