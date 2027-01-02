@@ -10,6 +10,6 @@ describe("next.config", () => {
   });
 
   test("traces voucher PDF assets into the admin purchases page, where manual completion delivers vouchers", () => {
-    expect(VOUCHER_PDF_SERVER_ROUTES).toContain("/admin/purchases");
+    expect(VOUCHER_PDF_SERVER_ROUTES).toContain("/admin/**/purchases");
   });
 });

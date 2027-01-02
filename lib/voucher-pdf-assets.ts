@@ -21,7 +21,8 @@ export const VOUCHER_PDF_SERVER_ASSETS = [
 // the admin purchases page all email vouchers in-process
 // (lib/payment/voucher-service.ts).
 export const VOUCHER_PDF_SERVER_ROUTES = [
-  "/admin/purchases",
+  // The trace key keeps the (protected) route group.
+  "/admin/**/purchases",
   "/api/admin/vouchers/resend",
   "/api/orders/public-status",
   "/api/scalev/create-payment",

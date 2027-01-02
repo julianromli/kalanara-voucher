@@ -17,7 +17,7 @@ These migrations keep the previous deployment working, so checkout stays up duri
 
 1. Apply `045_lock_down_api_writes.sql` now. It closes the access gap on `admins` and does not depend on the others.
 2. Apply `046` through `052` in order. Each file from 046 to 051 runs in one transaction.
-3. Deploy the application.
+3. Deploy the application. The production build reads the new catalog tables, so it fails on purpose until the migrations are applied. This includes preview builds that use the same database.
 4. Open `/admin/services` and `/admin/promotions` and check bundle contents and prices.
 5. Check that the jobs exist: `select jobname, schedule from cron.job;`
 

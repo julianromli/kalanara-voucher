@@ -48,7 +48,7 @@ import {
   sessionProgress,
 } from "@/lib/vouchers/admin";
 import { VOUCHER_STATUS_LABELS, voucherStatus } from "@/lib/vouchers/status";
-import { formatJakartaOrderDateTime } from "@/lib/format-date";
+import { formatJakartaOrderDateTime, formatVoucherExpiryDate } from "@/lib/format-date";
 import { OrderStatusHistory } from "@/components/admin/order-status-history";
 import { Textarea } from "@/components/ui/textarea";
 import { sortOrderItems } from "@/lib/orderItems";
@@ -547,7 +547,7 @@ export function PurchasesClient({
                             ) : null}
                           </TableCell>
                           <TableCell>
-                            {new Date(order.created_at).toLocaleDateString("id-ID")}
+                            {formatVoucherExpiryDate(order.created_at)}
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex items-center justify-end gap-2">
@@ -871,9 +871,7 @@ export function PurchasesClient({
                     </span>
                     <span className="text-right text-sm">
                       {selectedOrder.payment_transaction_time
-                        ? new Date(
-                            selectedOrder.payment_transaction_time,
-                          ).toLocaleString("id-ID")
+                        ? formatJakartaOrderDateTime(selectedOrder.payment_transaction_time)
                         : "-"}
                     </span>
                   </div>
@@ -889,7 +887,7 @@ export function PurchasesClient({
               <div className="text-xs text-muted-foreground">
                 <p>
                   Dibuat:{" "}
-                  {new Date(selectedOrder.created_at).toLocaleString("id-ID")}
+                  {formatJakartaOrderDateTime(selectedOrder.created_at)}
                 </p>
               </div>
 

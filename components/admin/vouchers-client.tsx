@@ -196,7 +196,14 @@ export function VouchersClient({
     setVoidReason("");
   };
 
-  const closeActionDialog = () => {
+  // An action started from the detail view returns there afterwards.
+  const [returnToDetail, setReturnToDetail] = useState(false);
+
+  const closeActionDialog = (next?: VoucherAdminListRow) => {
+    if (returnToDetail && selectedVoucher) {
+      setDetailVoucher(next ?? selectedVoucher);
+    }
+    setReturnToDetail(false);
     setSelectedVoucher(null);
     setActionType(null);
   };
@@ -234,6 +241,7 @@ export function VouchersClient({
 
     const voucher = selectedVoucher;
     const action = actionType;
+    let next: VoucherAdminListRow = voucher;
 
     startActionTransition(async () => {
       applyOptimisticUpdate(
@@ -244,6 +252,9 @@ export function VouchersClient({
 
       try {
         const result = await runVoucherAction(voucher, action);
+        if (result.success && action === "redeem") {
+          [next] = applyOptimisticVoucherUpdate([voucher], { type: "redeem", id: voucher.id });
+        }
         showToast(
           result.message || "Terjadi kesalahan.",
           result.success ? "success" : "error",
@@ -251,7 +262,7 @@ export function VouchersClient({
       } catch {
         showToast("Terjadi kesalahan.", "error");
       } finally {
-        closeActionDialog();
+        closeActionDialog(next);
       }
     });
   };
@@ -647,9 +658,15 @@ export function VouchersClient({
       </AdminPageBody>
 
       <VoucherDetailDialog
-        voucher={detailVoucher}
+        voucher={
+          detailVoucher &&
+          (initialPage.rows.find((row) => row.id === detailVoucher.id) ?? detailVoucher)
+        }
         onClose={() => setDetailVoucher(null)}
-        onRedeem={(voucher, chosen) => openActionDialog(voucher, "redeem", chosen ?? null)}
+        onRedeem={(voucher, chosen) => {
+          openActionDialog(voucher, "redeem", chosen ?? null);
+          setReturnToDetail(true);
+        }}
       />
 
       {/* Action Confirmation Dialog */}
@@ -808,7 +825,7 @@ export function VouchersClient({
           <div className="flex gap-3 justify-end pt-4 border-t border-border">
             <Button
               variant="outline"
-              onClick={closeActionDialog}
+              onClick={() => closeActionDialog()}
               disabled={isProcessing}
             >
               Batal

@@ -114,8 +114,8 @@ export function PromotionsClient({ promotions, services }: PromotionsClientProps
               }
             />
           ) : (
-            <Table>
-              <TableHeader>
+            <Table className="block md:table">
+              <TableHeader className="hidden md:table-header-group">
                 <TableRow>
                   <TableHead>Promosi</TableHead>
                   <TableHead>Periode</TableHead>
@@ -125,25 +125,31 @@ export function PromotionsClient({ promotions, services }: PromotionsClientProps
                   <TableHead className="text-right">Aksi</TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody>
+              <TableBody className="block md:table-row-group">
                 {visible.map((row) => (
-                  <TableRow key={row.id}>
-                    <TableCell className="min-w-40 whitespace-normal font-medium text-foreground">
+                  <TableRow key={row.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4 md:table-row md:p-0">
+                    <TableCell className="min-w-40 flex-1 whitespace-normal p-0 font-medium text-foreground md:p-2">
                       {row.name}
                     </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
+                    <TableCell className="order-1 w-full whitespace-normal p-0 text-sm text-muted-foreground md:w-auto md:whitespace-nowrap md:p-2">
                       <span className="block">{formatJakartaDateTime(row.starts_at)}</span>
                       <span className="block">s/d {formatJakartaDateTime(row.ends_at)}</span>
                     </TableCell>
-                    <TableCell className="tabular-nums">{row.prices.length}</TableCell>
-                    <TableCell className="tabular-nums">{discountRange(row, basePrices)}</TableCell>
-                    <TableCell>
+                    <TableCell className="order-2 p-0 text-sm tabular-nums md:p-2">
+                      {row.prices.length}
+                      <span className="md:hidden"> layanan</span>
+                    </TableCell>
+                    <TableCell className="order-2 p-0 text-sm tabular-nums md:p-2">
+                      <span className="md:hidden">Diskon </span>
+                      {discountRange(row, basePrices)}
+                    </TableCell>
+                    <TableCell className="p-0 md:p-2">
                       <span className={cn("rounded-full px-2 py-1 text-xs font-medium", STATUS_CLASS[row.status])}>
                         {PROMOTION_STATUS_LABELS[row.status]}
                       </span>
                     </TableCell>
-                    <TableCell>
-                      <div className="flex justify-end gap-2">
+                    <TableCell className="order-3 w-full p-0 md:w-auto md:p-2">
+                      <div className="flex gap-2 md:justify-end">
                         <Button
                           type="button"
                           variant="outline"
