@@ -33,11 +33,6 @@ const DISCOUNT_CODE_COLUMNS =
 
 type DiscountCodeRecord = Omit<DiscountCode, "normalized_code">;
 
-// The deprecated column is never read. Admin screens still type it, and the
-// database keeps it equal to `code`.
-function withLegacyCode(record: DiscountCodeRecord): DiscountCode {
-  return { ...record, normalized_code: record.code };
-}
 
 const LIMIT_ENFORCING_REDEMPTION_STATUSES = ["PENDING", "SUCCEEDED"] as const;
 
@@ -326,7 +321,7 @@ export async function getDiscountCodesWithStats() {
   });
 
   return ((codes ?? []) as DiscountCodeRecord[]).map((code) => ({
-    ...withLegacyCode(code),
+    ...code,
     successful_redemption_count: countsByCodeId.get(code.id) ?? 0,
   })) satisfies DiscountCodeWithStats[];
 }
@@ -405,7 +400,7 @@ export async function createDiscountCodeRecord(input: DiscountCodeFormInput) {
     throw new Error(toFriendlyDiscountWriteError(error));
   }
 
-  return withLegacyCode(data as DiscountCodeRecord);
+  return data as DiscountCodeRecord;
 }
 
 export async function updateDiscountCodeRecord(
@@ -426,7 +421,7 @@ export async function updateDiscountCodeRecord(
     throw new Error(toFriendlyDiscountWriteError(error));
   }
 
-  return withLegacyCode(data as DiscountCodeRecord);
+  return data as DiscountCodeRecord;
 }
 
 export async function setDiscountCodeActiveStateRecord(
@@ -445,5 +440,5 @@ export async function setDiscountCodeActiveStateRecord(
     throw new Error("Gagal mengubah status kode diskon.");
   }
 
-  return withLegacyCode(data as DiscountCodeRecord);
+  return data as DiscountCodeRecord;
 }

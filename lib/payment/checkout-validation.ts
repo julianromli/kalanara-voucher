@@ -26,6 +26,7 @@ export interface ValidatedCheckoutRequest {
   customerEmail: string;
   customerPhone: string;
   discountCode?: string;
+  expectedSubtotal?: number;
   paymentMethod?: ScalevPaymentMethod;
   subPaymentMethod?: ScalevVABankCode;
   lineItems: ValidatedCheckoutLineItem[];
@@ -196,6 +197,9 @@ export function validateCheckoutRequest(
     ...customer,
     lineItems: normalizedLineItems,
     discountCode: getOptionalString(data.discountCode),
+    ...(typeof data.expectedSubtotal === "number" && Number.isFinite(data.expectedSubtotal)
+      ? { expectedSubtotal: data.expectedSubtotal }
+      : {}),
     paymentMethod,
     subPaymentMethod:
       paymentMethod === "va" && subPaymentMethod

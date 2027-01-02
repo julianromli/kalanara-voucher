@@ -779,8 +779,15 @@ describe("createScalevCheckout", () => {
     expect(mocks.createCheckoutOrder).not.toHaveBeenCalled();
   });
 
+  test("stops when the price differs from the one the customer saw", async () => {
+    const { createScalevCheckout } = await import("@/lib/payment/checkout-service");
+    const result = await createScalevCheckout({ ...validCheckout, expectedSubtotal: 400000 });
+    expect(result).toMatchObject({ success: false, status: 409, body: { errorCode: "PRICE_CHANGED" } });
+    expect(mocks.createCheckoutOrder).not.toHaveBeenCalled();
+  });
+
   test.each([
-    [{ status: "price_changed" }, 409, "LOCAL_ORDER_FAILED", expect.stringContaining("Muat ulang halaman")], // pragma: allowlist secret
+    [{ status: "price_changed" }, 409, "PRICE_CHANGED", expect.stringContaining("Cek harga terbaru")],
     [{ status: "service_unavailable" }, 404, "SERVICE_UNAVAILABLE", "Layanan tidak tersedia."],
     [
       { status: "discount_rejected", reason: "GLOBAL_LIMIT_REACHED", message: "Kuota kode diskon sudah habis." },

@@ -49,8 +49,10 @@ export function phoneRules(requiredMessage: string | false) {
     validate: (value: unknown) => {
       const phone = String(value ?? "");
       if (!requiredMessage || !phone) return true;
-      return (PHONE_CHARACTERS.test(phone) && parsePhone(phone) !== null) ||
-        "Gunakan format 08xxxxxxxx atau +62xxxxxxxx";
+      const parsed = PHONE_CHARACTERS.test(phone) ? parsePhone(phone) : null;
+      // A foreign number needs its "+", so a mistyped number is not taken for one.
+      const accepted = parsed !== null && (parsed.startsWith("62") || phone.trim().startsWith("+"));
+      return accepted || "Gunakan format 08xxxxxxxx atau +62xxxxxxxx";
     },
     setValueAs: normalizePhone,
   };

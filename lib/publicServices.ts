@@ -8,6 +8,7 @@ import type { CatalogService } from "@/lib/catalog/types";
 import type { Database } from "@/lib/database.types";
 import { getAdminClient } from "@/lib/supabase/admin";
 import type { Service } from "@/lib/types";
+import type { CartPriceUpdate } from "@/store/cart-store";
 import { resolveServiceImageUrl } from "@/lib/utils/serviceImages";
 
 export type ServiceWithCategory = CatalogService;
@@ -87,4 +88,20 @@ export function toService(service: ServiceWithCategory): Service {
         }
       : {}),
   };
+}
+
+/** Uncached prices of every active service, for the cart checkout. */
+export async function loadCurrentCartPrices(): Promise<CartPriceUpdate[]> {
+  const { data, error } = await getAdminClient()
+    .from("service_catalog")
+    .select("id, price, base_price, promotion_ends_at")
+    .eq("is_active", true);
+  if (error) throw error;
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    price: row.price,
+    ...(row.promotion_ends_at
+      ? { basePrice: row.base_price, promotionEndsAt: row.promotion_ends_at }
+      : {}),
+  }));
 }

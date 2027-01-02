@@ -316,7 +316,6 @@ export async function createTestimonial(
 
   const { data: created, error } = await supabase
     .from("testimonials")
-    // The generated type still requires initials; a trigger fills them.
     .insert(normalizedData as TestimonialInsert)
     .select(TESTIMONIAL_SELECT)
     .single();

@@ -2800,7 +2800,7 @@ export type Database = {
       };
       claim_voucher_deliveries: {
         Args: {
-          p_order_id: string;
+          p_order_id: string | null;
           p_order_item_id: string | null;
           p_voucher_id: string;
           p_channels: Database["public"]["Enums"]["voucher_delivery_channel"][];
@@ -3231,7 +3231,8 @@ export type Order = Database["public"]["Tables"]["orders"]["Row"];
 export type OrderInsert = Database["public"]["Tables"]["orders"]["Insert"];
 export type OrderUpdate = Database["public"]["Tables"]["orders"]["Update"];
 
-export type DiscountCode = Database["public"]["Tables"]["discount_codes"]["Row"];
+/** Without the deprecated normalized_code column. */
+export type DiscountCode = Omit<Database["public"]["Tables"]["discount_codes"]["Row"], "normalized_code">;
 export type DiscountCodeInsert = Database["public"]["Tables"]["discount_codes"]["Insert"];
 export type DiscountCodeUpdate = Database["public"]["Tables"]["discount_codes"]["Update"];
 

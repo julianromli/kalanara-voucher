@@ -67,6 +67,8 @@ interface ScalevCheckoutBaseRequest {
   customerEmail: string;
   customerPhone: string;
   discountCode?: string;
+  /** Subtotal the customer saw. Checkout stops when the price differs. */
+  expectedSubtotal?: number;
   paymentMethod?: ScalevPaymentMethod;
   subPaymentMethod?: ScalevVABankCode;
   /** Cloudflare Turnstile token; read and removed by the create-payment route. */
@@ -105,6 +107,7 @@ export type ScalevCreatePaymentErrorCode =
   | "EMAIL_DOMAIN_UNDELIVERABLE"
   | "BOT_CHECK_FAILED"
   | "SERVICE_UNAVAILABLE"
+  | "PRICE_CHANGED"
   | "PAYMENT_METHOD_UNAVAILABLE"
   | "DISCOUNT_CODE_INVALID"
   | "DISCOUNT_PAYABLE_AMOUNT_UNSUPPORTED"

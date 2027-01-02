@@ -95,7 +95,7 @@ export const UNDELIVERABLE_EMAIL_MESSAGE =
   "Domain email ini tidak bisa menerima email. Cek lagi alamatnya.";
 
 export const PRICE_CHANGED_MESSAGE =
-  "Harga layanan baru saja berubah. Muat ulang halaman untuk melihat harga terbaru, lalu coba lagi.";
+  "Harga layanan baru saja berubah. Cek harga terbaru, lalu coba lagi.";
 
 /** Buyer and recipient addresses, each once. */
 function checkoutEmails(checkout: ValidatedCheckoutRequest): string[] {
@@ -206,7 +206,7 @@ function checkoutOrderFailure(
 ): CheckoutFailure {
   switch (result.status) {
     case "price_changed":
-      return failure(PRICE_CHANGED_MESSAGE, "LOCAL_ORDER_FAILED", 409); // pragma: allowlist secret
+      return failure(PRICE_CHANGED_MESSAGE, "PRICE_CHANGED", 409);
     case "service_unavailable":
       return failure("Layanan tidak tersedia.", "SERVICE_UNAVAILABLE", 404);
     case "discount_rejected":
@@ -557,6 +557,10 @@ export async function createScalevCheckout(
       (sum, service) => sum + service.price,
       0
     );
+    // Never charge a price the customer did not see, e.g. after a promotion ended.
+    if (checkout.expectedSubtotal !== undefined && checkout.expectedSubtotal !== subtotalAmount) {
+      return failure(PRICE_CHANGED_MESSAGE, "PRICE_CHANGED", 409);
+    }
     const discountValidation = checkout.discountCode
       ? await validateDiscountForCheckout({
           discountCode: checkout.discountCode,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -48,7 +48,7 @@ import {
 import type { ScalevCheckoutConfig } from "@/lib/scalev/types";
 import { sameEmailAddress } from "@/lib/email-address";
 import { DeliveryMethod, SendTo } from "@/lib/types";
-import { type CartItem, useCartHydrated, useCartStore } from "@/store/cart-store";
+import { type CartItem, type CartPriceUpdate, useCartHydrated, useCartStore } from "@/store/cart-store";
 import { PromoCountdown } from "@/components/promo-countdown";
 
 interface CartRecipientForm {
@@ -74,6 +74,8 @@ interface CartCheckoutClientProps {
   initialPaymentConfig: ScalevCheckoutConfig;
   /** Promo end time for the countdown notice; null hides it. */
   promoEndAt?: string | null;
+  /** Prices in effect now, to replace stale saved ones. */
+  currentPrices?: CartPriceUpdate[];
 }
 
 type CartForm = UseFormReturn<CartCheckoutForm>;
@@ -108,11 +110,17 @@ function copyRecipientFields(
 export function CartCheckoutClient({
   initialPaymentConfig,
   promoEndAt,
+  currentPrices,
 }: CartCheckoutClientProps) {
   // The saved cart loads after mount; until then show the checkout skeleton
   // rather than a flash of "Keranjang masih kosong".
   const isHydrated = useCartHydrated();
   const hasItems = useCartStore((state) => state.items.length > 0);
+  const syncPrices = useCartStore((state) => state.syncPrices);
+
+  useEffect(() => {
+    if (isHydrated && currentPrices) syncPrices(currentPrices);
+  }, [isHydrated, currentPrices, syncPrices]);
 
   if (!isHydrated) {
     return <CheckoutLoadingSkeleton />;

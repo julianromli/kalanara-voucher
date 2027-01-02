@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { CHECKOUT_MAX_ITEMS } from "@/lib/checkout/limits";
 import { getServiceById } from "@/lib/actions/services";
 import { validateDiscountForCheckout } from "@/lib/discounts/service";
 import type { DiscountCodePreviewResponse } from "@/lib/scalev/types";
@@ -34,14 +35,11 @@ function validateRequest(body: unknown): DiscountPreviewRequest | null {
   const customerEmail = getOptionalString(data.customerEmail);
   const customerPhone = getOptionalString(data.customerPhone);
   const discountCode = getOptionalString(data.discountCode);
+  // Repeats stay: two vouchers of one service count twice, as at checkout.
   const serviceIds = Array.isArray(data.serviceIds)
-    ? Array.from(
-        new Set(
-          data.serviceIds
-            .map((value) => getOptionalString(value))
-            .filter((value): value is string => Boolean(value))
-        )
-      )
+    ? data.serviceIds
+        .map((value) => getOptionalString(value))
+        .filter((value): value is string => Boolean(value))
     : [];
 
   if (
@@ -49,7 +47,8 @@ function validateRequest(body: unknown): DiscountPreviewRequest | null {
     !customerPhone ||
     !discountCode ||
     serviceIds.length === 0 ||
-    serviceIds.length > MAX_PREVIEW_SERVICE_IDS
+    serviceIds.length > CHECKOUT_MAX_ITEMS ||
+    new Set(serviceIds).size > MAX_PREVIEW_SERVICE_IDS
   ) {
     return null;
   }
@@ -85,9 +84,10 @@ export async function POST(
       return errorResponse("Data kode diskon tidak valid.", 400);
     }
 
-    const services = await Promise.all(
-      validatedData.serviceIds.map((serviceId) => getServiceById(serviceId))
-    );
+    const uniqueIds = [...new Set(validatedData.serviceIds)];
+    const loaded = await Promise.all(uniqueIds.map((serviceId) => getServiceById(serviceId)));
+    const byId = new Map(uniqueIds.map((id, index) => [id, loaded[index]]));
+    const services = validatedData.serviceIds.map((id) => byId.get(id));
 
     if (services.some((service) => !service || !service.is_active)) {
       return errorResponse("Layanan tidak tersedia.", 404);

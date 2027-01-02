@@ -295,7 +295,9 @@ export function panelRoute(
       try {
         const resolved = actor ? await resolveActorId(panelId, actor) : "";
         if (resolved === null) {
-          outcome = panelFail("service_unavailable");
+          outcome = panelFail("service_unavailable", undefined, undefined, {
+            message: "Data kasir belum bisa dimuat. Coba lagi.",
+          });
         } else {
           actorId = resolved;
           outcome = await handler({ key, isAdmin: keyGrantsAdmin(key), actor, actorId, panelId, body, params });

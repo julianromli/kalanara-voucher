@@ -78,7 +78,7 @@ export async function claimVoucherDeliveries(
   const supabase = getAdminClient();
   const { data, error } = await supabase.rpc("claim_voucher_deliveries", {
     // The database derives both keys from the voucher.
-    p_order_id: null as unknown as string,
+    p_order_id: null,
     p_order_item_id: null,
     p_voucher_id: input.voucherId,
     p_channels: input.channels,

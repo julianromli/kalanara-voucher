@@ -62,4 +62,24 @@ describe("POST /api/discount-codes/preview", () => {
     expect(getServiceByIdMock).not.toHaveBeenCalled();
     expect(validateDiscountForCheckoutMock).not.toHaveBeenCalled();
   });
+
+  test("counts every voucher of the same service", async () => {
+    const { POST } = await import("@/app/api/discount-codes/preview/route");
+    await POST(
+      new Request("http://127.0.0.1/api/discount-codes/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerEmail: "faiz@example.com",
+          customerPhone: "081234567890",
+          discountCode: "HEMAT10",
+          serviceIds: ["service-1", "service-1"],
+        }),
+      }) as never
+    );
+    expect(getServiceByIdMock).toHaveBeenCalledTimes(1);
+    expect(validateDiscountForCheckoutMock).toHaveBeenCalledWith(
+      expect.objectContaining({ subtotalAmount: 900000 })
+    );
+  });
 });

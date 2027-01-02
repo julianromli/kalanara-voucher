@@ -16,7 +16,7 @@ describe("checkout form rules", () => {
     (value) => expect(checkPhone(value)).toBe(true)
   );
 
-  test.each(["0812", "08123456789012345", "abc081234567890", "1234567"])("rejects phone %s", (value) =>
+  test.each(["0812", "08123456789012345", "abc081234567890", "1234567", "1234567890"])("rejects phone %s", (value) =>
     expect(checkPhone(value)).toBe("Gunakan format 08xxxxxxxx atau +62xxxxxxxx")
   );
 

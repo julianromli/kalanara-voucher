@@ -24,6 +24,11 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
+vi.mock("@/lib/publicServices", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/publicServices")>()),
+  loadCurrentCartPrices: vi.fn(async () => []),
+}));
+
 vi.mock("@/lib/actions/services", () => ({
   getServiceById: getServiceByIdMock,
 }));
