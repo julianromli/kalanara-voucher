@@ -8,6 +8,23 @@
 
 ---
 
+## Pembaruan Januari 2027
+
+Bagian ini menggantikan isi lama di bawah yang sudah tidak berlaku.
+
+- **Pembayaran**: Scalev menggantikan Midtrans. Pesanan yang tidak dibayar dalam 48 jam kedaluwarsa. Pembayaran yang datang terlambat tetap diterima.
+- **Keranjang dan diskon**: satu pesanan bisa berisi beberapa voucher dan satu kode diskon.
+- **Katalog**: layanan punya harga normal dan harga coret. Promosi menyimpan harga promo per layanan untuk periode tertentu. Setelah promosi berakhir, harga kembali normal.
+- **Paket**: satu kode voucher untuk satu paket. Setiap perawatan di dalamnya ditukar satu per satu.
+- **Refund**: saat pesanan dikembalikan, voucher yang belum dipakai otomatis dibatalkan.
+- **Riwayat**: setiap perubahan voucher dan status pembayaran dicatat beserta pelakunya. Pesanan lunas dan voucher tidak bisa dihapus permanen, hanya diarsipkan.
+- **Pelanggan**: pembeli dan member dikenali dari nomor telepon yang sama.
+- **Membership**: program stamp, level, hadiah, diskon ulang tahun, dan follow-up. Usia minimum member 12 tahun.
+- **Panel kasir**: panel kasir terpisah memakai API bertanda tangan. Lihat `docs/panel-api.md`.
+- **Database**: tujuan, tabel, dan aturan data ada di `docs/database-design.md`. Skema di bagian 7 sudah usang.
+
+---
+
 ## Daftar Isi
 
 1. [Ringkasan Eksekutif](#1-ringkasan-eksekutif)

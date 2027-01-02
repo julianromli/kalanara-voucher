@@ -8,7 +8,7 @@ and exposes only the member operations below.
 - Base URL: `https://voucher.kalanaraspa.com/api/panel`
 - Body: JSON, at most 32 KB.
 - Every request is signed (HMAC-SHA256). Every write also needs an `Idempotency-Key`.
-- Code: `lib/panel/*`, `app/api/panel/**`, migrations `lib/supabase/migrations/043_panel_stamp_receipts.sql` and `044_panel_dashboard_and_service_check.sql`.
+- Code: `lib/panel/*`, `app/api/panel/**`, migrations `lib/supabase/migrations/043_panel_stamp_receipts.sql` and `044_panel_dashboard_and_service_check.sql`, `046_actors_customers_settings.sql` and `050_membership_structure.sql`.
 
 ## Environment variables
 
@@ -17,7 +17,7 @@ and exposes only the member operations below.
 | Name | Example | Notes |
 |---|---|---|
 | `PANEL_API_KEYS` | `[{"id":"panel-prod-1","secret":"<64 hex>","scope":"full"},{"id":"panel-admin-1","secret":"<64 hex>","scope":"admin"},{"id":"panel-staging-1","secret":"<64 hex>","scope":"staging"}]` | JSON list. `id`: 1-40 chars `[A-Za-z0-9_.-]`. `secret`: at least 32 chars (use `openssl rand -hex 32`). `scope`: `full`, `admin` or `staging` (see Key scopes). Unset or malformed: every request gets 503 `service_unavailable`. |
-| `PANEL_ACTOR_ID` | `8f0c...` (uuid) | Written to the `*_by` columns (stamps, claims, birthday, voids, new members). Not a real admin login. Unset: writes get 503. Generate once with `uuidgen` and never change it. |
+| `PANEL_ACTOR_ID` | `8f0c...` (uuid) | Identity of the panel. Each cashier gets their own actor id under it, and that id is written to the `*_by` columns. Not a real admin login. Unset: writes get 503. Generate once with `uuidgen` and never change it. |
 | `PANEL_STAGING_TEST_HP` | `081299990000` | The one member a `staging` key may write to. Normalized like every member phone. Unset: staging keys cannot write at all. |
 
 ### Panel (Cloudflare Worker secrets)
@@ -141,9 +141,12 @@ Every write body carries the cashier:
 - `name`: 1-60 chars. `role`: 1-20 chars `[a-z_]`, lower-cased.
 - `actor` is for the record only. It grants nothing: admin actions depend on
   the signing key's scope (see Key scopes), never on `actor.role`.
-- The database records `PANEL_ACTOR_ID` as the actor. The cashier's name and
-  role go to the server audit log, and to profile and stamp-correction audits as
-  `panel:<name>` / `panel:<role>`.
+- The database keeps one actor per cashier name (case-insensitive) under
+  `PANEL_ACTOR_ID`, so `createdByName`, `claimedByName` and `redeemedByName` in
+  the member object show the cashier. If that actor cannot be resolved, the
+  write gets 503 `service_unavailable` and can be retried. The name and role
+  also go to the server audit log, and to profile and stamp-correction audits
+  as `panel:<name>` / `panel:<role>`.
 - A request signed with the `full` key gets 403 `admin_required` on an admin
   action whatever `actor.role` says.
 
@@ -180,8 +183,8 @@ reaching admin actions through the body.
   (forever), and the unique rules for claims, birthday, registration
   (`member_exists`) and voids (`already_voided`).
 - Retry that reaches another instance (or comes after a restart):
-  - claim and birthday: if the panel itself wrote the claim or redemption in
-    the last 10 minutes, with the same reward name and service name, the
+  - claim and birthday: if the same cashier wrote the claim or redemption in
+    the last 10 minutes, with the same reward name and service, the
     answer is the original success with `replayed: true`. Otherwise
     `reward_already_claimed` / `birthday_already_redeemed`.
   - claim void: the void deletes the claim, so a retry gets 404
@@ -205,6 +208,7 @@ Member objects (`member` below) are the voucher member summary:
   "waConsent": true, "memberCode": "KSP123", "source": "cashier", "createdAt": "...",
   "cardUrl": "https://voucher.kalanaraspa.com/m/<token>",
   "stampCount": 3, "baseTier": 0, "effectiveTier": 0, "cycleStart": "2026-01-01",
+  "tierName": "Member", "benefitLabel": null,
   "rolledCycles": 0, "tierBefore": null, "resetOn": "2027-01-01",
   "birthday": { "eligible": false, "redeemed": false, "occurrence": "...", "windowStart": "...", "windowEnd": "...", "birthdayYear": 2027 },
   "lastTreatment": null,
@@ -235,8 +239,8 @@ Phones are stored as `62...`. Send any common form (`0812...`, `+62 812...`, `62
 | `memberDaftar` | `POST /members` `{ name (1-40), phone, birthDate "YYYY-MM-DD", waConsent, actor }` | `{ memberId, member }` | `invalid_phone`, `member_exists` (`data.memberId`), `staging_write_forbidden` |
 | `memberUbah` | `PATCH /members/{id}` `{ name, phone, birthDate, waConsent, actor }` (full profile) | `{ status: "ok"/"unchanged", fields, member }` | `member_not_found`, `phone_taken`, `invalid_phone`, `staging_write_forbidden` |
 | `vcStampNota` | `POST /members/{id}/stamps` `{ serviceId, count (1-30), receiptKey, actor }` | `{ receiptKey, requested, added, capped, stampIds, count, tierBefore, tierAfter, openedRewards, resetOn, replayed, member }` | `invalid_service`, `receipt_conflict`, `member_not_found` |
-| `memberTukar` | `POST /members/{id}/rewards/claim` `{ milestone (5,10,...,30), expectedName, serviceName?, actor }` | `{ claimId, rewardName, replayed, member }` | `reward_not_reached`, `reward_not_configured`, `reward_changed` (`data.rewardName`), `reward_already_claimed` |
-| `memberUltah` | `POST /members/{id}/birthday/redeem` `{ serviceName?, actor }` | `{ redemptionId, birthdayYear, replayed, member }` | `birthday_not_in_window`, `birthday_already_redeemed` |
+| `memberTukar` | `POST /members/{id}/rewards/claim` `{ milestone (5,10,...,30), expectedName, serviceId?, serviceName?, actor }` | `{ claimId, rewardName, replayed, member }` | `reward_not_reached`, `reward_not_configured`, `reward_changed` (`data.rewardName`), `reward_already_claimed`, `invalid_service` |
+| `memberUltah` | `POST /members/{id}/birthday/redeem` `{ serviceId?, serviceName?, actor }` | `{ redemptionId, birthdayYear, replayed, member }` | `birthday_not_in_window`, `birthday_already_redeemed`, `invalid_service` |
 | `memberBatal` (stamp) | `POST /stamps/{id}/void` `{ reason?, confirmClaimed?, actor }` admin key only | `{ stampId, via: "void"/"correction", member }` | `admin_required`, `stamp_not_found`, `already_voided`, `correction_reason_required`, `needs_confirm_claimed` (`data.claims`) |
 | `memberBatal` (claim) | `POST /claims/{id}/void` `{ actor }` admin key only | `{ claimId, member }` | `admin_required`, `claim_not_found`, `claim_void_window_passed` |
 | `vcBatalNota` | `POST /receipts/void` `{ receiptKey, reason?, confirmClaimed?, actor }` | `{ receiptKey, memberId, stamps: [{ stampId, status: "ok"/"already_voided", via }] }` | `receipt_not_found`, `admin_required`, `correction_reason_required`, `needs_confirm_claimed` (`data` has `failedStampId`, `voided`, `claims`) |
@@ -245,6 +249,16 @@ Phones are stored as `62...`. Send any common form (`0812...`, `+62 812...`, `62
 
 Notes:
 
+- **Minimum age.** A member must be at least 12 years old (the
+  `member_min_age_years` setting; 12 is the default). `PATCH /members/{id}`
+  checks this only when `birthDate` changes. A younger member gets 400
+  `invalid_request` with a readable `message` and
+  `data: { reason: "member_too_young", minAge: 12 }`. `data.reason` can also be
+  `invalid_birth_date`.
+- **Service on claims and birthday.** Send `serviceId` from `GET /services`.
+  An unknown or inactive id gets `invalid_service`. `serviceName` alone still
+  works, and the voucher server then looks up the service by name. With both,
+  `serviceId` links the service and `serviceName` is the label stored.
 - **Stamps from a receipt.** Send the whole receipt in one call: `count` =
   floor(normal price before discount / 250000). All stamps land in one database
   transaction, or none do. `receiptKey` is the panel's nota id. Sending it again
@@ -281,10 +295,10 @@ Notes:
 | Code | HTTP | Meaning |
 |---|---|---|
 | `unauthorized` | 401 | bad key id, signature or timestamp |
-| `service_unavailable` | 503 | voucher env not configured |
+| `service_unavailable` | 503 | voucher env not configured, or the cashier actor could not be resolved |
 | `rate_limited` | 429 | too many requests |
 | `payload_too_large` | 413 | body over 32 KB |
-| `invalid_request` | 400 | body, id or actor invalid |
+| `invalid_request` | 400 | body, id or actor invalid, or member too young (`data.reason`) |
 | `invalid_phone` | 400 | not an Indonesian mobile number |
 | `idempotency_key_required` | 400 | write without a valid Idempotency-Key |
 | `idempotency_key_reused` | 409 | same key, different request |
@@ -295,7 +309,7 @@ Notes:
 | `phone_taken` | 409 | new phone belongs to another member |
 | `invalid_service` | 422 | service missing or inactive |
 | `receipt_conflict` | 409 | receiptKey used for another member |
-| `reward_not_reached` / `reward_not_configured` / `reward_changed` / `reward_already_claimed` | 409 | |
+| `reward_not_reached` / `reward_not_configured` / `reward_changed` / `reward_already_claimed`, `invalid_service` | 409 | |
 | `birthday_not_in_window` / `birthday_already_redeemed` | 409 | |
 | `already_voided` | 409 | |
 | `correction_reason_required` | 422 | void after 5 minutes without a reason |
@@ -320,7 +334,8 @@ Notes:
 Every authenticated request (a valid signature) writes exactly one
 `[Admin Audit]` line, reads and refused requests included:
 
-- `actorId`: `PANEL_ACTOR_ID` on writes, `null` on reads (and on a write refused
+- `actorId`: the cashier's actor id on writes (`PANEL_ACTOR_ID` when refused
+  before the actor is resolved), `null` on reads (and on a write refused
   before `PANEL_ACTOR_ID` is read).
 - `actorEmail`: `panel:<cashier name>` once a write's `actor` is parsed,
   otherwise `panel:<key id>`.
@@ -355,5 +370,35 @@ To cut the panel off at once: remove its entry from `PANEL_API_KEYS` and redeplo
   every endpoint through its route handler, with the Supabase client faked.
 - `scripts/test-panel-migration-local.sh`: applies all migrations to a
   throwaway local Postgres (Supabase roles stubbed) and runs every
-  `test/sql/panel-*.test.sql` (migrations 043 and 044). It refuses anything
+  `test/sql/*.test.sql`. It refuses anything
   but a Unix socket or loopback connection.
+
+## Voucher sessions
+
+A voucher has one session per treatment. A single treatment has one session
+and a bundle has several. The voucher endpoints keep their existing fields and
+add the ones below. Code: `lib/panel/vouchers.ts`, migration
+`lib/supabase/migrations/049_voucher_lifecycle.sql`.
+
+| Request | Response `data` | Errors |
+|---|---|---|
+| `POST /vouchers/redeem` `{ code, receiptKey, redeemedAt, sessionId?, actor }` | `{ code, redeemedAt, replayed, sessionId, sessionName, remainingSessions, totalSessions }` | `voucher_not_found`, `voucher_already_redeemed` (`data.redeemedAt`), `voucher_expired`, `receipt_conflict`, `invalid_request`, `staging_write_forbidden` |
+| `POST /vouchers/restore` `{ code, receiptKey, redeemedAt, actor }` | `{ code, replayed, sessionId, sessionName, remainingSessions, totalSessions }` | `voucher_not_found`, `voucher_redemption_mismatch` (`data.redeemedAt`), `staging_write_forbidden` |
+| `POST /vouchers/price` `{ code }` (read) | `{ code, listAmount, paidAmount, sessions: [{ sessionId, position, sessionName, duration, listAmount, paidAmount, redeemed }] }` | `voucher_not_found` |
+
+- Redeem uses one session: `sessionId` from the price response, or the next
+  unused session when it is left out. An unknown `sessionId` gets 400
+  `invalid_request` with `data.reason: "session_not_found"`.
+- One `receiptKey` covers one session of a voucher. Sending the same key again
+  returns the first result with `replayed: true`. The same key with another
+  `sessionId` gets 409 `receipt_conflict` (`data.sessionId` is the session
+  already used). To use two sessions on one receipt, send a distinct key per
+  session, for example `OG-261231-010:2`.
+- Restore undoes the session of that `receiptKey`. Redemptions recorded before
+  receipt keys were stored still match on `redeemedAt`. On a replayed restore,
+  `sessionId` and `sessionName` are `null`.
+- A cancelled or refunded voucher gets 409 `voucher_expired` with
+  `data: { voided: true }`.
+- Session amounts add up to the voucher's `listAmount` and `paidAmount`.
+  `paidAmount` is `null` when no order is linked.
+- The cashier in `actor` is recorded in the voucher history.
