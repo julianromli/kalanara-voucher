@@ -2,14 +2,19 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import { Clock, ChevronLeft, Gift, Calendar } from "lucide-react";
+import { Clock, ChevronLeft, Gift, Calendar, Layers } from "lucide-react";
+import { CartPriceSync } from "@/app/(public)/(marketing)/cart-price-sync";
 import { formatCurrency, APP_CONFIG } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
 import { AddToCartButton } from "@/components/add-to-cart-button";
 import { TrackViewContent } from "@/components/track-view-content";
 import { getPublicServiceById, toService } from "@/lib/publicServices";
 import type { Service } from "@/lib/types";
-import { splitServiceDescription } from "@/lib/utils/serviceDisplay";
+import {
+  describeService,
+  formatBundleLine,
+  serviceCountdownEnd,
+} from "@/lib/utils/serviceDisplay";
 import { PromoCountdown } from "@/components/promo-countdown";
 import { getPromoCountdownEndAt } from "@/lib/promoCountdown";
 
@@ -32,7 +37,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     };
   }
 
-  const { body } = splitServiceDescription(service.description, service.price);
+  const display = describeService(service);
+  const body = display.body || display.contents.map(formatBundleLine).join(" · ");
 
   return {
     title: `${service.name} | Voucher Kalanara Spa`,
@@ -56,15 +62,20 @@ export default async function VoucherDetailPage({ params }: PageProps) {
     notFound();
   }
 
-  // Admins type "Harga Normal : Rp ..." into the description; show it as a
-  // struck price (only when it is a real discount), never as raw text.
-  const { listPrice, body: description } = splitServiceDescription(
-    service.description,
-    service.price
-  );
+  const {
+    listPrice,
+    savings,
+    body: description,
+    promotionName,
+    meta,
+    sessionCount,
+    contents,
+  } = describeService(service);
+  const countdownEnd = serviceCountdownEnd(service, promoEndAt);
 
   return (
     <div className="min-h-screen bg-background">
+      <CartPriceSync services={[service]} />
       <TrackViewContent
         id={service.id}
         name={service.name}
@@ -107,7 +118,7 @@ export default async function VoucherDetailPage({ params }: PageProps) {
 
           <div className="flex flex-col">
             <span className="text-muted-foreground uppercase tracking-wider text-sm mb-2">
-              {service.category.name}
+              {meta.join(" · ")}
             </span>
             <h1 className="font-sans font-semibold text-3xl sm:text-4xl lg:text-5xl text-foreground mb-6 text-balance break-words">
               {service.name}
@@ -118,16 +129,50 @@ export default async function VoucherDetailPage({ params }: PageProps) {
               </p>
             ) : null}
 
+            {contents.length > 0 ? (
+              <section aria-labelledby="bundle-contents-title" className="mb-8 rounded-xl border border-border bg-card p-5">
+                <h2 id="bundle-contents-title" className="text-lg font-semibold text-foreground">
+                  Isi paket
+                </h2>
+                <ul className="mt-3 divide-y divide-border">
+                  {contents.map((line) => (
+                    <li key={`${line.name}-${line.duration}`} className="py-3 first:pt-0 last:pb-0">
+                      <p className="flex items-baseline justify-between gap-3">
+                        <span className="min-w-0 font-medium text-foreground break-words">
+                          {formatBundleLine(line)}
+                        </span>
+                        {line.duration ? (
+                          <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
+                            {line.duration} menit
+                          </span>
+                        ) : null}
+                      </p>
+                      {line.detail ? (
+                        <p className="mt-1 text-sm text-muted-foreground text-pretty">{line.detail}</p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-4 text-sm text-muted-foreground">
+                  Satu kode voucher. Setiap sesi bisa ditukar satu per satu.
+                </p>
+              </section>
+            ) : null}
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 mb-8">
               <div className="bg-card p-4 rounded-xl border border-border card-hover-lift">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 bg-muted rounded-full flex items-center justify-center">
-                    <Clock size={20} className="text-muted-foreground" />
+                    {sessionCount ? (
+                      <Layers size={20} className="text-muted-foreground" />
+                    ) : (
+                      <Clock size={20} className="text-muted-foreground" />
+                    )}
                   </div>
                   <div>
-                    <p className="text-xs text-muted-foreground">Durasi</p>
+                    <p className="text-xs text-muted-foreground">{sessionCount ? "Jumlah Sesi" : "Durasi"}</p>
                     <p className="font-semibold text-foreground">
-                      {service.duration} menit
+                      {sessionCount ? `${sessionCount} sesi` : `${service.duration} menit`}
                     </p>
                   </div>
                 </div>
@@ -147,12 +192,17 @@ export default async function VoucherDetailPage({ params }: PageProps) {
               </div>
             </div>
 
-            {promoEndAt ? (
-              <PromoCountdown endAt={promoEndAt} variant="notice" className="mb-4" />
+            {countdownEnd ? (
+              <PromoCountdown endAt={countdownEnd} variant="notice" className="mb-4" />
             ) : null}
             <div className="mt-auto bg-card p-5 sm:p-6 rounded-2xl border border-border shadow-spa">
               <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
                 <div>
+                  {promotionName ? (
+                    <p className="mb-3 w-fit max-w-full rounded-md border border-primary/30 px-2 py-0.5 text-xs font-semibold text-primary break-words">
+                      {promotionName}
+                    </p>
+                  ) : null}
                   <p className="text-sm text-muted-foreground mb-1">
                     Harga Voucher
                   </p>
@@ -168,6 +218,11 @@ export default async function VoucherDetailPage({ params }: PageProps) {
                     ) : null}
                   </p>
                 </div>
+                {savings ? (
+                  <p className="rounded-lg bg-primary/10 px-3 py-1.5 text-sm font-semibold tabular-nums text-primary">
+                    Hemat {formatCurrency(savings.amount)} ({savings.percent}%)
+                  </p>
+                ) : null}
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

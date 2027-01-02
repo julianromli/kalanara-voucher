@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { ORDER_SELECT } from "@/lib/payment/order-shape";
 
 const { select, eq, order, maybeSingle, from } = vi.hoisted(() => {
   const maybeSingle = vi.fn();
@@ -52,9 +53,7 @@ describe("order status reads", () => {
 
     const result = await getOrderStatusDetailsWithItemsById("order-1");
 
-    expect(select).toHaveBeenCalledWith(
-      "*, services(*), vouchers:vouchers!orders_voucher_id_fkey(*, services(*)), order_items(*, services(*), vouchers:vouchers!order_items_voucher_id_fkey(*))"
-    );
+    expect(select).toHaveBeenCalledWith(ORDER_SELECT);
     expect(eq).toHaveBeenCalledWith("id", "order-1");
     expect(order.mock.calls).toEqual([
       [
@@ -73,9 +72,30 @@ describe("order status reads", () => {
     ]);
   });
 
+  test("fills gateway and discount fields from their relations", async () => {
+    maybeSingle.mockResolvedValue({
+      data: {
+        id: "order-1",
+        expired_at: "2026-01-03T00:00:00.000Z",
+        payment: { provider: "scalev", provider_order_id: "pk-1", provider_store_id: "store-1" },
+        redemption: { code_snapshot: "HEMAT10" },
+        order_items: [],
+      },
+      error: null,
+    });
+    const { getOrderForStatusById } = await import("@/lib/payment/order-status-reads");
+
+    await expect(getOrderForStatusById("order-1")).resolves.toMatchObject({
+      scalev_order_pk: "pk-1",
+      scalev_store_unique_id: "store-1",
+      discount_code: "HEMAT10",
+      expired_at: "2026-01-03T00:00:00.000Z",
+    });
+    expect(select).toHaveBeenCalledWith(ORDER_SELECT);
+  });
+
   test.each([
     "getOrderForStatusById",
-    "getOrderStatusDetailsById",
     "getOrderStatusDetailsWithItemsById",
   ] as const)("%s returns null when the order is absent", async (helperName) => {
     const helpers = await import("@/lib/payment/order-status-reads");
@@ -86,7 +106,6 @@ describe("order status reads", () => {
 
   test.each([
     "getOrderForStatusById",
-    "getOrderStatusDetailsById",
     "getOrderStatusDetailsWithItemsById",
   ] as const)("%s throws a safe error on query failure", async (helperName) => {
     const databaseError = {

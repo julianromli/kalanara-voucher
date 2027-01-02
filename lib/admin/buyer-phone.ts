@@ -1,10 +1,10 @@
-import { normalizeIndonesianPhone } from "@/lib/phone";
+import { customerPhoneKey, normalizeIndonesianPhone } from "@/lib/phone";
 
-/** Buyers are keyed by their normalized phone. */
+/** Plain normalization. Customers are keyed by customerPhoneKey. */
 export const normalizeBuyerPhone = normalizeIndonesianPhone;
 
 export function formatBuyerPhone(phone: string) {
-  const normalized = normalizeBuyerPhone(phone);
+  const normalized = customerPhoneKey(phone);
   const local = normalized.startsWith("62") ? normalized.slice(2) : "";
   if (local.length < 9) {
     return phone.trim();
@@ -14,6 +14,6 @@ export function formatBuyerPhone(phone: string) {
 }
 
 export function buyerPath(phone: string) {
-  const normalized = normalizeBuyerPhone(phone);
+  const normalized = customerPhoneKey(phone);
   return normalized ? `/admin/buyers/${normalized}` : "/admin/buyers";
 }

@@ -1,5 +1,11 @@
 import { emailFieldProblem } from "@/lib/email-address";
-import { normalizePhoneInput, PHONE_PATTERN } from "@/lib/checkout/client";
+import { normalizePhoneInput } from "@/lib/checkout/client";
+import {
+  CHECKOUT_MESSAGE_MAX_LENGTH,
+  CHECKOUT_NAME_MAX_LENGTH,
+  exceedsLength,
+} from "@/lib/checkout/limits";
+import { parsePhone } from "@/lib/phone";
 import { SendTo } from "@/lib/types";
 
 /**
@@ -15,8 +21,18 @@ function normalizePhone(value: unknown) {
   return typeof value === "string" ? normalizePhoneInput(value) : value;
 }
 
+function nameLengthProblem(value: unknown) {
+  return exceedsLength(String(value ?? "").trim(), CHECKOUT_NAME_MAX_LENGTH)
+    ? `Nama maksimal ${CHECKOUT_NAME_MAX_LENGTH} karakter`
+    : true;
+}
+
+// Digits with the usual separators only, so typos are not silently dropped.
+const PHONE_CHARACTERS = /^\+?[\d\s.-]+$/;
+
 export const customerNameRules = {
   required: "Nama lengkap wajib diisi",
+  validate: nameLengthProblem,
   setValueAs: trimString,
 };
 
@@ -30,12 +46,14 @@ export const customerEmailRules = {
 export function phoneRules(requiredMessage: string | false) {
   return {
     required: requiredMessage,
-    pattern: requiredMessage
-      ? {
-          value: PHONE_PATTERN,
-          message: "Gunakan format 08xxxxxxxx atau +62xxxxxxxx",
-        }
-      : undefined,
+    validate: (value: unknown) => {
+      const phone = String(value ?? "");
+      if (!requiredMessage || !phone) return true;
+      const parsed = PHONE_CHARACTERS.test(phone) ? parsePhone(phone) : null;
+      // A foreign number needs its "+", so a mistyped number is not taken for one.
+      const accepted = parsed !== null && (parsed.startsWith("62") || phone.trim().startsWith("+"));
+      return accepted || "Gunakan format 08xxxxxxxx atau +62xxxxxxxx";
+    },
     setValueAs: normalizePhone,
   };
 }
@@ -51,9 +69,16 @@ export function recipientNameRules(sendTo: SendTo) {
     validate: (value: unknown) =>
       sendTo === SendTo.RECIPIENT && !String(value ?? "").trim()
         ? "Nama penerima wajib diisi"
-        : true,
+        : nameLengthProblem(value),
   };
 }
+
+export const senderMessageRules = {
+  validate: (value: unknown) =>
+    exceedsLength(String(value ?? "").trim(), CHECKOUT_MESSAGE_MAX_LENGTH)
+      ? `Pesan maksimal ${CHECKOUT_MESSAGE_MAX_LENGTH} karakter`
+      : true,
+};
 
 export function recipientEmailRules(required: boolean) {
   return {

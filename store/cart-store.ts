@@ -13,7 +13,16 @@ export interface CartServiceSnapshot {
   price: number;
   image?: string;
   categoryName?: string;
+  /** Regular price, restored when the promotion behind `price` ends. */
+  basePrice?: number;
+  promotionEndsAt?: string;
 }
+
+/** The current price of one catalog service, for refreshing saved items. */
+export type CartPriceUpdate = Pick<
+  CartServiceSnapshot,
+  "id" | "price" | "basePrice" | "promotionEndsAt"
+>;
 
 export interface CartItem {
   id: string;
@@ -30,6 +39,7 @@ interface CartState {
   pendingCheckout: PendingCheckoutSession | null;
   addItem: (service: Service | CartServiceSnapshot) => CartItem;
   removeItem: (itemId: string) => void;
+  syncPrices: (updates: CartPriceUpdate[]) => void;
   startPendingCheckout: (paymentOrderId: string, cartItemIds: string[]) => void;
   completePendingCheckout: (paymentOrderId: string) => void;
   clearPendingCheckout: (paymentOrderId?: string) => void;
@@ -43,13 +53,69 @@ function createCartItemId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+export function cartPriceFields(service: Service | CartServiceSnapshot): Omit<CartPriceUpdate, "id"> {
+  if ("category" in service) {
+    return {
+      price: service.price,
+      ...(service.promotion && service.basePrice
+        ? { basePrice: service.basePrice, promotionEndsAt: service.promotion.endsAt }
+        : {}),
+    };
+  }
+  return {
+    price: service.price,
+    ...(service.promotionEndsAt
+      ? { basePrice: service.basePrice, promotionEndsAt: service.promotionEndsAt }
+      : {}),
+  };
+}
+
+function withPrice(
+  service: CartServiceSnapshot,
+  update: Omit<CartPriceUpdate, "id">
+): CartServiceSnapshot {
+  const next = { ...service };
+  delete next.basePrice;
+  delete next.promotionEndsAt;
+  return { ...next, ...update };
+}
+
+function expirePromotion(service: CartServiceSnapshot, now: number): CartServiceSnapshot {
+  if (!service.promotionEndsAt || !service.basePrice) return service;
+  return Date.parse(service.promotionEndsAt) <= now
+    ? withPrice(service, { price: service.basePrice })
+    : service;
+}
+
+/** Returns the same array when nothing changed, so subscribers stay quiet. */
+function mapPrices(
+  items: CartItem[],
+  next: (service: CartServiceSnapshot) => CartServiceSnapshot
+): CartItem[] {
+  let changed = false;
+  const mapped = items.map((item) => {
+    const service = next(item.service);
+    if (
+      service === item.service ||
+      (service.price === item.service.price &&
+        service.promotionEndsAt === item.service.promotionEndsAt &&
+        service.basePrice === item.service.basePrice)
+    ) {
+      return item;
+    }
+    changed = true;
+    return { ...item, service };
+  });
+  return changed ? mapped : items;
+}
+
 function toCartServiceSnapshot(service: Service | CartServiceSnapshot): CartServiceSnapshot {
   return {
     id: service.id,
     name: service.name,
     description: service.description,
     duration: service.duration,
-    price: service.price,
+    ...cartPriceFields(service),
     image: service.image,
     categoryName:
       "category" in service
@@ -60,7 +126,7 @@ function toCartServiceSnapshot(service: Service | CartServiceSnapshot): CartServ
 
 export const useCartStore = create<CartState>()(
   persist(
-    (rawSet) => {
+    (rawSet, get) => {
       // The store skips automatic hydration (see below), so make sure the
       // saved cart is loaded before any change is written back over it.
       const set = ((...args: Parameters<typeof rawSet>) => {
@@ -71,13 +137,33 @@ export const useCartStore = create<CartState>()(
         items: [],
         pendingCheckout: null,
         addItem: (service) => {
+          const now = Date.now();
           const item = {
             id: createCartItemId(),
-            service: toCartServiceSnapshot(service),
+            service: expirePromotion(toCartServiceSnapshot(service), now),
           };
+          const latest = cartPriceFields(item.service);
 
-          set((state) => ({ items: [...state.items, item] }));
+          set((state) => ({
+            items: [
+              ...mapPrices(state.items, (saved) =>
+                saved.id === item.service.id ? withPrice(saved, latest) : expirePromotion(saved, now)
+              ),
+              item,
+            ],
+          }));
           return item;
+        },
+        syncPrices: (updates) => {
+          const now = Date.now();
+          const byId = new Map(updates.map(({ id, ...update }) => [id, update]));
+          ensureCartHydrated();
+          const current = get().items;
+          const items = mapPrices(current, (saved) => {
+            const update = byId.get(saved.id);
+            return expirePromotion(update ? withPrice(saved, update) : saved, now);
+          });
+          if (items !== current) set({ items });
         },
         removeItem: (itemId) => {
           set((state) => ({
@@ -126,6 +212,15 @@ export const useCartStore = create<CartState>()(
       // server and client HTML match. useCartHydrated() triggers the read.
       skipHydration: true,
       storage: createJSONStorage(() => localStorage),
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<CartState>;
+        const now = Date.now();
+        return {
+          ...current,
+          ...saved,
+          items: mapPrices(saved.items ?? current.items, (service) => expirePromotion(service, now)),
+        };
+      },
       partialize: (state) => ({
         items: state.items,
         pendingCheckout: state.pendingCheckout,

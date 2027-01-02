@@ -1,8 +1,8 @@
-import { act, render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { act, render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ServicesClient } from "./services-client";
 import { ToastProvider } from "@/context/ToastContext";
-import type { ServiceWithCategory } from "@/lib/actions/services";
+import type { ServiceActionResult, ServiceWithCategory } from "@/lib/actions/services";
 import type { Database } from "@/lib/database.types";
 import userEvent from "@testing-library/user-event";
 import { createServiceCategory, updateServiceCategory, deleteServiceCategory } from "@/lib/actions/service-categories";
@@ -57,6 +57,7 @@ vi.mock("@/lib/actions/services", () => ({
   createService: vi.fn(),
   updateService: vi.fn(),
   setServiceActiveState: vi.fn(),
+  createServiceLocation: vi.fn(),
 }));
 
 // Mock service image utils
@@ -107,6 +108,16 @@ const mockServices: ServiceWithCategory[] = [
     description: "Traditional balinese lulur",
     duration: 60,
     price: 150000,
+    base_price: 150000,
+    list_price: null,
+    kind: "single",
+    active_promotion_id: null,
+    location_id: null,
+    compare_at_price: null,
+    promotion: null,
+    location_name: null,
+    session_count: 1,
+    components: [],
     category: "MASSAGE",
     category_id: "cat-2", // intentionally linked to inactive
     category_relation: mockCategories[1],
@@ -185,7 +196,11 @@ describe("ServicesClient", () => {
   const renderComponent = (services: ServiceWithCategory[] = mockServices) => {
     return render(
       <ToastProvider>
-        <ServicesClient initialServices={services} initialCategories={mockCategories} />
+        <ServicesClient
+          initialServices={services}
+          initialCategories={mockCategories}
+          initialLocations={[{ id: "loc-1", name: "Lantai 1", sort_order: 1 }]}
+        />
       </ToastProvider>
     );
   };
@@ -365,7 +380,7 @@ describe("ServicesClient", () => {
     renderComponent();
 
     const { setServiceActiveState } = await import("@/lib/actions/services");
-    let resolveToggle!: (value: ServiceWithCategory | null) => void;
+    let resolveToggle!: (value: ServiceActionResult) => void;
     vi.mocked(setServiceActiveState).mockReturnValue(
       new Promise((resolve) => {
         resolveToggle = resolve;
@@ -381,7 +396,7 @@ describe("ServicesClient", () => {
     expect(screen.getByRole("button", { name: /Aktifkan Balinese Lulur/i })).toBeDisabled();
 
     await act(async () => {
-      resolveToggle({ ...mockServices[0], is_active: false });
+      resolveToggle({ ok: true, data: { ...mockServices[0], is_active: false } });
     });
 
     expect(await screen.findByText("Layanan berhasil dinonaktifkan.")).toBeInTheDocument();
@@ -392,7 +407,7 @@ describe("ServicesClient", () => {
     renderComponent([inactiveService]);
 
     const { setServiceActiveState } = await import("@/lib/actions/services");
-    vi.mocked(setServiceActiveState).mockResolvedValue(null);
+    vi.mocked(setServiceActiveState).mockResolvedValue({ ok: false, error: "Gagal mengubah status layanan." });
 
     await user.click(screen.getByRole("button", { name: /Aktifkan Deep Sleep/i }));
 
@@ -415,9 +430,11 @@ describe("ServicesClient", () => {
     fireEvent.change(screen.getByLabelText("Nama Layanan *"), {
       target: { value: "Service Baru" },
     });
-    fireEvent.change(screen.getByLabelText(/Harga \(IDR\) \*/), {
+    fireEvent.change(screen.getByLabelText("Harga jual normal (IDR) *"), {
       target: { value: "200000" },
     });
+    await user.click(screen.getAllByRole("combobox")[0]);
+    await user.click(await screen.findByRole("option", { name: /Body Treatment/i }));
 
     await user.click(screen.getByRole("button", { name: /Buat Layanan/i }));
 
@@ -466,14 +483,14 @@ describe("ServicesClient", () => {
     renderComponent();
 
     const { createService } = await import("@/lib/actions/services");
-    vi.mocked(createService).mockRejectedValue(new Error("Gagal membuat layanan."));
+    vi.mocked(createService).mockResolvedValue({ ok: false, error: "Nama layanan sudah dipakai." });
 
     await user.click(screen.getByRole("button", { name: /Tambah Layanan/i }));
 
     fireEvent.change(screen.getByLabelText("Nama Layanan *"), {
       target: { value: "Service Baru" },
     });
-    fireEvent.change(screen.getByLabelText(/Harga \(IDR\) \*/), {
+    fireEvent.change(screen.getByLabelText("Harga jual normal (IDR) *"), {
       target: { value: "200000" },
     });
 
@@ -492,6 +509,7 @@ describe("ServicesClient", () => {
         "https://app-id.ufs.sh/f/service-image-key.webp"
       );
     });
+    expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent("Nama layanan sudah dipakai.");
   });
 
   it("submits correct payload when creating and updating a service", async () => {
@@ -506,7 +524,7 @@ describe("ServicesClient", () => {
     const nameInput = screen.getByLabelText("Nama Layanan *");
     fireEvent.change(nameInput, { target: { value: "New Facial Service" } });
 
-    const priceInput = screen.getByLabelText("Harga (IDR) *");
+    const priceInput = screen.getByLabelText("Harga jual normal (IDR) *");
     fireEvent.change(priceInput, { target: { value: "150000" } });
 
     const durationInput = screen.getByLabelText("Durasi (menit) *");
@@ -525,24 +543,8 @@ describe("ServicesClient", () => {
     // Mock createService
     const { createService } = await import("@/lib/actions/services");
     vi.mocked(createService).mockResolvedValue({
-      id: "srv-new",
-      name: "New Facial Service",
-      description: null,
-      duration: 60,
-      price: 150000,
-      category: "BODY_TREATMENT", // Derived from "Lulur"
-      category_id: "cat-1",
-      image_url:
-          "https://app-id.ufs.sh/f/service-image-key.webp",
-      is_active: true,
-      scalev_product_id: null,
-      scalev_variant_id: null,
-      scalev_variant_unique_id: null,
-      scalev_sync_status: 'SYNCED',
-      scalev_last_synced_at: null,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-      category_relation: mockCategories[0]
+      ok: true,
+      data: { ...mockServices[0], id: "srv-new", image_url: "https://app-id.ufs.sh/f/service-image-key.webp" },
     });
 
     const saveBtn = screen.getByRole("button", { name: /Buat Layanan/i });
@@ -551,9 +553,11 @@ describe("ServicesClient", () => {
     await waitFor(() => {
       expect(createService).toHaveBeenCalledWith(expect.objectContaining({
         name: "New Facial Service",
-        price: 150000,
+        base_price: 150000,
+        list_price: null,
+        location_id: null,
+        components: [],
         duration: 60,
-        category: "BODY_TREATMENT",
         category_id: "cat-1",
         image_url: "https://app-id.ufs.sh/f/service-image-key.webp",
       }));
@@ -572,18 +576,13 @@ describe("ServicesClient", () => {
     const editSaveBtn = await screen.findByRole("button", { name: /Simpan Perubahan/i });
     
     const { updateService } = await import("@/lib/actions/services");
-    vi.mocked(updateService).mockResolvedValue({
-      ...mockServices[0],
-      category_id: "cat-1",
-      category: "BODY_TREATMENT"
-    });
+    vi.mocked(updateService).mockResolvedValue({ ok: true, data: { ...mockServices[0], category_id: "cat-1" } });
 
     await user.click(editSaveBtn);
 
     await waitFor(() => {
       expect(updateService).toHaveBeenCalledWith("test-id-1", expect.objectContaining({
         name: "Balinese Lulur", 
-        category: "BODY_TREATMENT", 
         category_id: "cat-1"
       }));
     });
@@ -617,20 +616,93 @@ describe("ServicesClient", () => {
     
     const customSaveBtn = await screen.findByRole("button", { name: /Simpan Perubahan/i });
     
-    vi.mocked(updateService).mockResolvedValue({
-      ...mockServices[0],
-      category_id: "cat-3",
-      category: "BODY_TREATMENT"
-    });
+    vi.mocked(updateService).mockResolvedValue({ ok: true, data: { ...mockServices[0], category_id: "cat-3" } });
 
     await user.click(customSaveBtn);
 
     await waitFor(() => {
       expect(updateService).toHaveBeenCalledWith("test-id-1", expect.objectContaining({
         name: "Balinese Lulur", 
-        category: "BODY_TREATMENT", // Should preserve the legacy category from step 2
         category_id: "cat-3"
       }));
     });
+  });
+
+  it("edits the base price and shows the active promotion", async () => {
+    const user = userEvent.setup();
+    const { updateService } = await import("@/lib/actions/services");
+    const promoted: ServiceWithCategory = {
+      ...mockServices[0],
+      price: 120000,
+      compare_at_price: 150000,
+      active_promotion_id: "p1",
+      promotion: { id: "p1", name: "Flash Sale 1.1", ends_at: "2027-01-04T16:59:00Z" },
+    };
+    vi.mocked(updateService).mockResolvedValue({ ok: true, data: promoted });
+    renderComponent([promoted]);
+
+    expect(screen.getByText("Flash Sale 1.1")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Ubah Balinese Lulur/i }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("Harga berlaku sekarang")).toBeInTheDocument();
+    expect(dialog.getByText("Flash Sale 1.1")).toBeInTheDocument();
+    expect(dialog.getByLabelText("Harga jual normal (IDR) *")).toHaveValue(150000);
+
+    fireEvent.change(dialog.getByLabelText("Harga coret (IDR)"), { target: { value: "100000" } });
+    await user.click(dialog.getByRole("button", { name: /Simpan Perubahan/i }));
+    expect(dialog.getByRole("alert")).toHaveTextContent(/Harga coret harus lebih tinggi/);
+    expect(updateService).not.toHaveBeenCalled();
+
+    fireEvent.change(dialog.getByLabelText("Harga coret (IDR)"), { target: { value: "200000" } });
+    await user.click(dialog.getByRole("button", { name: /Simpan Perubahan/i }));
+    await waitFor(() => expect(updateService).toHaveBeenCalled());
+    const payload = vi.mocked(updateService).mock.calls[0][1];
+    expect(payload).toMatchObject({ base_price: 150000, list_price: 200000 });
+    expect(payload).not.toHaveProperty("category");
+    expect(payload).not.toHaveProperty("price");
+  });
+
+  it("adds a location and saves bundle contents", async () => {
+    const user = userEvent.setup();
+    const { updateService, createServiceLocation } = await import("@/lib/actions/services");
+    const other: ServiceWithCategory = { ...mockServices[0], id: "t2", name: "Me Time" };
+    vi.mocked(createServiceLocation).mockResolvedValue({ ok: true, data: { id: "loc-2", name: "Lantai 2", sort_order: 2 } });
+    vi.mocked(updateService).mockResolvedValue({ ok: true, data: mockServices[0] });
+    renderComponent([mockServices[0], other]);
+
+    await user.click(screen.getByRole("button", { name: /Ubah Balinese Lulur/i }));
+    await user.click(screen.getByRole("button", { name: "Lokasi baru" }));
+    fireEvent.change(screen.getByLabelText("Nama lokasi baru"), { target: { value: "Lantai 2" } });
+    await user.click(screen.getByRole("button", { name: "Tambah lokasi" }));
+    await waitFor(() => expect(screen.getByLabelText("Lokasi")).toHaveTextContent("Lantai 2"));
+
+    await user.click(screen.getByRole("button", { name: "Paket bundle" }));
+    const first = within(screen.getByRole("group", { name: "Isi bundle 1" }));
+    await user.click(first.getByRole("combobox"));
+    expect(screen.queryByRole("option", { name: /Balinese Lulur/ })).toBeNull();
+    await user.click(await screen.findByRole("option", { name: /Me Time/ }));
+
+    await user.click(screen.getByRole("button", { name: "Tambah isi" }));
+    const second = within(screen.getByRole("group", { name: "Isi bundle 2" }));
+    await user.click(second.getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: /Pilihan bebas/ }));
+    fireEvent.change(second.getByLabelText("Nama pilihan bebas"), { target: { value: "Bebas Pilih" } });
+    fireEvent.change(second.getByLabelText("Durasi (opsional)"), { target: { value: "60" } });
+    fireEvent.change(second.getByLabelText("Nilai per sesi (opsional)"), { target: { value: "100000" } });
+    expect(screen.getByText(/Total 3 sesi/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Simpan Perubahan/i }));
+    await waitFor(() =>
+      expect(updateService).toHaveBeenCalledWith(
+        "test-id-1",
+        expect.objectContaining({
+          location_id: "loc-2",
+          components: [
+            { component_id: "t2", label: null, quantity: 2, duration: null, unit_value: null },
+            { component_id: null, label: "Bebas Pilih", quantity: 1, duration: 60, unit_value: 100000 },
+          ],
+        })
+      )
+    );
   });
 });

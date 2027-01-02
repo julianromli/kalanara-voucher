@@ -31,7 +31,8 @@ function pdfFile(contents: Buffer) {
 
 interface ItemOrderOverrides {
   sendTo?: "RECIPIENT" | "PURCHASER";
-  recipientEmail?: string;
+  recipientEmail?: string | null;
+  voidedAt?: string;
   buyerEmail?: string | null;
   senderMessage?: string | null;
   expiryDate?: string;
@@ -54,7 +55,8 @@ function itemOrder(overrides: ItemOrderOverrides = {}) {
         vouchers: {
           id: "voucher-1",
           code: "KSPV-001",
-          recipient_email: overrides.recipientEmail ?? "recipient@example.com",
+          recipient_email: overrides.recipientEmail === undefined ? "recipient@example.com" : overrides.recipientEmail,
+          voided_at: overrides.voidedAt ?? null,
           recipient_name: "Penerima",
           sender_name: "Pengirim",
           sender_message: overrides.senderMessage ?? null,
@@ -77,54 +79,25 @@ describe("authorized voucher delivery", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  test("returns the root voucher for a legacy order without order_items", async () => {
-    getPublicOrderDetailsWithItemsMock.mockResolvedValue({
-      id: "order-1",
-      payment_order_id: "KSP-1",
-      public_access_token: "token",
-      payment_status: "COMPLETED",
-      customer_phone: "62812",
-      customer_email: "buyer@example.com",
-      recipient_phone: "62813",
-      send_to: "RECIPIENT",
-      vouchers: {
-        id: "voucher-1",
-        code: "KSPV-1",
-        recipient_email: "recipient@example.com",
-        recipient_name: "Penerima",
-        sender_name: "Pengirim",
-        sender_message: null,
-        amount: 450000,
-        expiry_date: "2027-09-14",
-        services: { name: "Spa", duration: 60 },
-      },
-      order_items: [],
-    });
-    const { getAuthorizedVoucherDelivery } = await import(
-      "@/lib/payment/public-voucher-delivery"
-    );
+  test("returns null for an order without items or a voided voucher", async () => {
+    const { getAuthorizedVoucherDelivery } = await import("@/lib/payment/public-voucher-delivery");
 
-    await expect(
-      getAuthorizedVoucherDelivery("KSP-1", "token")
-    ).resolves.toEqual(
-      {
-        orderId: "KSP-1",
-        token: "token",
-        voucherCode: "KSPV-1",
-        recipientEmail: "recipient@example.com",
-        buyerEmail: "buyer@example.com",
-        voucherId: "voucher-1",
-        sendTo: "RECIPIENT",
-        recipientPhone: "62813",
-        recipientName: "Penerima",
-        senderName: "Pengirim",
-        senderMessage: null,
-        serviceName: "Spa",
-        serviceDuration: 60,
-        amount: 450000,
-        expiryDate: "2027-09-14",
-      }
+    getPublicOrderDetailsWithItemsMock.mockResolvedValue({ ...itemOrder(), order_items: [] });
+    await expect(getAuthorizedVoucherDelivery("server-order-1", "server-token")).resolves.toBeNull();
+
+    getPublicOrderDetailsWithItemsMock.mockResolvedValue(itemOrder({ voidedAt: "2026-12-01T00:00:00Z" }));
+    await expect(getAuthorizedVoucherDelivery("server-order-1", "server-token", "item-1")).resolves.toBeNull();
+  });
+
+  test("a voucher without an email can go by WhatsApp only", async () => {
+    getPublicOrderDetailsWithItemsMock.mockResolvedValue(itemOrder({ recipientEmail: null }));
+    const { sendVoucherEmail, sendVoucherWhatsApp } = await import("@/lib/payment/public-voucher-delivery");
+
+    await expect(sendVoucherWhatsApp("server-order-1", "server-token", "item-1")).resolves.toMatch(/^https:\/\/wa\.me\//);
+    await expect(sendVoucherEmail("server-order-1", "server-token", "item-1")).rejects.toThrow(
+      "Voucher recipient email is not available"
     );
+    expect(resendSendMock).not.toHaveBeenCalled();
   });
 
   test("projects an item voucher through the same delivery shape", async () => {

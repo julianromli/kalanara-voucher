@@ -53,6 +53,11 @@ function createService(overrides: Partial<Service> = {}): Service {
     scalev_last_synced_at: null,
     created_at: "2026-05-03T00:00:00.000Z",
     updated_at: "2026-05-03T00:00:00.000Z",
+    kind: "single",
+    base_price: overrides.price ?? 450000,
+    list_price: null,
+    active_promotion_id: null,
+    location_id: null,
     ...overrides,
   };
 }

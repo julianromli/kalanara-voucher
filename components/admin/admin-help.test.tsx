@@ -12,7 +12,7 @@ describe("AdminHelp", () => {
 
     expect(screen.getByRole("heading", { name: "Bantuan" })).toBeInTheDocument();
     expect(container.querySelectorAll("details").length).toBeGreaterThan(5);
-    expect(screen.getByText("Apa beda Batalkan dan Hapus?")).toBeInTheDocument();
+    expect(screen.getByText("Apa beda Batalkan dan Arsipkan?")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Buka Voucher" })).toHaveAttribute(
       "href",
       "/admin/vouchers",

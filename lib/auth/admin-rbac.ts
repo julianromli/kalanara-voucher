@@ -63,6 +63,7 @@ export const ADMIN_ROUTE_PERMISSIONS = {
   "/admin/discount-codes": AdminPermission.DISCOUNT_CODES_MANAGE,
   "/admin/vouchers": AdminPermission.VOUCHERS_MANAGE,
   "/admin/services": AdminPermission.SERVICES_MANAGE,
+  "/admin/promotions": AdminPermission.SERVICES_MANAGE,
   "/admin/reviews": AdminPermission.REVIEWS_MANAGE,
   "/admin/users": AdminPermission.USERS_MANAGE,
   "/admin/settings": AdminPermission.SETTINGS_MANAGE_SENSITIVE,

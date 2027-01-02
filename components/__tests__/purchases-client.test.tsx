@@ -1,9 +1,14 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 import { PurchasesClient } from "@/components/admin/purchases-client";
 import { ToastProvider } from "@/context/ToastContext";
-import { updateOrderStatus } from "@/lib/actions/orders";
+import {
+  getOrderStatusHistory,
+  setOrderArchived,
+  updateOrderStatus,
+  type OrderStatusActionResult,
+} from "@/lib/actions/orders";
 import type { OrderWithVoucherItems } from "@/lib/database.types";
 
 const mocks = vi.hoisted(() => ({
@@ -29,13 +34,50 @@ vi.mock("@/components/admin/dashboard-header", () => ({
 
 vi.mock("@/lib/actions/orders", () => ({
   deleteOrderHard: vi.fn(),
-  clearAllOrdersHard: vi.fn(),
+  setOrderArchived: vi.fn(),
+  getOrderStatusHistory: vi.fn(async () => []),
   updateOrderStatus: vi.fn(),
 }));
 
 vi.mock("@/lib/actions/voucher-resend", () => ({
   getVoucherDeliveryOverview: vi.fn(async () => ({ status: "ok", vouchers: [] })),
 }));
+
+function order(overrides: Partial<OrderWithVoucherItems> = {}) {
+  return {
+    id: "order-9",
+    customer_name: "Ayu",
+    customer_email: "ayu@example.com",
+    customer_phone: "08123456789",
+    payment_order_id: "PAY-9",
+    payment_status: "COMPLETED",
+    total_amount: 250000,
+    created_at: "2026-09-15T00:00:00.000Z",
+    expired_at: null,
+    archived_at: null,
+    order_items: [],
+    vouchers: null,
+    ...overrides,
+  } as unknown as OrderWithVoucherItems;
+}
+
+function renderOrders(rows: OrderWithVoucherItems[]) {
+  mocks.search = "";
+  render(
+    <ToastProvider>
+      <PurchasesClient
+        initialPage={{ rows, page: 1, pageSize: 25, totalCount: rows.length, totalPages: 1 }}
+        canUpdatePaymentStatus
+        canDeletePurchases
+      />
+    </ToastProvider>,
+  );
+}
+
+async function openMenu(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Buka aksi PAY-9" }));
+  return screen.getAllByRole("menuitem").map((item) => item.textContent);
+}
 
 describe("PurchasesClient", () => {
   beforeEach(() => {
@@ -50,41 +92,102 @@ describe("PurchasesClient", () => {
     vi.unstubAllGlobals();
   });
 
-  test("uses the unfiltered total for Clear All while the filtered page is empty", async () => {
+  test("has no clear-all action", () => {
+    renderOrders([]);
+    expect(screen.queryByRole("button", { name: /Hapus semua/ })).not.toBeInTheDocument();
+    expect(screen.getByText("0 pembelian")).toBeInTheDocument();
+  });
+
+  test("offers only delete for a failed order", async () => {
     const user = userEvent.setup();
-    render(
+    renderOrders([order({ payment_status: "FAILED" })]);
+    expect(await openMenu(user)).toEqual(["Detail", "Hapus"]);
+  });
+
+  test("marks an expired order and lets staff complete it", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateOrderStatus).mockResolvedValue({ success: true, warning: true, message: "Belum terkirim." });
+    renderOrders([order({ payment_status: "FAILED", expired_at: "2026-09-17T00:00:00Z" })]);
+    expect(within(screen.getByRole("table")).getByText("Kedaluwarsa")).toBeInTheDocument();
+
+    expect(await openMenu(user)).toEqual(["Detail", "Tandai lunas", "Hapus"]);
+    await user.click(screen.getByRole("menuitem", { name: "Tandai lunas" }));
+    await user.click(screen.getByRole("button", { name: "Ya, tandai lunas" }));
+
+    expect(updateOrderStatus).toHaveBeenCalledWith("order-9", "COMPLETED");
+    expect(await screen.findByText("Belum terkirim.")).toBeInTheDocument();
+  });
+
+  test("refunds a paid order after warning that vouchers will be voided", async () => {
+    const user = userEvent.setup();
+    vi.mocked(updateOrderStatus).mockResolvedValue({ success: true, message: "Refund tercatat." });
+    renderOrders([order()]);
+
+    expect(await openMenu(user)).toEqual(["Detail", "Tandai refund", "Arsipkan"]);
+    await user.click(screen.getByRole("menuitem", { name: "Tandai refund" }));
+    expect(screen.getByText(/voucher yang belum dipakai akan dibatalkan/)).toBeInTheDocument();
+    expect(updateOrderStatus).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText("Alasan (opsional)"), "Salah beli");
+    await user.click(screen.getByRole("button", { name: "Ya, tandai refund" }));
+
+    expect(updateOrderStatus).toHaveBeenCalledWith("order-9", "REFUNDED", "Salah beli");
+    expect(await screen.findByText("Refund tercatat.")).toBeInTheDocument();
+  });
+
+  test("archives and unarchives paid orders", async () => {
+    const user = userEvent.setup();
+    vi.mocked(setOrderArchived).mockResolvedValue({ success: true, message: "Diarsipkan." });
+    renderOrders([order({ payment_status: "REFUNDED", archived_at: "2026-10-01T00:00:00Z" })]);
+
+    expect(await openMenu(user)).toEqual(["Detail", "Keluarkan dari arsip"]);
+    await user.click(screen.getByRole("menuitem", { name: "Keluarkan dari arsip" }));
+    expect(setOrderArchived).toHaveBeenCalledWith("order-9", false);
+    expect(await screen.findByText("Diarsipkan.")).toBeInTheDocument();
+  });
+
+  test("shows the status history and actions in the detail view", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getOrderStatusHistory).mockResolvedValueOnce([
+      { id: "e1", fromStatus: "PENDING", toStatus: "COMPLETED", source: "admin", actorName: "Sari", reason: "Transfer manual", createdAt: "2026-09-15T03:00:00Z" },
+    ]);
+    renderOrders([order()]);
+
+    await user.click(within(screen.getByRole("table")).getByRole("button", { name: "Detail" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Detail penjualan" }));
+    expect(await dialog.findByText("Menunggu → Lunas")).toBeInTheDocument();
+    expect(dialog.getByText("Transfer manual")).toBeInTheDocument();
+    expect(dialog.getByText(/Sari · Admin · 15 September 2026, 10.00 WIB/)).toBeInTheDocument();
+
+    await user.click(dialog.getByRole("button", { name: "Tandai refund" }));
+    expect(screen.getByRole("dialog", { name: "Tandai refund?" })).toBeInTheDocument();
+  });
+
+  test("keeps a closed focused order closed after revalidation", async () => {
+    const user = userEvent.setup();
+    const page = (focusedOrder: OrderWithVoucherItems) => (
       <ToastProvider>
         <PurchasesClient
-          initialPage={{
-            rows: [],
-            page: 1,
-            pageSize: 25,
-            totalCount: 0,
-            totalPages: 1,
-          }}
-          initialTotalCount={41}
+          initialPage={{ rows: [], page: 1, pageSize: 25, totalCount: 0, totalPages: 1 }}
           canUpdatePaymentStatus
           canDeletePurchases
+          canResendVoucher
+          focusedOrder={focusedOrder}
         />
-      </ToastProvider>,
+      </ToastProvider>
     );
-
-    const clearAll = screen.getByRole("button", {
-      name: "Hapus semua penjualan",
-    });
-    expect(clearAll).toBeEnabled();
-
-    await user.click(clearAll);
-
-    expect(screen.getByText(/41 pembelian akan dihapus/)).toBeInTheDocument();
-    expect(screen.getByText("0 pembelian")).toBeInTheDocument();
+    const { rerender } = render(page(order()));
+    await user.click(screen.getAllByRole("button", { name: "Tutup" })[0]);
+    rerender(page(order()));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    rerender(page(order({ id: "order-10" })));
+    expect(screen.getByRole("dialog", { name: "Detail penjualan" })).toBeInTheDocument();
   });
 
   test("marks an order paid optimistically through the server action and locks pagination", async () => {
     const user = userEvent.setup();
-    let resolveUpdate!: (value: boolean) => void;
+    let resolveUpdate!: (value: OrderStatusActionResult) => void;
     vi.mocked(updateOrderStatus).mockReturnValue(
-      new Promise<boolean>((resolve) => {
+      new Promise<OrderStatusActionResult>((resolve) => {
         resolveUpdate = resolve;
       }),
     );
@@ -121,7 +224,6 @@ describe("PurchasesClient", () => {
             totalCount: 26,
             totalPages: 2,
           }}
-          initialTotalCount={26}
           canUpdatePaymentStatus
           canDeletePurchases
         />
@@ -141,7 +243,7 @@ describe("PurchasesClient", () => {
     expect(screen.getByRole("button", { name: "Berikutnya" })).toBeDisabled();
 
     await act(async () => {
-      resolveUpdate(true);
+      resolveUpdate({ success: true, message: "Status pembayaran diperbarui." });
     });
 
     expect(
@@ -155,7 +257,10 @@ describe("PurchasesClient", () => {
 
   test("reverts the optimistic status when the update fails", async () => {
     const user = userEvent.setup();
-    vi.mocked(updateOrderStatus).mockResolvedValue(false);
+    vi.mocked(updateOrderStatus).mockResolvedValue({
+      success: false,
+      message: "Gagal memperbarui status pembayaran.",
+    });
     vi.spyOn(console, "error").mockImplementation(() => {});
     mocks.search = "";
 
@@ -182,7 +287,6 @@ describe("PurchasesClient", () => {
             totalCount: 1,
             totalPages: 1,
           }}
-          initialTotalCount={1}
           canUpdatePaymentStatus
           canDeletePurchases={false}
         />

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { BuyerDetailClient } from "@/components/admin/buyer-detail-client";
 import { findMemberLinkByPhone, getBuyerOrders } from "@/lib/actions/buyers";
-import { normalizeBuyerPhone } from "@/lib/admin/buyer-phone";
+import { customerPhoneKey } from "@/lib/phone";
 import { requireAdminRouteAccess } from "@/lib/auth/admin-rbac-server";
 import type { AdminBuyer } from "@/lib/actions/buyers";
 
@@ -12,7 +12,7 @@ interface BuyerDetailPageProps {
 export default async function BuyerDetailPage({ params }: BuyerDetailPageProps) {
   await requireAdminRouteAccess("/admin/buyers");
   const { phone } = await params;
-  const normalized = normalizeBuyerPhone(decodeURIComponent(phone));
+  const normalized = customerPhoneKey(decodeURIComponent(phone));
   if (!normalized) {
     notFound();
   }
@@ -27,12 +27,10 @@ export default async function BuyerDetailPage({ params }: BuyerDetailPageProps) 
 
   const names = [...new Set(orders.map((order) => order.customer_name.trim()))];
   const latest = orders[0];
-  const voucherCount = new Set(
-    orders.flatMap((order) => [
-      order.vouchers?.id,
-      ...order.order_items.map((item) => item.voucher_id),
-    ].filter((id): id is string => Boolean(id))),
-  ).size;
+  const voucherCount = orders.reduce(
+    (count, order) => count + order.order_items.filter((item) => item.vouchers).length,
+    0,
+  );
 
   const buyer: AdminBuyer = {
     phone: normalized,
@@ -41,7 +39,7 @@ export default async function BuyerDetailPage({ params }: BuyerDetailPageProps) 
     orderCount: orders.length,
     voucherCount,
     lastOrderAt: latest.created_at,
-    otherNames: names.filter((name) => name !== latest.customer_name),
+    otherNames: names.filter((name) => name !== latest.customer_name.trim()),
     member,
   };
 

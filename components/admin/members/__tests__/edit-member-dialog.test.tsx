@@ -133,4 +133,14 @@ describe("EditMemberDialog", () => {
       waConsent: true,
     });
   });
+
+  test("shows the minimum age message from the server", async () => {
+    updateMember.mockResolvedValueOnce({
+      status: "member_too_young",
+      message: "Usia member minimal 12 tahun. Cek lagi tanggal lahirnya.",
+    });
+    render(<EditMemberDialog open summary={summary()} onOpenChange={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Simpan" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Usia member minimal 12 tahun.");
+  });
 });

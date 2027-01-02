@@ -46,17 +46,33 @@ function order(): OrderWithVoucherItems {
     payment_order_id: "PAY-1001",
     created_at: "2026-11-20T04:00:00Z",
     total_amount: 350000,
-    payment_status: "paid",
+    payment_status: "COMPLETED",
     customer_name: "Rina Maharani",
     customer_email: "rina@example.com",
     customer_phone: "6281234564471",
     payment_provider: "stripe",
     vouchers: { id: "v1", code: "KLN-ABC", services: { name: "Massage", duration: 60 } },
-    order_items: [],
+    order_items: [
+      {
+        id: "item-1",
+        sort_order: 0,
+        created_at: "2026-11-20T04:00:00Z",
+        vouchers: { id: "v1", code: "KLN-ABC", archived_at: "2026-12-01T00:00:00Z" },
+      },
+    ],
   } as unknown as OrderWithVoucherItems;
 }
 
 describe("BuyerDetailClient member badge", () => {
+  test("labels the status and finds an archived voucher", () => {
+    render(<BuyerDetailClient buyer={buyer()} orders={[order()]} />);
+    expect(screen.getByText("Lunas")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "KLN-ABC" })).toHaveAttribute(
+      "href",
+      "/admin/vouchers?query=KLN-ABC&status=ARCHIVED",
+    );
+  });
+
   test("shows the same Member badge and level as the Pembeli list", () => {
     render(<BuyerDetailClient buyer={buyer()} orders={[order()]} />);
     const badge = screen.getByRole("link", { name: "Buka kartu member, Bronze" });

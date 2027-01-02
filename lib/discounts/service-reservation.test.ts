@@ -1,167 +1,161 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-const {
-  maybeSingleMock,
-  inMock,
-  rpcMock,
-} = vi.hoisted(() => ({
-  maybeSingleMock: vi.fn(),
-  inMock: vi.fn(),
-  rpcMock: vi.fn(),
+const mocks = vi.hoisted(() => ({
+  maybeSingle: vi.fn(),
+  codeEq: vi.fn(),
+  codeSelect: vi.fn(),
+  in: vi.fn(),
+  customerEq: vi.fn(),
+  customer: vi.fn(),
+  write: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
   getAdminClient: () => ({
     from: (table: string) => {
+      const written = (payload: Record<string, unknown>) => {
+        mocks.write(payload);
+        const result = { select: () => ({ single: async () => ({ data: payload, error: null }) }) };
+        return { ...result, eq: () => result };
+      };
       if (table === "discount_codes") {
         return {
-          select: () => ({
-            eq: () => ({
-              maybeSingle: maybeSingleMock,
-            }),
-          }),
+          select: (columns: string) => {
+            mocks.codeSelect(columns);
+            return {
+              eq: (...args: unknown[]) => {
+                mocks.codeEq(...args);
+                return { maybeSingle: mocks.maybeSingle };
+              },
+            };
+          },
+          insert: written,
+          update: written,
         };
       }
-
       if (table === "discount_code_redemptions") {
+        return { select: () => ({ eq: () => ({ in: mocks.in }) }) };
+      }
+      if (table === "customers") {
         return {
           select: () => ({
-            eq: () => ({
-              in: inMock,
-            }),
+            eq: (...args: unknown[]) => {
+              mocks.customerEq(...args);
+              return { maybeSingle: mocks.customer };
+            },
           }),
         };
       }
-
       throw new Error(`Unexpected table mock: ${table}`);
     },
-    rpc: rpcMock,
   }),
 }));
 
-describe("discount reservation safeguards", () => {
+import {
+  createDiscountCodeRecord,
+  updateDiscountCodeRecord,
+  validateDiscountForCheckout,
+} from "@/lib/discounts/service";
+
+const code = {
+  id: "discount-1",
+  code: "HEMAT10",
+  is_active: true,
+  discount_type: "PERCENTAGE",
+  discount_value: 10,
+  starts_at: null,
+  ends_at: null,
+  max_total_uses: 1,
+  max_uses_per_customer: 1,
+  created_at: "2026-05-03T00:00:00.000Z",
+  updated_at: "2026-05-03T00:00:00.000Z",
+};
+const input = {
+  discountCode: " hemat10 ",
+  subtotalAmount: 450000,
+  customerEmail: "faiz@example.com",
+  customerPhone: "081234567890",
+};
+const otherUse = {
+  customer_id: "customer-9",
+  customer_email_normalized: "other@example.com",
+  customer_phone_normalized: "6289999999999",
+};
+
+describe("discount validation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    maybeSingleMock.mockResolvedValue({
-      data: {
-        id: "discount-1",
-        code: "HEMAT10",
-        normalized_code: "HEMAT10",
-        is_active: true,
-        discount_type: "PERCENTAGE",
-        discount_value: 10,
-        starts_at: null,
-        ends_at: null,
-        max_total_uses: 1,
-        max_uses_per_customer: 1,
-        created_at: "2026-05-03T00:00:00.000Z",
-        updated_at: "2026-05-03T00:00:00.000Z",
-      },
-      error: null,
+    mocks.maybeSingle.mockResolvedValue({ data: code, error: null });
+    mocks.in.mockResolvedValue({ data: [], error: null });
+    mocks.customer.mockResolvedValue({ data: null, error: null });
+  });
+
+  test("looks the code up by its canonical `code`", async () => {
+    await expect(validateDiscountForCheckout(input)).resolves.toMatchObject({
+      valid: true,
+      quote: { code: "HEMAT10", discountAmount: 45000 },
     });
-    inMock.mockResolvedValue({
-      data: [],
-      error: null,
-    });
-    rpcMock.mockReturnValue({
-      returns: () =>
-        Promise.resolve({
-          data: [
-            {
-              success: true,
-              reason: null,
-              message: null,
-              redemption_id: "redemption-1",
-            },
-          ],
-          error: null,
-        }),
-    });
+    expect(mocks.codeEq).toHaveBeenCalledWith("code", "HEMAT10");
+    expect(mocks.codeSelect.mock.calls[0][0]).not.toMatch(/normalized_code|\*/);
   });
 
   test("counts pending redemptions when validating discount availability", async () => {
-    const { validateDiscountForCheckout } = await import("@/lib/discounts/service");
+    mocks.in.mockResolvedValue({ data: [otherUse], error: null });
 
-    inMock.mockResolvedValue({
-      data: [
-        {
-          customer_email_normalized: "other@example.com",
-          customer_phone_normalized: "6281234567890",
-        },
-      ],
-      error: null,
-    });
-
-    const result = await validateDiscountForCheckout({
-      discountCode: "HEMAT10",
-      subtotalAmount: 450000,
-      customerEmail: "faiz@example.com",
-      customerPhone: "081234567890",
-    });
-
-    expect(result).toEqual({
+    await expect(validateDiscountForCheckout(input)).resolves.toEqual({
       valid: false,
       reason: "GLOBAL_LIMIT_REACHED",
       message: "Kuota kode diskon sudah habis.",
     });
+    expect(mocks.in).toHaveBeenCalledWith("status", ["PENDING", "SUCCEEDED"]);
   });
 
-  test("returns reservation failure details from the atomic RPC", async () => {
-    const { createPendingDiscountRedemption } = await import("@/lib/discounts/service");
-
-    rpcMock.mockReturnValue({
-      returns: () =>
-        Promise.resolve({
-          data: [
-            {
-              success: false,
-              reason: "CUSTOMER_LIMIT_REACHED",
-              message: "Kode diskon sudah pernah dipakai untuk email atau nomor ini.",
-              redemption_id: null,
-            },
-          ],
-          error: null,
-        }),
+  describe("per-customer limit", () => {
+    beforeEach(() => {
+      mocks.maybeSingle.mockResolvedValue({ data: { ...code, max_total_uses: null }, error: null });
     });
 
-    await expect(
-      createPendingDiscountRedemption({
-        discountCodeId: "discount-1",
-        orderId: "order-1",
-        customerEmail: "faiz@example.com",
-        customerPhone: "081234567890",
-        subtotalAmount: 450000,
-        discountAmount: 45000,
-        totalAmount: 405000,
-      })
-    ).resolves.toEqual({
-      success: false,
-      reason: "CUSTOMER_LIMIT_REACHED",
-      message: "Kode diskon sudah pernah dipakai untuk email atau nomor ini.",
+    test.each([
+      { customer_id: "customer-1" },
+      { customer_email_normalized: "faiz@example.com" },
+      { customer_phone_normalized: "6281234567890" },
+    ])("matches %j", async (match) => {
+      mocks.customer.mockResolvedValue({ data: { id: "customer-1" }, error: null });
+      mocks.in.mockResolvedValue({ data: [{ ...otherUse, ...match }], error: null });
+
+      await expect(validateDiscountForCheckout(input)).resolves.toMatchObject({
+        valid: false,
+        reason: "CUSTOMER_LIMIT_REACHED",
+      });
+    });
+
+    test("finds the customer by phone key", async () => {
+      mocks.in.mockResolvedValue({ data: [otherUse], error: null });
+
+      await expect(
+        validateDiscountForCheckout({ ...input, customerPhone: "+62 0812 3456 7890" })
+      ).resolves.toMatchObject({ valid: true });
+      expect(mocks.customerEq).toHaveBeenCalledWith("phone", "6281234567890");
+    });
+
+    test("fails closed when the customer lookup fails", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      mocks.in.mockResolvedValue({ data: [otherUse], error: null });
+      mocks.customer.mockResolvedValue({ data: null, error: { message: "boom" } });
+
+      await expect(validateDiscountForCheckout(input)).rejects.toThrow("Gagal memeriksa kuota kode diskon.");
     });
   });
 
-  test("sends only authoritative monetary inputs to the reservation RPC", async () => {
-    const { createPendingDiscountRedemption } = await import("@/lib/discounts/service");
+  test("writes only the canonical code", async () => {
+    const form = { code: " baru ", discountType: "PERCENTAGE" as const, discountValue: 5, isActive: true };
+    await createDiscountCodeRecord(form);
+    await updateDiscountCodeRecord("discount-1", form);
 
-    await createPendingDiscountRedemption({
-      discountCodeId: "discount-1",
-      orderId: "order-1",
-      customerEmail: "faiz@example.com",
-      customerPhone: "081234567890",
-      subtotalAmount: 450000,
-      discountAmount: 45000,
-      totalAmount: 405000,
-    });
-
-    expect(rpcMock).toHaveBeenCalledWith("reserve_discount_redemption", {
-      p_discount_code_id: "discount-1",
-      p_order_id: "order-1",
-      p_customer_email_normalized: "faiz@example.com",
-      p_customer_phone_normalized: "6281234567890",
-      p_subtotal_amount: 450000,
-      p_discount_amount: 45000,
-      p_final_total_amount: 405000,
-    });
+    expect(mocks.write).toHaveBeenCalledTimes(2);
+    for (const [payload] of mocks.write.mock.calls) {
+      expect(payload.code).toBe("BARU");
+      expect(payload).not.toHaveProperty("normalized_code");
+    }
   });
 });

@@ -7,13 +7,17 @@ import {
   loadPanelMember,
   numberValue,
   panelIdSchema,
+  panelOptionalServiceIdSchema,
   panelServiceNameSchema,
   parseBody,
   textValue,
 } from "@/lib/panel/members";
 import { panelFail, panelOk, panelRoute, throwDbError } from "@/lib/panel/route";
 
-const bodySchema = z.object({ serviceName: panelServiceNameSchema.optional() });
+const bodySchema = z.object({
+  serviceId: panelOptionalServiceIdSchema,
+  serviceName: panelServiceNameSchema.optional(),
+});
 
 // Birthday discount: once per birthday year, inside the birthday window.
 export const POST = panelRoute({ action: "panel.birthday_redeem", write: true }, async (context) => {
@@ -25,20 +29,22 @@ export const POST = panelRoute({ action: "panel.birthday_redeem", write: true },
   if ("failure" in guard) return guard.failure;
   const audit = { target: id.data };
 
-  const { data, error } = await getAdminClient().rpc("member_redeem_birthday", {
+  const { data, error } = await getAdminClient().rpc("member_redeem_birthday_for_service", {
     p_member_id: id.data,
-    p_service_name: input.serviceName ?? "",
+    p_service_id: input.serviceId ?? null,
+    p_service_name: input.serviceName ?? null,
     p_admin_id: context.actorId,
   });
   if (error) throwDbError(error);
   const result = asRecord(data);
   const status = textValue(result?.status);
 
+  if (status === "invalid_service") return panelFail("invalid_service", undefined, audit);
   if (status === "not_in_window") return panelFail("birthday_not_in_window", undefined, audit);
   if (status === "already_redeemed") {
     const { data: existing, error: lookupError } = await getAdminClient()
       .from("member_birthday_redemptions")
-      .select("id, birthday_year, service_name, redeemed_by, redeemed_at")
+      .select("id, birthday_year, service_id, service_name, redeemed_by, redeemed_at")
       .eq("member_id", id.data)
       .order("redeemed_at", { ascending: false })
       .limit(1)
@@ -48,8 +54,8 @@ export const POST = panelRoute({ action: "panel.birthday_redeem", write: true },
       existing &&
       isRecentPanelWrite(
         context,
-        { by: existing.redeemed_by, at: existing.redeemed_at, serviceName: existing.service_name },
-        input.serviceName
+        { by: existing.redeemed_by, at: existing.redeemed_at, serviceName: existing.service_name, serviceId: existing.service_id },
+        input
       )
     ) {
       const member = await loadPanelMember(id.data);

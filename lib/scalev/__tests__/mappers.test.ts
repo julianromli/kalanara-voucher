@@ -1,7 +1,6 @@
 import {
   buildPaymentSnapshot,
   buildPublicOrderStatusWithItems,
-  mapScalevPaymentMethodToLocal,
   normalizeScalevStatus,
 } from "@/lib/scalev/mappers";
 
@@ -22,24 +21,6 @@ describe("normalizeScalevStatus", () => {
 
   it("maps refund states to REFUNDED", () => {
     expect(normalizeScalevStatus("refunded", "completed")).toBe("REFUNDED");
-  });
-});
-
-describe("mapScalevPaymentMethodToLocal", () => {
-  it("maps va and invoice to BANK_TRANSFER", () => {
-    expect(mapScalevPaymentMethodToLocal("va")).toBe("BANK_TRANSFER");
-    expect(mapScalevPaymentMethodToLocal("invoice")).toBe("BANK_TRANSFER");
-    expect(mapScalevPaymentMethodToLocal("va_bca")).toBe("BANK_TRANSFER");
-    expect(mapScalevPaymentMethodToLocal("va_cimb")).toBe("BANK_TRANSFER");
-  });
-
-  it("maps qris and wallets to E_WALLET", () => {
-    expect(mapScalevPaymentMethodToLocal("qris")).toBe("E_WALLET");
-    expect(mapScalevPaymentMethodToLocal("gopay")).toBe("E_WALLET");
-  });
-
-  it("maps card to CREDIT_CARD", () => {
-    expect(mapScalevPaymentMethodToLocal("card")).toBe("CREDIT_CARD");
   });
 });
 
@@ -372,7 +353,7 @@ describe("buildPublicOrderStatusWithItems", () => {
       voucher_id: null,
       vouchers: null,
       original_unit_price: 100,
-      unit_price: 100,
+      final_unit_price: 100,
     };
     const payload = buildPublicOrderStatusWithItems({
       id: "order-1",
@@ -388,5 +369,32 @@ describe("buildPublicOrderStatusWithItems", () => {
     expect(payload.orderDetails?.items.map((item) => item.serviceName)).toEqual([
       "Satu", "Dua", "Tiga",
     ]);
+  });
+});
+
+describe("public order prices", () => {
+  it("shows the paid price per item and the face value on the voucher", () => {
+    const payload = buildPublicOrderStatusWithItems({
+      id: "order-1",
+      payment_status: "COMPLETED",
+      payment_order_id: "KSP-1",
+      order_items: [
+        {
+          id: "item-1",
+          sort_order: 0,
+          created_at: "2026-01-01T00:00:00Z",
+          original_unit_price: 200000,
+          final_unit_price: 180000,
+          unit_price: 1,
+          recipient_email: null,
+          services: { name: "Satu", duration: 60 },
+          vouchers: { code: "KSP-2026-ABCD1234", amount: 200000, expiry_date: "2026-04-01" },
+        },
+      ],
+    } as never);
+
+    expect(payload.status).toBe("completed");
+    expect(payload.orderDetails.items[0]).toMatchObject({ originalPrice: 200000, price: 180000 });
+    expect(payload.voucher).toMatchObject({ amount: 200000, recipientEmail: null });
   });
 });

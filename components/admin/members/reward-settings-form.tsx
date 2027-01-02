@@ -15,7 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { saveRewards } from "@/lib/actions/members";
-import { tierName } from "@/lib/membership/rules";
+import { DEFAULT_MEMBER_TIERS, tierStartingAt, type MemberTier } from "@/lib/membership/rules";
 import { useToast } from "@/context/ToastContext";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 
@@ -30,9 +30,10 @@ export interface RewardDraft {
 interface RewardSettingsFormProps {
   initialRows: RewardDraft[];
   loadError: boolean;
+  tiers?: MemberTier[];
 }
 
-export function RewardSettingsForm({ initialRows, loadError }: RewardSettingsFormProps) {
+export function RewardSettingsForm({ initialRows, loadError, tiers }: RewardSettingsFormProps) {
   const router = useRouter();
   const { showToast } = useToast();
   const [rows, setRows] = useState(initialRows);
@@ -185,7 +186,11 @@ export function RewardSettingsForm({ initialRows, loadError }: RewardSettingsFor
         <div className="min-w-0 flex-1 basis-80">
           <h2 className="text-sm font-medium">Reward tiap kelipatan 5 stamp</h2>
           <p className="text-sm text-muted-foreground">
-            Tiap reward kebuka sekali per periode. Yang belum diisi tampil Lagi disiapin di kartu member. Level tetap: Bronze 10, Silver 20, Gold 30.
+            Tiap reward kebuka sekali per periode. Yang belum diisi tampil Lagi disiapin di kartu member. Level tetap:{" "}
+              {(tiers ?? DEFAULT_MEMBER_TIERS)
+                .filter((item) => item.tier > 0)
+                .map((item) => `${item.name} ${item.minStamps}`)
+                .join(", ")}.
           </p>
         </div>
         <div className="flex w-full items-center justify-between gap-3 md:w-auto md:justify-end">
@@ -207,9 +212,7 @@ export function RewardSettingsForm({ initialRows, loadError }: RewardSettingsFor
         </div>
         <ul className="divide-y md:border-t">
           {rows.map((row) => {
-            const tier = row.milestone === 10 || row.milestone === 20 || row.milestone === 30
-              ? tierName(row.milestone / 10)
-              : "";
+            const tier = tierStartingAt(row.milestone, tiers)?.name ?? "";
             const nameId = `reward-name-${row.milestone}`;
             const noteId = `reward-note-${row.milestone}`;
             return (

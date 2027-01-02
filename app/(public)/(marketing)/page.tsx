@@ -19,6 +19,7 @@ import { getSharePreviewCopy, getSurpriseCopy } from "@/lib/seasonalPromoCopy";
 import { NewYearFireworks } from "@/components/new-year-fireworks";
 import { NewYearSurprise } from "@/components/new-year-surprise";
 import { metadata as siteMetadata } from "@/app/layout";
+import { CartPriceSync } from "@/app/(public)/(marketing)/cart-price-sync";
 
 /** During a seasonal promo, links shared to WhatsApp and social say so. */
 export async function generateMetadata(): Promise<Metadata> {
@@ -100,6 +101,7 @@ export default async function LandingPage() {
         </div>
       </section>
 
+      <CartPriceSync services={services} />
       <ServicesSection
         services={services}
         copy={landingCopy.services}

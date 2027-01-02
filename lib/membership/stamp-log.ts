@@ -128,7 +128,7 @@ export function memberListCsv(rows: MemberListRow[]): string {
     rows.map((row) => [
       row.name,
       csvPhone(row.phone),
-      tierName(row.effectiveTier),
+      row.tierName ?? tierName(row.effectiveTier),
       row.stampCount,
       row.nextMilestone
         ? row.nextRewardName

@@ -16,6 +16,7 @@ export interface VoucherDeliveryOverview {
   whatsAppTarget: { kind: "RECIPIENT" | "BUYER"; phone: string } | null;
   isRedeemed: boolean;
   isExpired: boolean;
+  isVoided?: boolean;
   email: {
     state: EmailDeliveryState;
     at: string | null;
@@ -36,6 +37,7 @@ export type ResendFailureStatus =
   | "not_paid"
   | "redeemed"
   | "expired"
+  | "voided"
   | "cooldown"
   | "rate_limited"
   | "provider_error"
@@ -85,6 +87,8 @@ export function resendFailureMessage(
       return "Voucher sudah dipakai, jadi nggak dikirim ulang.";
     case "expired":
       return "Voucher sudah kedaluwarsa, jadi nggak dikirim ulang.";
+    case "voided":
+      return "Voucher sudah dibatalkan, jadi nggak dikirim ulang.";
     case "cooldown":
       return `Tunggu ${Math.max(1, retryAfterSeconds ?? 60)} detik sebelum kirim ulang lagi.`;
     case "rate_limited":
@@ -104,8 +108,11 @@ export function resendFailureMessage(
   }
 }
 
-export function resendBlockedReason(overview: Pick<VoucherDeliveryOverview, "isRedeemed" | "isExpired">): string | null {
+export function resendBlockedReason(
+  overview: Pick<VoucherDeliveryOverview, "isRedeemed" | "isExpired" | "isVoided">
+): string | null {
   if (overview.isRedeemed) return "Voucher sudah dipakai.";
+  if (overview.isVoided) return "Voucher sudah dibatalkan.";
   if (overview.isExpired) return "Voucher sudah kedaluwarsa.";
   return null;
 }

@@ -5,32 +5,28 @@ import {
   LANDING_CMS_CACHE_TAG,
   PUBLIC_SERVICES_CACHE_TAG,
 } from "@/lib/cache-tags";
-import type { Database } from "@/lib/database.types";
+import { TESTIMONIAL_SELECT, type TestimonialRecord } from "@/lib/catalog/testimonials";
 import {
   parseLandingCopyFromSettings,
   PUBLIC_LANDING_SETTING_KEYS,
   type LandingCopy,
 } from "@/lib/landingCopy";
-import {
-  loadActivePublicServices,
-  type ServiceCategoryRelation,
-  type ServiceWithCategory,
-} from "@/lib/publicServices";
+import { loadActivePublicServices, type ServiceWithCategory } from "@/lib/publicServices";
 import { getAdminClient } from "@/lib/supabase/admin";
 
-export type PublicServiceCategory = ServiceCategoryRelation;
 export type PublicServiceWithCategory = ServiceWithCategory;
 
 export interface PublicLandingData {
   services: PublicServiceWithCategory[];
   heroImageUrl?: string;
-  testimonials: Database["public"]["Tables"]["testimonials"]["Row"][];
+  testimonials: TestimonialRecord[];
   landingCopy: LandingCopy;
 }
 
 export async function getPublicLandingData(): Promise<PublicLandingData> {
   "use cache";
-  cacheLife("hours");
+  // Promotions start and end on the clock, with no write to revalidate on.
+  cacheLife("minutes");
   cacheTag(PUBLIC_SERVICES_CACHE_TAG, LANDING_CMS_CACHE_TAG);
 
   const supabase = getAdminClient();
@@ -42,7 +38,7 @@ export async function getPublicLandingData(): Promise<PublicLandingData> {
       .in("key", [...PUBLIC_LANDING_SETTING_KEYS]),
     supabase
       .from("testimonials")
-      .select("*")
+      .select(TESTIMONIAL_SELECT)
       .eq("is_active", true)
       .order("sort_order", { ascending: true })
       .order("created_at", { ascending: false }),

@@ -187,6 +187,10 @@ function RegisterMemberForm({
                   setDuplicate({ memberId: result.memberId, name: result.name });
                   return;
                 }
+                if (result.status === "member_too_young" || result.status === "invalid_birth_date") {
+                  setError(result.message);
+                  return;
+                }
                 if (result.status === "invalid") {
                   setError("Cek nama, nomor, dan tanggal lahir.");
                   return;

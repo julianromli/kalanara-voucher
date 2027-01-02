@@ -108,6 +108,45 @@ describe("GET /api/vouchers/pdf", () => {
     expect(generateVoucherPdfMock).not.toHaveBeenCalled();
   });
 
+  test("refuses a voided voucher that has not expired", async () => {
+    const { signVoucherPdfCode } = await import("@/lib/payment/voucher-pdf-link");
+    getVoucherByCodeMock.mockResolvedValueOnce({
+      code: "KSPV-001",
+      recipient_name: "Penerima",
+      sender_name: "Pengirim",
+      sender_message: null,
+      expiry_date: "2999-01-01T00:00:00.000Z",
+      is_redeemed: false,
+      voided_at: "2026-12-01T00:00:00.000Z",
+      services: { name: "Balinese Massage" },
+    });
+
+    const response = await download("KSPV-001", signVoucherPdfCode("KSPV-001"));
+
+    expect(response.status).toBe(410);
+    expect(await response.text()).toBe("Voucher ini sudah dibatalkan.");
+    expect(generateVoucherPdfMock).not.toHaveBeenCalled();
+  });
+
+  test("prints the service name saved at sale", async () => {
+    const { signVoucherPdfCode } = await import("@/lib/payment/voucher-pdf-link");
+    getVoucherByCodeMock.mockResolvedValueOnce({
+      code: "KSPV-001",
+      recipient_name: "Penerima",
+      sender_name: "Pengirim",
+      sender_message: null,
+      expiry_date: "2999-01-01T00:00:00.000Z",
+      service_name: "Nama Saat Beli",
+      services: { name: "Nama Baru" },
+    });
+
+    await download("KSPV-001", signVoucherPdfCode("KSPV-001"));
+
+    expect(generateVoucherPdfMock).toHaveBeenCalledWith(
+      expect.objectContaining({ serviceName: "Nama Saat Beli" })
+    );
+  });
+
   test("returns 404 when the voucher does not exist", async () => {
     const { signVoucherPdfCode } = await import("@/lib/payment/voucher-pdf-link");
     getVoucherByCodeMock.mockResolvedValueOnce(null);

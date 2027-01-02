@@ -10,7 +10,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin", () => ({
   getAdminClient: () => {
     const builder: Record<string, unknown> = {};
-    for (const method of ["from", "select", "eq", "not", "in"]) {
+    for (const method of ["from", "select", "eq", "is", "not", "in"]) {
       builder[method] = (...args: unknown[]) => {
         calls.push([method, ...args]);
         return builder;
@@ -67,7 +67,8 @@ describe("WhatsApp handoff links", () => {
     expect(result.vouchers?.[1].whatsappLink).toBeUndefined();
     expect(result.vouchers?.[0].emailStatus).toBe("SENT");
     expect(result.vouchers?.[1].emailStatus).toBe("PENDING");
-    expect(calls).toContainEqual(["eq", "order_id", "order-1"]);
+    expect(calls).toContainEqual(["eq", "vouchers.order_items.order_id", "order-1"]);
+    expect(calls).toContainEqual(["is", "vouchers.voided_at", null]);
     expect(calls).toContainEqual(["in", "channel", ["EMAIL", "WHATSAPP"]]);
   });
 

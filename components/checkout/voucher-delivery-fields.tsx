@@ -17,6 +17,7 @@ interface VoucherDeliveryFieldsProps {
   recipientNameRegistration: UseFormRegisterReturn;
   recipientNameError?: FieldError;
   senderMessageRegistration: UseFormRegisterReturn;
+  senderMessageError?: FieldError;
   recipientPhoneRegistration: UseFormRegisterReturn;
   recipientPhoneError?: FieldError;
   recipientEmailRegistration: UseFormRegisterReturn;
@@ -43,6 +44,7 @@ export function VoucherDeliveryFields({
   recipientNameRegistration,
   recipientNameError,
   senderMessageRegistration,
+  senderMessageError,
   recipientPhoneRegistration,
   recipientPhoneError,
   recipientEmailRegistration,
@@ -51,7 +53,9 @@ export function VoucherDeliveryFields({
   showRecipientEmail,
   onIncludeWhatsAppChange,
 }: VoucherDeliveryFieldsProps) {
-  const [messageOpen, setMessageOpen] = useState(defaultMessageOpen);
+  const [messageToggledOpen, setMessageOpen] = useState(defaultMessageOpen);
+  // A hidden error would block submission without explanation.
+  const messageOpen = messageToggledOpen || Boolean(senderMessageError);
   const forSelf = sendTo === SendTo.PURCHASER;
   const includeWhatsApp =
     deliveryMethod === DeliveryMethod.WHATSAPP ||
@@ -60,6 +64,7 @@ export function VoucherDeliveryFields({
   const recipientNameHelpId = `${recipientNameId}-help`;
   const recipientNameErrorId = `${recipientNameId}-error`;
   const senderMessageId = `${idPrefix}-sender-message`;
+  const senderMessageErrorId = `${senderMessageId}-error`;
   const recipientPhoneId = `${idPrefix}-recipient-phone`;
   const recipientPhoneErrorId = `${recipientPhoneId}-error`;
   const recipientEmailId = `${idPrefix}-recipient-email`;
@@ -157,8 +162,11 @@ export function VoucherDeliveryFields({
               {...senderMessageRegistration}
               rows={2}
               placeholder="Tulis pesan singkat jika mau"
+              aria-invalid={Boolean(senderMessageError)}
+              aria-describedby={senderMessageError ? senderMessageErrorId : undefined}
               className="min-h-20 w-full resize-none rounded-lg border border-border bg-background px-3 py-2 text-base focus:outline-none focus:ring-2 focus:ring-ring"
             />
+            <FieldErrorMessage id={senderMessageErrorId} error={senderMessageError} />
           </div>
         ) : null}
       </div>

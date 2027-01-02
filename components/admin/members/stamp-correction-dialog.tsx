@@ -29,6 +29,7 @@ import {
 } from "@/lib/actions/members";
 import { formatLocalISODate, parseLocalISODate } from "@/lib/local-date";
 import { formatMemberDate } from "@/lib/membership/format";
+import type { MemberTier } from "@/lib/membership/rules";
 import {
   STAMP_REASON_MAX,
   addStampBounds,
@@ -54,6 +55,7 @@ interface StampCorrectionDialogProps {
   stamp: StampHistoryStamp | null;
   services: Array<{ id: string; name: string }>;
   history: Pick<StampHistory, "origin" | "cycleStart" | "resetOn" | "today" | "periods">;
+  tiers?: MemberTier[];
   onOpenChange: (open: boolean) => void;
   onDone: (message: string) => void;
 }
@@ -111,6 +113,7 @@ function StampCorrectionForm({
   stamp,
   services,
   history,
+  tiers,
   onDone,
   pending,
   setPending,
@@ -184,7 +187,7 @@ function StampCorrectionForm({
         }
         message = `Stamp ${stamp.serviceName} dihapus.`;
         if ("tierBefore" in result) {
-          message = `${message} ${levelChangeNote(result.tierBefore, result.tierAfter)}`.trim();
+          message = `${message} ${levelChangeNote(result.tierBefore, result.tierAfter, tiers)}`.trim();
         }
       } else if (mode === "service" && stamp) {
         const result = await correctStampService({ stampId: stamp.id, serviceId, reason: trimmed });
@@ -228,7 +231,7 @@ function StampCorrectionForm({
             ? `Stamp lama tercatat. Sekarang ${count} stamp.`
             : "Stamp lama tercatat.";
         if ("tierBefore" in result) {
-          message = `${message} ${levelChangeNote(result.tierBefore, result.tierAfter)}`.trim();
+          message = `${message} ${levelChangeNote(result.tierBefore, result.tierAfter, tiers)}`.trim();
         }
       }
       setPending(false);

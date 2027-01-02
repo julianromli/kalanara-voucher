@@ -66,6 +66,48 @@ describe("CartCheckoutClient", () => {
     });
   });
 
+  function fillBuyer() {
+    fireEvent.change(screen.getByPlaceholderText("Nama kamu"), { target: { value: "Faiz" } });
+    fireEvent.change(screen.getByPlaceholderText("nama@email.com"), { target: { value: "faiz@example.com" } });
+    fireEvent.change(screen.getByPlaceholderText("+62 812 3456 7890"), { target: { value: "0812 7777 1111" } });
+  }
+
+  test("refuses more than 50 vouchers in one order", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const [first] = useCartStore.getState().items;
+    useCartStore.setState({
+      items: Array.from({ length: 51 }, (_, index) => ({ ...first, id: `cart-${index}` })),
+    });
+    renderCheckout();
+
+    expect(await screen.findByText(/Maksimal 50 voucher/)).toBeInTheDocument();
+    fillBuyer();
+    fireEvent.submit(screen.getByRole("form", { name: "Form checkout keranjang voucher" }));
+
+    await waitFor(() => expect(screen.getAllByText(/Maksimal 50 voucher/)).toHaveLength(2));
+    expect(fetchMock).not.toHaveBeenCalled();
+  }, 30000);
+
+  test("checks each message, except on vouchers that follow the first", async () => {
+    const fetchMock = vi.fn(() => new Promise(() => {}));
+    vi.stubGlobal("fetch", fetchMock);
+    renderCheckout();
+    await screen.findByText("QRIS");
+    fillBuyer();
+    fireEvent.click(screen.getAllByRole("button", { name: "Tambah ucapan" })[1]);
+    fireEvent.change(screen.getByLabelText("Pesan untuk penerima"), { target: { value: "a".repeat(1001) } });
+
+    const submit = screen.getAllByRole("button", { name: "Lanjut ke Pembayaran" })[0];
+    fireEvent.click(submit);
+    expect(await screen.findByText("Pesan maksimal 1000 karakter")).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByLabelText("Pakai data yang sama untuk semua voucher"));
+    fireEvent.click(submit);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  });
+
   test("renders preloaded payment options without a mount-time request", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

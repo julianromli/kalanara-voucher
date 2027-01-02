@@ -16,6 +16,7 @@ import {
   ShoppingBag01Icon,
   StarIcon,
   Tag01Icon,
+  DiscountTag01Icon,
   UserGroupIcon,
   Megaphone01Icon,
   LoyaltyCardIcon,
@@ -87,6 +88,12 @@ const primaryNavItems: NavItem[] = [
     icon: SparklesIcon,
     label: "Layanan",
     href: "/admin/services",
+    requiredPermission: AdminPermission.SERVICES_MANAGE,
+  },
+  {
+    icon: DiscountTag01Icon,
+    label: "Promosi",
+    href: "/admin/promotions",
     requiredPermission: AdminPermission.SERVICES_MANAGE,
   },
   {

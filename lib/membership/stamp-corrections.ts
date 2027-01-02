@@ -1,6 +1,6 @@
 import { parseLocalISODate } from "@/lib/local-date";
 import { formatMemberDate } from "@/lib/membership/format";
-import { STAMP_CAP, addDays, tierName } from "@/lib/membership/rules";
+import { STAMP_CAP, addDays, tierLabel, type MemberTier } from "@/lib/membership/rules";
 
 export const STAMP_AUDIT_ACTIONS = ["void", "service", "visit_date", "add_past"] as const;
 export type StampAuditAction = (typeof STAMP_AUDIT_ACTIONS)[number];
@@ -276,9 +276,13 @@ export function roleLabel(role: string | null): string | null {
 }
 
 /** "Level sekarang turun ke Bronze." after a past-period change, or "". */
-export function levelChangeNote(before?: number | null, after?: number | null): string {
+export function levelChangeNote(
+  before?: number | null,
+  after?: number | null,
+  tiers?: readonly MemberTier[],
+): string {
   if (before == null || after == null || before === after) return "";
   return after < before
-    ? `Level sekarang turun ke ${tierName(after)}.`
-    : `Level sekarang naik ke ${tierName(after)}.`;
+    ? `Level sekarang turun ke ${tierLabel(after, tiers)}.`
+    : `Level sekarang naik ke ${tierLabel(after, tiers)}.`;
 }

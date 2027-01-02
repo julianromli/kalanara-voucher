@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -39,11 +39,16 @@ import {
   recipientEmailRules,
   recipientNameRules,
   recipientPhoneRules,
+  senderMessageRules,
 } from "@/lib/checkout/form-rules";
+import {
+  CHECKOUT_MAX_ITEMS,
+  CHECKOUT_TOO_MANY_ITEMS_MESSAGE,
+} from "@/lib/checkout/limits";
 import type { ScalevCheckoutConfig } from "@/lib/scalev/types";
 import { sameEmailAddress } from "@/lib/email-address";
 import { DeliveryMethod, SendTo } from "@/lib/types";
-import { type CartItem, useCartHydrated, useCartStore } from "@/store/cart-store";
+import { type CartItem, type CartPriceUpdate, useCartHydrated, useCartStore } from "@/store/cart-store";
 import { PromoCountdown } from "@/components/promo-countdown";
 
 interface CartRecipientForm {
@@ -69,6 +74,8 @@ interface CartCheckoutClientProps {
   initialPaymentConfig: ScalevCheckoutConfig;
   /** Promo end time for the countdown notice; null hides it. */
   promoEndAt?: string | null;
+  /** Prices in effect now, to replace stale saved ones. */
+  currentPrices?: CartPriceUpdate[];
 }
 
 type CartForm = UseFormReturn<CartCheckoutForm>;
@@ -103,11 +110,17 @@ function copyRecipientFields(
 export function CartCheckoutClient({
   initialPaymentConfig,
   promoEndAt,
+  currentPrices,
 }: CartCheckoutClientProps) {
   // The saved cart loads after mount; until then show the checkout skeleton
   // rather than a flash of "Keranjang masih kosong".
   const isHydrated = useCartHydrated();
   const hasItems = useCartStore((state) => state.items.length > 0);
+  const syncPrices = useCartStore((state) => state.syncPrices);
+
+  useEffect(() => {
+    if (isHydrated && currentPrices) syncPrices(currentPrices);
+  }, [isHydrated, currentPrices, syncPrices]);
 
   if (!isHydrated) {
     return <CheckoutLoadingSkeleton />;
@@ -234,7 +247,14 @@ function CartCheckoutFormView({
     showToast("Voucher dihapus dari keranjang.", "info");
   };
 
+  const tooManyItems = fields.length > CHECKOUT_MAX_ITEMS;
+
   const onSubmit = async (data: CartCheckoutForm) => {
+    if (data.lineItems.length > CHECKOUT_MAX_ITEMS) {
+      showToast(CHECKOUT_TOO_MANY_ITEMS_MESSAGE, "error");
+      return;
+    }
+
     const primary = data.lineItems[0];
     const lineItems = data.lineItems.map((item, index) =>
       data.sameRecipient && index > 0 && primary
@@ -300,6 +320,11 @@ function CartCheckoutFormView({
             <p className="mt-2 text-xs font-medium uppercase leading-relaxed tracking-[0.06em] text-muted-foreground">
               {items.length} voucher terpisah
             </p>
+            {tooManyItems ? (
+              <p className="mt-3 text-sm text-destructive" role="alert">
+                {CHECKOUT_TOO_MANY_ITEMS_MESSAGE}
+              </p>
+            ) : null}
             <div className="my-6 space-y-4">
               {items.map((item) => (
                 <div key={item.id} className="flex justify-between gap-4 text-sm">
@@ -463,7 +488,12 @@ function CartLineItemFields({
         registerSendTo={() => register(`lineItems.${index}.sendTo`, { required: true })}
         recipientNameRegistration={register(`lineItems.${index}.recipientName`, recipientNameRules(sendTo))}
         recipientNameError={itemErrors?.recipientName}
-        senderMessageRegistration={register(`lineItems.${index}.senderMessage`)}
+        senderMessageRegistration={register(`lineItems.${index}.senderMessage`, {
+          // A hidden follower is replaced by Voucher 1's data on submit.
+          validate: (value) =>
+            (index > 0 && getValues("sameRecipient")) || senderMessageRules.validate(value),
+        })}
+        senderMessageError={itemErrors?.senderMessage}
         recipientPhoneRegistration={register(
           `lineItems.${index}.recipientPhone`,
           recipientPhoneRules(showRecipientPhone),

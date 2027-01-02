@@ -99,12 +99,19 @@ describe("delivery status line", () => {
   test("blocks redeemed and expired vouchers with a reason", () => {
     expect(resendBlockedReason(overview({ isRedeemed: true }))).toBe("Voucher sudah dipakai.");
     expect(resendBlockedReason(overview({ isExpired: true }))).toBe("Voucher sudah kedaluwarsa.");
+    expect(resendBlockedReason(overview({ isVoided: true, isExpired: true }))).toBe("Voucher sudah dibatalkan.");
+    expect(resendBlockedReason(overview({ isVoided: true, isExpired: true }))).toBe("Voucher sudah dibatalkan.");
     expect(resendBlockedReason(overview())).toBeNull();
   });
 });
 
 describe("resend messages", () => {
+  test("explains a voided voucher", () => {
+    expect(resendFailureMessage("voided")).toMatch(/dibatalkan/);
+  });
+
   test("says Koneksi putus only for a network failure", () => {
+    expect(resendFailureMessage("voided")).toMatch(/dibatalkan/);
     expect(resendFailureMessage("network")).toMatch(/^Koneksi putus/);
     expect(resendFailureMessage("error")).not.toMatch(/Koneksi putus/);
     expect(resendFailureMessage("provider_error")).not.toMatch(/Koneksi putus/);

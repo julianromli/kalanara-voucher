@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { isRealBirthDate } from "@/lib/membership/birth-date";
+import { birthDateRejection, checkMemberAge } from "@/lib/membership/settings-data";
 import { normalizeMemberPhone } from "@/lib/membership/phone";
 import { getAdminClient } from "@/lib/supabase/admin";
 import {
   asRecord,
+  birthDateFailure,
   guardMemberWrite,
   loadPanelMember,
   panelAuthor,
@@ -26,12 +28,10 @@ export const GET = panelRoute({ action: "panel.member_detail", write: false }, a
   const member = await loadPanelMember(id.data);
   if (!member) return panelFail("member_not_found", undefined, { target: id.data });
 
-  const { data, error } = await getAdminClient()
-    .from("panel_stamp_receipts")
-    .select("receipt_key, stamp_ids, created_at")
-    .eq("member_id", id.data)
-    .order("created_at", { ascending: false })
-    .limit(RECEIPT_LIMIT);
+  const { data, error } = await getAdminClient().rpc("list_panel_receipts", {
+    p_member_id: id.data,
+    p_limit: RECEIPT_LIMIT,
+  });
   if (error) throwDbError(error);
 
   return panelOk({
@@ -65,6 +65,9 @@ export const PATCH = panelRoute({ action: "panel.member_update", write: true }, 
   const audit = { target: id.data, details: { phone: maskPhoneTail(phone) } };
   if (stagingBlocks(context, phone)) return panelFail("staging_write_forbidden", undefined, audit);
 
+  const tooYoung = await checkMemberAge(input.birthDate, id.data);
+  if (tooYoung) return birthDateFailure(tooYoung, audit);
+
   const { data, error } = await getAdminClient().rpc("member_update_profile", {
     p_member_id: id.data,
     p_name: input.name,
@@ -73,7 +76,11 @@ export const PATCH = panelRoute({ action: "panel.member_update", write: true }, 
     p_wa_consent: input.waConsent,
     ...panelAuthor(context),
   });
-  if (error) throwDbError(error);
+  if (error) {
+    const rejected = await birthDateRejection(error);
+    if (rejected) return birthDateFailure(rejected, audit);
+    throwDbError(error);
+  }
   const result = asRecord(data);
   const status = textValue(result?.status);
 

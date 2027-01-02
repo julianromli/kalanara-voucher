@@ -4,8 +4,6 @@ import type {
 } from "@/lib/scalev/types";
 import { DeliveryMethod, SendTo } from "@/lib/types";
 
-export const PHONE_PATTERN = /^(\+62|62|0)[\d\s-]{8,14}$/;
-
 export function normalizePhoneInput(value: string) {
   return value.replace(/[()-]/g, " ").replace(/\s+/g, " ").trim();
 }

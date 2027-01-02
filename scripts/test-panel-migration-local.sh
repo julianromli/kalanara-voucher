@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Applies the repo migrations to a THROWAWAY local Postgres and runs the
-# panel migration contract tests (test/sql/panel-*.test.sql). Never point this
+# SQL contract tests (test/sql/*.test.sql). Never point this
 # at the Supabase project.
 #
 #   PGHOST=/path/to/socket PGPORT=54329 PGUSER=postgres scripts/test-panel-migration-local.sh
@@ -85,6 +85,6 @@ for file in "${ROOT}"/lib/supabase/migrations/*.sql; do
   fi
 done
 
-for test_file in "${ROOT}"/test/sql/panel-*.test.sql; do
+for test_file in "${ROOT}"/test/sql/*.test.sql; do
   "${PSQL[@]}" -d "${DB}" -f "${test_file}"
 done

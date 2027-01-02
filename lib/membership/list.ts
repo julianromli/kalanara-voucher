@@ -13,6 +13,8 @@ export interface MemberListRow {
   name: string;
   phone: string;
   effectiveTier: number;
+  /** Level name from member_tiers. */
+  tierName?: string;
   stampCount: number;
   lastVisitAt: string | null;
   createdAt: string;

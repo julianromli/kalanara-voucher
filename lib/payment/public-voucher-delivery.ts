@@ -55,7 +55,7 @@ function mapAuthorizedVoucherDelivery(
     voucherId: voucher.id,
     sendTo,
     voucherCode: voucher.code,
-    recipientEmail: voucher.recipient_email,
+    recipientEmail: voucher.recipient_email?.trim() || null,
     buyerEmail: order.customer_email ?? null,
     recipientPhone,
     recipientName: voucher.recipient_name,
@@ -72,7 +72,7 @@ function toDelivery(
   order: PublicOrderWithItems,
   item: PublicOrderItem
 ): AuthorizedVoucherDelivery | null {
-  if (!item.vouchers || !item.services) {
+  if (!item.vouchers || item.vouchers.voided_at || !item.services) {
     return null;
   }
 
@@ -85,26 +85,6 @@ function toDelivery(
   );
 }
 
-function toLegacyDelivery(
-  order: PublicOrderWithItems
-): AuthorizedVoucherDelivery | null {
-  const voucher = order.vouchers;
-  const service = voucher?.services ?? order.services;
-  if (!voucher || !service) {
-    return null;
-  }
-
-  return mapAuthorizedVoucherDelivery(
-    order,
-    voucher,
-    service,
-    order.send_to === "RECIPIENT"
-      ? order.recipient_phone
-      : order.customer_phone,
-    order.send_to ?? null
-  );
-}
-
 export async function getAuthorizedVoucherDelivery(
   orderId: string,
   token: string,
@@ -113,10 +93,6 @@ export async function getAuthorizedVoucherDelivery(
   const order = await getPublicOrderDetailsWithItems(orderId, token);
   if (!order || order.payment_status !== "COMPLETED") {
     return null;
-  }
-
-  if (order.order_items.length === 0 && !orderItemId) {
-    return toLegacyDelivery(order);
   }
 
   const item = orderItemId

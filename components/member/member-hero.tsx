@@ -6,11 +6,12 @@ interface MemberHeroProps {
   name: string;
   memberCode: string;
   tier: number;
+  tierName?: string;
   cardUrl: string;
   welcome?: boolean;
 }
 
-export function MemberHero({ name, memberCode, tier, cardUrl, welcome = false }: MemberHeroProps) {
+export function MemberHero({ name, memberCode, tier, tierName, cardUrl, welcome = false }: MemberHeroProps) {
   return (
     <section className="rounded-xl bg-background p-4 text-center shadow-sm">
       {welcome ? (
@@ -33,7 +34,7 @@ export function MemberHero({ name, memberCode, tier, cardUrl, welcome = false }:
       )}
       <p className="mt-3 flex flex-wrap items-center justify-center gap-2 font-medium">
         {name}
-        <TierPill tier={tier} />
+        <TierPill tier={tier} label={tierName} />
       </p>
       <p className="mt-1 text-sm text-muted-foreground">
         ID member {memberCode} · tunjukin QR ini ke kasir

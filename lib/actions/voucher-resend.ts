@@ -20,7 +20,6 @@ import {
   whatsAppTargetSchema,
   VOUCHER_SELECT,
   type Failure,
-  type ItemRow,
   type VoucherRow,
 } from "@/lib/voucher-resend/server";
 import type {
@@ -41,23 +40,24 @@ export async function getVoucherDeliveryOverview(
   if (context.status !== "ok") return { status: context.status };
   const { order, items } = context;
 
-  const pairs: Array<{ voucherId: string; item: ItemRow | null }> =
-    items.length > 0
-      ? items
-          .filter((item) => item.voucher_id)
-          .map((item) => ({ voucherId: item.voucher_id!, item }))
-      : order.voucher_id
-        ? [{ voucherId: order.voucher_id, item: null }]
-        : [];
-  if (pairs.length === 0) return { status: "ok", vouchers: [] };
+  if (items.length === 0) return { status: "ok", vouchers: [] };
 
-  const voucherIds = pairs.map((pair) => pair.voucherId);
   const supabase = getAdminClient();
-  const [vouchersResult, outboxResult, resendsResult] = await Promise.all([
-    supabase.from("vouchers").select(VOUCHER_SELECT).in("id", voucherIds),
+  const vouchersResult = await supabase
+    .from("vouchers")
+    .select(VOUCHER_SELECT)
+    .in("source_order_item_id", items.map((item) => item.id));
+  if (vouchersResult.error) throw vouchersResult.error;
+  const vouchers = new Map(
+    ((vouchersResult.data ?? []) as VoucherRow[]).map((row) => [row.source_order_item_id, row])
+  );
+  if (vouchers.size === 0) return { status: "ok", vouchers: [] };
+
+  const voucherIds = [...vouchers.values()].map((row) => row.id);
+  const [outboxResult, resendsResult] = await Promise.all([
     supabase
       .from("voucher_delivery_outbox")
-      .select("voucher_id, channel, status, sent_at, updated_at")
+      .select("voucher_id, status, sent_at, updated_at")
       .in("voucher_id", voucherIds)
       .eq("channel", "EMAIL"),
     supabase
@@ -67,13 +67,10 @@ export async function getVoucherDeliveryOverview(
       .eq("channel", "EMAIL")
       .order("created_at", { ascending: false }),
   ]);
-  if (vouchersResult.error || outboxResult.error || resendsResult.error) {
-    throw vouchersResult.error ?? outboxResult.error ?? resendsResult.error;
+  if (outboxResult.error || resendsResult.error) {
+    throw outboxResult.error ?? resendsResult.error;
   }
 
-  const vouchers = new Map(
-    ((vouchersResult.data ?? []) as unknown as VoucherRow[]).map((row) => [row.id, row])
-  );
   const outbox = new Map<string, { status: string; sent_at: string | null; updated_at: string }>();
   for (const row of (outboxResult.data ?? []) as Array<{
     voucher_id: string;
@@ -100,8 +97,8 @@ export async function getVoucherDeliveryOverview(
 
   const now = Date.now();
   const overview: VoucherDeliveryOverview[] = [];
-  for (const pair of pairs) {
-    const voucher = vouchers.get(pair.voucherId);
+  for (const item of items) {
+    const voucher = vouchers.get(item.id);
     if (!voucher) continue;
     const email = outbox.get(voucher.id);
     const emailState: EmailDeliveryState = !email
@@ -114,15 +111,16 @@ export async function getVoucherDeliveryOverview(
     const resend = lastResend.get(voucher.id);
     overview.push({
       voucherId: voucher.id,
-      orderItemId: pair.item?.id ?? null,
+      orderItemId: item.id,
       code: voucher.code,
-      serviceName: voucher.services?.name ?? null,
+      serviceName: voucher.service_name || null,
       recipientName: voucher.recipient_name,
       recipientEmail: voucher.recipient_email,
       buyerEmail: order.customer_email,
-      whatsAppTarget: whatsAppTargetFor(order, pair.item),
+      whatsAppTarget: whatsAppTargetFor(order, item),
       isRedeemed: voucher.is_redeemed,
       isExpired: isExpired(voucher, now),
+      isVoided: Boolean(voucher.voided_at),
       email: {
         state: emailState,
         at: email ? (email.sent_at ?? email.updated_at) : null,
@@ -166,10 +164,11 @@ async function resolveWhatsAppShare(input: WhatsAppLinkInput) {
   if (loaded.status !== "ok") return { status: loaded.status } as const;
   const { order, items } = context;
   const { voucher } = loaded;
-  const item = items.find((entry) => entry.voucher_id === voucher.id) ?? null;
-  if (!item && order.voucher_id !== voucher.id) return { status: "not_found" } as const;
+  const item = items.find((entry) => entry.id === voucher.source_order_item_id) ?? null;
+  if (!item) return { status: "not_found" } as const;
   if (order.payment_status !== "COMPLETED") return { status: "not_paid" } as const;
   if (voucher.is_redeemed) return { status: "redeemed" } as const;
+  if (voucher.voided_at) return { status: "voided" } as const;
   if (isExpired(voucher)) return { status: "expired" } as const;
 
   const resolved = whatsAppTargetFor(order, item);
@@ -201,8 +200,8 @@ export async function getVoucherWhatsAppLink(
     senderName: voucher.sender_name,
     senderMessage: voucher.sender_message ?? undefined,
     voucherCode: voucher.code,
-    serviceName: voucher.services?.name ?? "Kalanara Spa",
-    serviceDuration: voucher.services?.duration ?? 0,
+    serviceName: voucher.service_name || "Kalanara Spa",
+    serviceDuration: voucher.service_duration ?? 0,
     amount: voucher.amount,
     expiryDate: voucher.expiry_date,
     verifyUrl: `${appUrl()}/verify?code=${encodeURIComponent(voucher.code)}`,

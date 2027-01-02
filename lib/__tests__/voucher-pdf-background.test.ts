@@ -142,7 +142,9 @@ describe("voucher PDF server asset tracing", () => {
   });
 
   it("lists every API route that renders the voucher PDF", () => {
-    expect([...VOUCHER_PDF_SERVER_ROUTES].sort()).toEqual(findRoutesThatRenderVoucherPdf());
+    expect(
+      VOUCHER_PDF_SERVER_ROUTES.filter((route) => route.startsWith("/api/")).sort(),
+    ).toEqual(findRoutesThatRenderVoucherPdf());
   });
 
   it("traces the server assets into those routes", () => {

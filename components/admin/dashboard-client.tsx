@@ -37,6 +37,8 @@ export function DashboardClient({ stats, userName }: DashboardClientProps) {
     active: activeVouchers,
     redeemed: redeemedVouchers,
     expired: expiredVouchers,
+    // get_admin_dashboard_aggregates counts voided vouchers in the total only.
+    voided: Math.max(0, totalVouchers - activeVouchers - redeemedVouchers - expiredVouchers),
   };
 
   return (

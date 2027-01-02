@@ -17,6 +17,7 @@ import { useCountdown } from "@/hooks/use-countdown";
 import { formatCurrency } from "@/lib/constants";
 import type { SurpriseCopy } from "@/lib/seasonalPromoCopy";
 import { cn } from "@/lib/utils";
+import { formatBundleLine } from "@/lib/utils/serviceDisplay";
 
 interface NewYearSurpriseProps {
   copy: SurpriseCopy;
@@ -130,7 +131,27 @@ export function NewYearSurprise({ copy, gifts, endAt }: NewYearSurpriseProps) {
                   Kamu hemat {formatCurrency(gift.savings.amount)}
                 </DialogTitle>
                 <div className="mt-6 rounded-lg bg-background p-5 text-left text-foreground">
+                  {gift.promotionName ? (
+                    <p className="mb-2 w-fit max-w-full rounded-md border border-primary/30 px-2 py-0.5 text-xs font-semibold text-primary break-words">
+                      {gift.promotionName}
+                    </p>
+                  ) : null}
                   <p className="text-xl font-semibold leading-snug text-balance">{gift.name}</p>
+                  {gift.sessionCount ? (
+                    <p className="mt-1 text-sm font-medium text-foreground/70">{gift.sessionCount} sesi</p>
+                  ) : null}
+                  {gift.contents?.length ? (
+                    <ul aria-label="Isi paket" className="mt-3 space-y-1 text-sm">
+                      {gift.contents.map((line) => (
+                        <li key={`${line.name}-${line.duration}`} className="flex items-baseline justify-between gap-3">
+                          <span className="min-w-0 break-words">{formatBundleLine(line)}</span>
+                          {line.duration ? (
+                            <span className="shrink-0 tabular-nums text-foreground/60">{line.duration} menit</span>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                   {gift.body ? (
                     <DialogDescription className="mt-2 text-sm leading-[1.55] text-foreground/70">
                       {gift.body}

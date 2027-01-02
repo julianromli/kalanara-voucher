@@ -12,6 +12,24 @@ vi.mock("next/navigation", () => ({
 }));
 
 describe("ReviewPageClient", () => {
+  test.each([
+    ["not_redeemed", "Voucher belum dipakai"],
+    ["already_reviewed", "Ulasan sudah diterima"],
+  ] as const)("explains %s instead of showing the form", (eligibility, title) => {
+    render(
+      <ToastProvider>
+        <ReviewPageClient
+          voucher={{ service: { name: "Relaxing Massage", image: "" }, eligibility }}
+          submitReview={vi.fn()}
+        />
+      </ToastProvider>
+    );
+
+    expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+    expect(screen.getByText("Relaxing Massage")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Kirim Ulasan/i })).not.toBeInTheDocument();
+  });
+
   test("submits review data for a server-provided voucher", async () => {
     const submitReview = vi
       .fn()

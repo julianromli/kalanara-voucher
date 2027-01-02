@@ -13,7 +13,7 @@ import {
 import { formatBuyerPhone } from "@/lib/admin/buyer-phone";
 import type { MemberProfileAuditRow } from "@/lib/actions/members";
 import { firstName, formatMemberDate, formatMemberTime, memberInitials } from "@/lib/membership/format";
-import { tierBenefitLabel } from "@/lib/membership/rules";
+import { findTier } from "@/lib/membership/rules";
 import { whatsAppLink } from "@/lib/membership/templates";
 import { TierPill } from "@/components/member/tier-pill";
 import type { MemberSummary } from "@/lib/membership/summary";
@@ -103,7 +103,8 @@ export function MemberCard({
   auditRows,
   auditStatus = "idle",
 }: MemberCardProps) {
-  const benefit = tierBenefitLabel(summary.effectiveTier);
+  const tier = findTier(summary.effectiveTier, summary.tiers);
+  const benefit = summary.benefitLabel !== undefined ? summary.benefitLabel : tier.benefitLabel;
   return (
     <div className="space-y-3">
       <div className="flex items-start gap-3">
@@ -113,7 +114,7 @@ export function MemberCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold">{summary.name}</h2>
-            <TierPill tier={summary.effectiveTier} />
+            <TierPill tier={summary.effectiveTier} label={summary.tierName ?? tier.name} />
             {summary.birthday.eligible ? (
               <Badge variant="outline">Diskon ultah 25% · s/d {formatMemberDate(summary.birthday.windowEnd)}</Badge>
             ) : null}

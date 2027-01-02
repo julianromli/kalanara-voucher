@@ -49,11 +49,8 @@ interface RecentOperationalOrderRow {
   id: string;
   customer_name: string;
   created_at: string;
-  vouchers: {
-    services: {
-      name: string;
-    } | null;
-  } | null;
+  first_service_name: string | null;
+  item_count: number;
 }
 
 interface RecentBusinessOrderRow extends RecentOperationalOrderRow {
@@ -72,6 +69,11 @@ function getDayLabel(date: string) {
     weekday: "short",
     timeZone: "UTC",
   });
+}
+
+function recentOrderService(order: RecentOperationalOrderRow) {
+  const name = order.first_service_name || "Layanan";
+  return order.item_count > 1 ? `${name} +${order.item_count - 1} lainnya` : name;
 }
 
 export async function getDashboardStats(): Promise<DashboardStats> {
@@ -95,18 +97,16 @@ export async function getDashboardStats(): Promise<DashboardStats> {
   const aggregatePromise = supabase.rpc("get_admin_dashboard_aggregates");
   const recentOrdersPromise = canViewBusinessMetrics
     ? supabase
-        .from("orders")
-        .select(
-          "id, customer_name, total_amount, created_at, vouchers:vouchers!orders_voucher_id_fkey(services(name))",
-        )
+        .from("order_overview")
+        .select("id, customer_name, total_amount, created_at, first_service_name, item_count")
+        .is("archived_at", null)
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .limit(5)
     : supabase
-        .from("orders")
-        .select(
-          "id, customer_name, created_at, vouchers:vouchers!orders_voucher_id_fkey(services(name))",
-        )
+        .from("order_overview")
+        .select("id, customer_name, created_at, first_service_name, item_count")
+        .is("archived_at", null)
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
         .limit(5);
@@ -183,7 +183,7 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     recentOrders: orders.map((order) => ({
       id: order.id,
       customerName: order.customer_name,
-      serviceName: order.vouchers?.services?.name || "Service",
+      serviceName: recentOrderService(order),
       totalAmount: canViewBusinessMetrics
         ? (order as RecentBusinessOrderRow).total_amount
         : null,

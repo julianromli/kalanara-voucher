@@ -3,20 +3,16 @@ import { DeliveryMethod, SendTo } from "@/lib/types";
 
 const mocks = vi.hoisted(() => ({
   getEmailDomainStatus: vi.fn(),
-  createPendingOrder: vi.fn(),
-  createPendingOrderItems: vi.fn(),
+  createCheckoutOrder: vi.fn(),
   markOrderFailed: vi.fn(),
   transitionOrderPaymentState: vi.fn(),
   validateDiscount: vi.fn(),
-  reserveDiscount: vi.fn(),
-  voidDiscount: vi.fn(),
   getServiceById: vi.fn(),
   getAvailability: vi.fn(),
   ensureMapping: vi.fn(),
   createScalevOrder: vi.fn(),
   createPaymentIntent: vi.fn(),
   createStatusSession: vi.fn(),
-  markDiscountSucceeded: vi.fn(),
   getOrderForStatus: vi.fn(),
   createVouchers: vi.fn(),
   loadInitialStatus: vi.fn(),
@@ -27,8 +23,7 @@ vi.mock("@/lib/email-domain-mx", () => ({
 }));
 
 vi.mock("@/lib/payment/order-writes", () => ({
-  createPendingOrderForCheckout: mocks.createPendingOrder,
-  createPendingOrderItemsForOrder: mocks.createPendingOrderItems,
+  createCheckoutOrder: mocks.createCheckoutOrder,
   markOrderFailedFromGateway: mocks.markOrderFailed,
 }));
 
@@ -38,9 +33,6 @@ vi.mock("@/lib/payment/payment-state", () => ({
 
 vi.mock("@/lib/discounts/service", () => ({
   validateDiscountForCheckout: mocks.validateDiscount,
-  createPendingDiscountRedemption: mocks.reserveDiscount,
-  markDiscountRedemptionVoid: mocks.voidDiscount,
-  markDiscountRedemptionSucceeded: mocks.markDiscountSucceeded,
 }));
 
 vi.mock("@/lib/actions/services", () => ({
@@ -117,16 +109,9 @@ describe("createScalevCheckout", () => {
     mocks.ensureMapping.mockResolvedValue({
       primaryVariant: { unique_id: "variant-1" },
     });
-    mocks.createPendingOrder.mockResolvedValue({
-      id: "order-1",
-      payment_order_id: "KSP-123",
-    });
-    mocks.createPendingOrderItems.mockImplementation(
-      async (_orderId: string, items: unknown[]) => items
-    );
-    mocks.reserveDiscount.mockResolvedValue({
-      success: true,
-      redemptionId: "redemption-1",
+    mocks.createCheckoutOrder.mockResolvedValue({
+      status: "ok",
+      order: { id: "order-1", payment_order_id: "KSP-123" },
     });
     mocks.createScalevOrder.mockResolvedValue({
       id: "scalev-pk-1",
@@ -153,8 +138,6 @@ describe("createScalevCheckout", () => {
       rawToken: "secret",
     });
     mocks.markOrderFailed.mockResolvedValue(true);
-    mocks.voidDiscount.mockResolvedValue(true);
-    mocks.markDiscountSucceeded.mockResolvedValue(true);
     mocks.getOrderForStatus.mockResolvedValue({ id: "order-1" });
     mocks.createVouchers.mockResolvedValue({ success: true, voucherCount: 1 });
     mocks.loadInitialStatus.mockImplementation(
@@ -186,7 +169,7 @@ describe("createScalevCheckout", () => {
       },
     });
     expect(mocks.getServiceById).not.toHaveBeenCalled();
-    expect(mocks.createPendingOrder).not.toHaveBeenCalled();
+    expect(mocks.createCheckoutOrder).not.toHaveBeenCalled();
     expect(mocks.createScalevOrder).not.toHaveBeenCalled();
   });
 
@@ -212,7 +195,7 @@ describe("createScalevCheckout", () => {
       },
     });
     expect(mocks.getServiceById).not.toHaveBeenCalled();
-    expect(mocks.createPendingOrder).not.toHaveBeenCalled();
+    expect(mocks.createCheckoutOrder).not.toHaveBeenCalled();
   });
 
   test("checks each distinct address once and lets an unknown DNS answer through", async () => {
@@ -280,7 +263,7 @@ describe("createScalevCheckout", () => {
       success: false,
       body: { errorCode: "DISPOSABLE_EMAIL", rejectedEmail: "Penerima@YopMail.com" },
     });
-    expect(mocks.createPendingOrder).not.toHaveBeenCalled();
+    expect(mocks.createCheckoutOrder).not.toHaveBeenCalled();
   });
 
   test("starts the payment-method check and the catalog sync together", async () => {
@@ -423,19 +406,16 @@ describe("createScalevCheckout", () => {
     });
 
     expect(result.success).toBe(true);
-    expect(mocks.createPendingOrder).toHaveBeenCalledWith(
-      expect.objectContaining({
-        recipient_phone: null,
-        recipient_email: null,
-        customer_phone: "6281234567890",
-      })
+    expect(mocks.createCheckoutOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ customer_phone: "6281234567890" }),
+      [
+        expect.objectContaining({
+          recipient_phone: null,
+          recipient_email: null,
+          send_to: SendTo.PURCHASER,
+        }),
+      ]
     );
-    expect(mocks.createPendingOrderItems).toHaveBeenCalledWith("order-1", [
-      expect.objectContaining({
-        recipient_phone: null,
-        send_to: SendTo.PURCHASER,
-      }),
-    ]);
   });
 
   test("rejects a stale provider payment method before creating an order", async () => {
@@ -460,7 +440,7 @@ describe("createScalevCheckout", () => {
     });
     expect(mocks.getAvailability).toHaveBeenCalledOnce();
     expect(mocks.getServiceById).toHaveBeenCalledOnce();
-    expect(mocks.createPendingOrder).not.toHaveBeenCalled();
+    expect(mocks.createCheckoutOrder).not.toHaveBeenCalled();
     expect(mocks.createScalevOrder).not.toHaveBeenCalled();
   });
 
@@ -473,15 +453,17 @@ describe("createScalevCheckout", () => {
 
     expect(result.success).toBe(true);
     expect(mocks.ensureMapping.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.createPendingOrder.mock.invocationCallOrder[0]
+      mocks.createCheckoutOrder.mock.invocationCallOrder[0]
     );
     expect(mocks.getServiceById).toHaveBeenCalledOnce();
-    expect(mocks.createPendingOrder).toHaveBeenCalledWith(
+    expect(mocks.createCheckoutOrder).toHaveBeenCalledWith(
       expect.objectContaining({
         customer_phone: "6281234567890",
         subtotal_amount: 450000,
-        total_amount: 450000,
-      })
+        discount_amount: 0,
+        store_id: "store-123",
+      }),
+      [expect.objectContaining({ service_id: "service-1" })]
     );
     expect(mocks.createScalevOrder).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -538,16 +520,12 @@ describe("createScalevCheckout", () => {
     });
 
     expect(result.success).toBe(true);
-    expect(mocks.createPendingOrder).toHaveBeenCalledWith(
+    expect(mocks.createCheckoutOrder).toHaveBeenCalledWith(
       expect.objectContaining({
-        service_id: null,
         subtotal_amount: 700000,
-        total_amount: 700000,
-      })
-    );
-    expect(mocks.createPendingOrderItems).toHaveBeenCalledWith("order-1", [
-      expect.objectContaining({ service_id: "service-1", sort_order: 0 }),
-      expect.objectContaining({ service_id: "service-2", sort_order: 1 }),
+      }), [
+      expect.objectContaining({ service_id: "service-1" }),
+      expect.objectContaining({ service_id: "service-2" }),
     ]);
     expect(mocks.createScalevOrder).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -593,10 +571,10 @@ describe("createScalevCheckout", () => {
     });
 
     expect(result.success).toBe(true);
-    expect(mocks.createPendingOrderItems).toHaveBeenCalledWith("order-1", [
-      expect.objectContaining({ service_id: "service-deep-sleep", sort_order: 0 }),
-      expect.objectContaining({ service_id: "service-deep-sleep", sort_order: 1 }),
-      expect.objectContaining({ service_id: "service-deep-sleep", sort_order: 2 }),
+    expect(mocks.createCheckoutOrder).toHaveBeenCalledWith(expect.any(Object), [
+      expect.objectContaining({ service_id: "service-deep-sleep" }),
+      expect.objectContaining({ service_id: "service-deep-sleep" }),
+      expect.objectContaining({ service_id: "service-deep-sleep" }),
     ]);
     expect(mocks.createScalevOrder).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -662,18 +640,15 @@ describe("createScalevCheckout", () => {
     });
 
     expect(result.success).toBe(true);
-    expect(mocks.createPendingOrderItems).toHaveBeenCalledWith("order-1", [
+    expect(mocks.createCheckoutOrder).toHaveBeenCalledWith(expect.any(Object), [
       expect.objectContaining({
         service_id: "service-hot-stone",
-        sort_order: 0,
       }),
       expect.objectContaining({
         service_id: "service-hot-stone",
-        sort_order: 1,
       }),
       expect.objectContaining({
         service_id: "service-love-birds",
-        sort_order: 2,
       }),
     ]);
     expect(mocks.createScalevOrder).toHaveBeenCalledWith(
@@ -734,7 +709,7 @@ describe("createScalevCheckout", () => {
     ).not.toContain("lookalike-scalev.id");
   });
 
-  test("persists discounted snapshots and forwards productDiscount", async () => {
+  test("reserves the discount with the order and forwards productDiscount", async () => {
     const { createScalevCheckout } = await import(
       "@/lib/payment/checkout-service"
     );
@@ -749,24 +724,15 @@ describe("createScalevCheckout", () => {
     });
 
     expect(result.success).toBe(true);
-    expect(mocks.createPendingOrder).toHaveBeenCalledWith(
+    expect(mocks.createCheckoutOrder).toHaveBeenCalledWith(
       expect.objectContaining({
         subtotal_amount: 450000,
         discount_code_id: "discount-1",
-        discount_code: "HEMAT10",
-        discount_type_snapshot: "PERCENTAGE",
-        discount_value_snapshot: 10,
         discount_amount: 45000,
-        total_amount: 405000,
-      })
+      }),
+      expect.any(Array)
     );
-    expect(mocks.reserveDiscount).toHaveBeenCalledWith(
-      expect.objectContaining({
-        discountCodeId: "discount-1",
-        discountAmount: 45000,
-        totalAmount: 405000,
-      })
-    );
+    expect(mocks.createCheckoutOrder).toHaveBeenCalledOnce();
     expect(mocks.createScalevOrder).toHaveBeenCalledWith(
       expect.objectContaining({
         productDiscount: 45000,
@@ -810,10 +776,28 @@ describe("createScalevCheckout", () => {
       })
     );
     expect(mocks.ensureMapping).not.toHaveBeenCalled();
-    expect(mocks.createPendingOrder).not.toHaveBeenCalled();
+    expect(mocks.createCheckoutOrder).not.toHaveBeenCalled();
   });
 
-  test("marks the order failed then voids its reservation at one failure boundary", async () => {
+  test("stops when the price differs from the one the customer saw", async () => {
+    const { createScalevCheckout } = await import("@/lib/payment/checkout-service");
+    const result = await createScalevCheckout({ ...validCheckout, expectedSubtotal: 400000 });
+    expect(result).toMatchObject({ success: false, status: 409, body: { errorCode: "PRICE_CHANGED" } });
+    expect(mocks.createCheckoutOrder).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [{ status: "price_changed" }, 409, "PRICE_CHANGED", expect.stringContaining("Cek harga terbaru")],
+    [{ status: "service_unavailable" }, 404, "SERVICE_UNAVAILABLE", "Layanan tidak tersedia."],
+    [
+      { status: "discount_rejected", reason: "GLOBAL_LIMIT_REACHED", message: "Kuota kode diskon sudah habis." },
+      400,
+      "DISCOUNT_CODE_INVALID",
+      "Kuota kode diskon sudah habis.",
+    ],
+    [{ status: "invalid" }, 400, "INVALID_CHECKOUT_DATA", "Data checkout tidak valid."],
+    [{ status: "error" }, 500, "LOCAL_ORDER_FAILED", "Pesanan belum bisa dibuat. Silakan coba lagi."], // pragma: allowlist secret
+  ])("maps a refused order %j and stops before Scalev", async (refusal, status, errorCode, error) => {
     const { createScalevCheckout } = await import(
       "@/lib/payment/checkout-service"
     );
@@ -821,7 +805,7 @@ describe("createScalevCheckout", () => {
       valid: true,
       quote: discountQuote,
     });
-    mocks.createPendingOrderItems.mockResolvedValue([]);
+    mocks.createCheckoutOrder.mockResolvedValue(refusal);
 
     const result = await createScalevCheckout({
       ...validCheckout,
@@ -830,60 +814,11 @@ describe("createScalevCheckout", () => {
 
     expect(result).toEqual({
       success: false,
-      status: 500,
-      body: {
-        success: false,
-        error: "Pesanan belum bisa dibuat. Silakan coba lagi.",
-        errorCode: "LOCAL_ORDER_FAILED",
-      },
+      status,
+      body: { success: false, error, errorCode },
     });
-    expect(mocks.markOrderFailed).toHaveBeenCalledOnce();
-    expect(mocks.markOrderFailed).toHaveBeenCalledWith(
-      "order-1",
-      expect.objectContaining({
-        paymentProvider: "scalev",
-        scalevPaymentMethod: "qris",
-        scalevStoreUniqueId: "store-123",
-      })
-    );
-    expect(mocks.voidDiscount).toHaveBeenCalledOnce();
-    expect(mocks.markOrderFailed.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.voidDiscount.mock.invocationCallOrder[0]
-    );
+    expect(mocks.markOrderFailed).not.toHaveBeenCalled();
     expect(mocks.createScalevOrder).not.toHaveBeenCalled();
-  });
-
-  test("does not void a discount reservation that was never acquired", async () => {
-    const { createScalevCheckout } = await import(
-      "@/lib/payment/checkout-service"
-    );
-    mocks.validateDiscount.mockResolvedValue({
-      valid: true,
-      quote: discountQuote,
-    });
-    mocks.reserveDiscount.mockResolvedValue({
-      success: false,
-      reason: "GLOBAL_LIMIT_REACHED",
-      message: "Kuota kode diskon sudah habis.",
-    });
-
-    const result = await createScalevCheckout({
-      ...validCheckout,
-      discountCode: "HEMAT10",
-    });
-
-    expect(result).toEqual({
-      success: false,
-      status: 400,
-      body: {
-        success: false,
-        error: "Kuota kode diskon sudah habis.",
-        errorCode: "DISCOUNT_CODE_INVALID",
-      },
-    });
-    expect(mocks.markOrderFailed).toHaveBeenCalledOnce();
-    expect(mocks.voidDiscount).not.toHaveBeenCalled();
-    expect(mocks.createPendingOrderItems).not.toHaveBeenCalled();
   });
 
   test("preserves gateway metadata when persistence rejects the transition", async () => {
@@ -920,7 +855,7 @@ describe("createScalevCheckout", () => {
     );
   });
 
-  test("voids a reserved discount when Scalev rejects the payment", async () => {
+  test("fails the discounted order when Scalev rejects the payment", async () => {
     const { createScalevCheckout } = await import(
       "@/lib/payment/checkout-service"
     );
@@ -946,7 +881,14 @@ describe("createScalevCheckout", () => {
       },
     });
     expect(mocks.markOrderFailed).toHaveBeenCalledOnce();
-    expect(mocks.voidDiscount).toHaveBeenCalledWith("order-1");
+    expect(mocks.markOrderFailed).toHaveBeenCalledWith(
+      "order-1",
+      expect.objectContaining({
+        paymentProvider: "scalev",
+        scalevPaymentMethod: "qris",
+        scalevStoreUniqueId: "store-123",
+      })
+    );
   });
 
   test("fails before local persistence when catalog mapping fails", async () => {
@@ -967,7 +909,7 @@ describe("createScalevCheckout", () => {
         errorCode: "SCALEV_PAYMENT_FAILED",
       },
     });
-    expect(mocks.createPendingOrder).not.toHaveBeenCalled();
+    expect(mocks.createCheckoutOrder).not.toHaveBeenCalled();
     expect(mocks.markOrderFailed).not.toHaveBeenCalled();
   });
 
@@ -1047,11 +989,10 @@ describe("createScalevCheckout", () => {
         provider: "complimentary",
       })
     );
-    expect(mocks.markDiscountSucceeded).toHaveBeenCalledWith("order-1");
     expect(mocks.createVouchers).toHaveBeenCalledWith(
       expect.objectContaining({ id: "order-1" })
     );
-    expect(mocks.voidDiscount).not.toHaveBeenCalled();
+    expect(mocks.markOrderFailed).not.toHaveBeenCalled();
   });
 
   test("rejects a payable remainder below the Scalev minimum", async () => {
@@ -1082,7 +1023,7 @@ describe("createScalevCheckout", () => {
         errorCode: "DISCOUNT_PAYABLE_AMOUNT_UNSUPPORTED",
       },
     });
-    expect(mocks.createPendingOrder).not.toHaveBeenCalled();
+    expect(mocks.createCheckoutOrder).not.toHaveBeenCalled();
     expect(mocks.createScalevOrder).not.toHaveBeenCalled();
   });
 });

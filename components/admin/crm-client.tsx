@@ -27,7 +27,10 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/context/ToastContext";
 import { UploadDropzone } from "@/lib/uploadthing-client";
-import { type Testimonial, type TestimonialInsert } from "@/lib/database.types";
+import type {
+  TestimonialCreateInput as TestimonialInsert,
+  TestimonialRecord as Testimonial,
+} from "@/lib/catalog/testimonials";
 import {
   cloneLandingCopy,
   DEFAULT_LANDING_COPY,
@@ -108,18 +111,16 @@ function buildTestimonialPayload(
 ): TestimonialInsert {
   const forText = form.for_text?.trim() ?? "";
   const quote = form.quote?.trim() ?? "";
-  const initials = (form.initials?.trim().toUpperCase() ?? "").slice(0, 2);
   const name = form.name?.trim() ?? "";
   const location = form.location?.trim() ?? "";
 
-  if (!forText || !quote || !initials || !name || !location) {
+  if (!forText || !quote || !name || !location) {
     throw new Error("Lengkapi semua kolom testimoni.");
   }
 
   return {
     for_text: forText,
     quote,
-    initials,
     name,
     location,
     sort_order: Number.isFinite(Number(form.sort_order))
@@ -163,7 +164,6 @@ export function CRMClient({
   const [testimonialForm, setTestimonialForm] = useState<Partial<TestimonialInsert>>({
     for_text: "",
     quote: "",
-    initials: "",
     name: "",
     location: "",
     sort_order: 0,
@@ -302,7 +302,6 @@ export function CRMClient({
       setTestimonialForm({
         for_text: testimonial.for_text,
         quote: testimonial.quote,
-        initials: testimonial.initials,
         name: testimonial.name,
         location: testimonial.location,
         sort_order: testimonial.sort_order,
@@ -313,7 +312,6 @@ export function CRMClient({
       setTestimonialForm({
         for_text: "",
         quote: "",
-        initials: "",
         name: "",
         location: "",
         sort_order: (testimonialItems[testimonialItems.length - 1]?.sort_order || 0) + 10,
@@ -765,36 +763,19 @@ export function CRMClient({
                   placeholder="Teks ulasan pelanggan"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="grid gap-2">
-                  <Label htmlFor="testimonial-initials">Inisial</Label>
-                  <Input
-                    id="testimonial-initials"
-                    value={testimonialForm.initials}
-                    onChange={(event) =>
-                      setTestimonialForm((current) => ({
-                        ...current,
-                        initials: event.target.value,
-                      }))
-                    }
-                    placeholder="Contoh: AR"
-                    maxLength={2}
-                  />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="testimonial-name">Nama</Label>
-                  <Input
-                    id="testimonial-name"
-                    value={testimonialForm.name}
-                    onChange={(event) =>
-                      setTestimonialForm((current) => ({
-                        ...current,
-                        name: event.target.value,
-                      }))
-                    }
-                    placeholder="Contoh: Arika R."
-                  />
-                </div>
+              <div className="grid gap-2">
+                <Label htmlFor="testimonial-name">Nama</Label>
+                <Input
+                  id="testimonial-name"
+                  value={testimonialForm.name}
+                  onChange={(event) =>
+                    setTestimonialForm((current) => ({
+                      ...current,
+                      name: event.target.value,
+                    }))
+                  }
+                  placeholder="Contoh: Arika R."
+                />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="grid gap-2">

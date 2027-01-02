@@ -4,6 +4,12 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { isRealBirthDate } from "@/lib/membership/birth-date";
 import { normalizeMemberPhone } from "@/lib/membership/phone";
+import {
+  birthDateRejection,
+  checkMemberAge,
+  loadMemberTiers,
+  type BirthDateRejection,
+} from "@/lib/membership/settings-data";
 import { parseMemberScan } from "@/lib/membership/scan";
 import { signupIpLimiter, signupPhoneLimiter } from "@/lib/membership/signup-limit";
 import { parseMemberSummary, type MemberSummary } from "@/lib/membership/summary";
@@ -57,6 +63,26 @@ export type MemberActionError = { status: "error" };
 // version and variant bits, which the hand-seeded services (Deep Sleep, Me Time
 // and 6 others) fail, so their stamps were rejected before reaching the database.
 const idSchema = z.guid();
+
+export type MemberBirthDateError = { status: BirthDateRejection["status"]; message: string };
+
+function birthDateError({ status, message }: BirthDateRejection): MemberBirthDateError {
+  return { status, message };
+}
+
+/**
+ * The service for a claim or a birthday discount. Callers send serviceId;
+ * a page opened before that change may still send only serviceName.
+ */
+function chosenService(input: { serviceId?: string; serviceName?: string }) {
+  if (input.serviceId != null) {
+    return idSchema.safeParse(input.serviceId).success
+      ? { p_service_id: input.serviceId, p_service_name: null }
+      : null;
+  }
+  const name = serviceNameSchema.safeParse(input.serviceName);
+  return name.success ? { p_service_id: null, p_service_name: name.data } : null;
+}
 
 function failure(): MemberActionError {
   return { status: "error" };
@@ -242,6 +268,9 @@ export async function registerMember(input: {
     return { status: "invalid" as const };
   }
 
+  const tooYoung = await checkMemberAge(input.birthDate);
+  if (tooYoung) return birthDateError(tooYoung);
+
   const supabase = getAdminClient();
   const { data, error } = await supabase
     .from("members")
@@ -272,7 +301,8 @@ export async function registerMember(input: {
         name: existing.name,
       };
     }
-    return failure();
+    const rejected = await birthDateRejection(error);
+    return rejected ? birthDateError(rejected) : failure();
   }
 
   logAdminAudit(access, {
@@ -317,6 +347,9 @@ export async function updateMember(input: {
     return { status: "invalid" as const };
   }
 
+  const tooYoung = await checkMemberAge(input.birthDate, input.memberId);
+  if (tooYoung) return birthDateError(tooYoung);
+
   const supabase = getAdminClient();
   const { data, error } = await supabase.rpc("member_update_profile", {
     p_member_id: input.memberId,
@@ -328,7 +361,10 @@ export async function updateMember(input: {
     p_changed_by_email: access.email || null,
     p_changed_by_role: access.role,
   });
-  if (error) return failure();
+  if (error) {
+    const rejected = await birthDateRejection(error);
+    return rejected ? birthDateError(rejected) : failure();
+  }
 
   const body = asRecord(data);
   const status = body ? text(body.status) : null;
@@ -659,26 +695,27 @@ export async function addPastStamp(input: {
 export async function claimReward(input: {
   memberId: string;
   milestone: number;
-  serviceName: string;
+  serviceId?: string;
+  serviceName?: string;
   expectedName: string;
 }) {
   const access = await requireAdminPermission(AdminPermission.MEMBERS_OPERATE);
-  const serviceName = serviceNameSchema.safeParse(input.serviceName);
+  const service = chosenService(input);
   const expectedName = z.string().trim().min(1).max(40).safeParse(input.expectedName);
   if (
     !idSchema.safeParse(input.memberId).success ||
     !milestones.includes(input.milestone as (typeof milestones)[number]) ||
-    !serviceName.success ||
+    !service ||
     !expectedName.success
   ) {
     return { status: "invalid" as const };
   }
 
   const supabase = getAdminClient();
-  const { data, error } = await supabase.rpc("member_claim_reward", {
+  const { data, error } = await supabase.rpc("member_claim_reward_for_service", {
     p_member_id: input.memberId,
     p_milestone: input.milestone,
-    p_service_name: serviceName.data,
+    ...service,
     p_admin_id: access.userId,
     p_expected_name: expectedName.data,
   });
@@ -726,17 +763,18 @@ export async function voidClaim(input: { claimId: string }) {
 
 export async function redeemBirthday(input: {
   memberId: string;
-  serviceName: string;
+  serviceId?: string;
+  serviceName?: string;
 }) {
   const access = await requireAdminPermission(AdminPermission.MEMBERS_OPERATE);
-  const serviceName = serviceNameSchema.safeParse(input.serviceName);
-  if (!idSchema.safeParse(input.memberId).success || !serviceName.success) {
+  const service = chosenService(input);
+  if (!idSchema.safeParse(input.memberId).success || !service) {
     return { status: "invalid" as const };
   }
   const supabase = getAdminClient();
-  const { data, error } = await supabase.rpc("member_redeem_birthday", {
+  const { data, error } = await supabase.rpc("member_redeem_birthday_for_service", {
     p_member_id: input.memberId,
-    p_service_name: serviceName.data,
+    ...service,
     p_admin_id: access.userId,
   });
   if (error) return failure();
@@ -1124,7 +1162,7 @@ export async function getSignupQr() {
   const [{ data: signups, error: signupError }, monthResult] = await Promise.all([
     supabase
       .from("members")
-      .select("id, name, created_at, cycle_start")
+      .select("id, name, created_at")
       .eq("source", "self_signup")
       .order("created_at", { ascending: false })
       .limit(6),
@@ -1138,15 +1176,16 @@ export async function getSignupQr() {
 
   const recent = signups ?? [];
   const ids = recent.map((member) => member.id);
-  const stampsResult = ids.length
+  const statusResult = ids.length
     ? await supabase
-        .from("member_stamps")
-        .select("member_id, cycle_start")
+        .from("member_status")
+        .select("member_id, stamp_count")
         .in("member_id", ids)
-        .is("voided_at", null)
     : { data: [], error: null };
-  if (stampsResult.error) return failure();
-  const stamps = stampsResult.data;
+  if (statusResult.error) return failure();
+  const stampCounts = new Map(
+    (statusResult.data ?? []).map((row) => [row.member_id, row.stamp_count]),
+  );
 
   let url = "";
   try {
@@ -1166,10 +1205,7 @@ export async function getSignupQr() {
       id: member.id,
       name: member.name,
       createdAt: member.created_at,
-      stampCount: (stamps ?? []).filter(
-        (stamp) =>
-          stamp.member_id === member.id && stamp.cycle_start === member.cycle_start,
-      ).length,
+      stampCount: stampCounts.get(member.id) ?? 0,
     })),
   };
 }
@@ -1244,6 +1280,8 @@ export async function selfSignup(input: {
   const qrState = await loadPublicSignupQr(parsed.data.qrToken);
   if (qrState === "error") return failure();
   if (qrState === "invalid") return { status: "invalid_qr" as const };
+  const tooYoung = await checkMemberAge(parsed.data.birthDate);
+  if (tooYoung) return birthDateError(tooYoung);
   if (!signupPhoneLimiter(phone)) return { status: "rate_limited" as const, retryAfterMinutes: 60 };
   const { data, error } = await supabase.rpc("member_self_signup", {
     p_qr_token: parsed.data.qrToken.toLowerCase(),
@@ -1252,7 +1290,10 @@ export async function selfSignup(input: {
     p_birth_date: parsed.data.birthDate,
     p_wa_consent: parsed.data.waConsent,
   });
-  if (error) return failure();
+  if (error) {
+    const rejected = await birthDateRejection(error);
+    return rejected ? birthDateError(rejected) : failure();
+  }
   const body = asRecord(data);
   if (body?.status === "duplicate") return { status: "duplicate" as const };
   if (body?.status === "invalid_qr") return { status: "invalid_qr" as const };
@@ -1299,11 +1340,13 @@ export async function loadPublicSignupQr(
 
 async function loadSummary(memberId: string): Promise<MemberSummary | null> {
   const supabase = getAdminClient();
-  const { data, error } = await supabase.rpc("get_member_summary", {
-    p_member_id: memberId,
-  });
+  const [{ data, error }, tiers] = await Promise.all([
+    supabase.rpc("get_member_summary", { p_member_id: memberId }),
+    loadMemberTiers(),
+  ]);
   if (error) return null;
-  return parseMemberSummary(data);
+  const summary = parseMemberSummary(data, tiers);
+  return summary && { ...summary, tiers };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

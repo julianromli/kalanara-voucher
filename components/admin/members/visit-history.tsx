@@ -265,8 +265,8 @@ export function VisitHistory({ summary, version = 0, services = [], onCorrected 
                     {row.reason ? (
                       <p className="break-words text-xs text-muted-foreground">Alasan: {row.reason}</p>
                     ) : null}
-                    {levelChangeNote(row.tierBefore, row.tierAfter) ? (
-                      <p className="text-xs text-muted-foreground">{levelChangeNote(row.tierBefore, row.tierAfter)}</p>
+                    {levelChangeNote(row.tierBefore, row.tierAfter, summary.tiers) ? (
+                      <p className="text-xs text-muted-foreground">{levelChangeNote(row.tierBefore, row.tierAfter, summary.tiers)}</p>
                     ) : null}
                     {row.claimsKept.length > 0 ? (
                       <p className="text-xs text-muted-foreground">
@@ -306,6 +306,7 @@ export function VisitHistory({ summary, version = 0, services = [], onCorrected 
           mode={dialog?.mode ?? "add"}
           stamp={dialog?.stamp ?? null}
           memberId={summary.id}
+          tiers={summary.tiers}
           services={services}
           history={
             history ?? {

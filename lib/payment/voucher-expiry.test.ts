@@ -1,20 +1,15 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { APP_CONFIG } from "@/lib/constants";
 import {
   DEFAULT_VOUCHER_EXPIRATION_DAYS,
   DEFAULT_VOUCHER_VALIDITY_MONTHS,
   VOUCHER_DEFAULT_EXPIRATION_DAYS_KEY,
-  calculateExpiryDate,
   normalizeVoucherExpirationDaysInput,
   parseVoucherExpirationDays,
   resolveLoadedVoucherExpirationDays,
 } from "@/lib/payment/voucher-expiry";
 
 describe("voucher expiration days", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   test("falls back to 90 days for missing or invalid settings", () => {
     expect(VOUCHER_DEFAULT_EXPIRATION_DAYS_KEY).toBe(
       "voucher_default_expiration_days"
@@ -79,18 +74,5 @@ describe("voucher expiration days", () => {
       Number.isNaN(resolveLoadedVoucherExpirationDays("30", true).days)
     ).toBe(true);
   });
-
-  test("adds the configured day count from the creation time", () => {
-    const from = new Date("2026-06-15T08:00:00.000Z");
-
-    expect(calculateExpiryDate(from, 90)).toBe("2026-09-13T08:00:00.000Z");
-    expect(calculateExpiryDate(from, 30)).toBe("2026-07-15T08:00:00.000Z");
-  });
-
-  test("defaults calculateExpiryDate to 90 days", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-03-10T12:00:00.000Z"));
-
-    expect(calculateExpiryDate()).toBe("2026-06-08T12:00:00.000Z");
-  });
 });
+

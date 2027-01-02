@@ -94,6 +94,60 @@ describe("VerifyPageClient", () => {
     expect(screen.getByLabelText("Kode voucher")).toHaveValue("KSP-2026-ABCDEFGH");
   });
 
+  const bundle = {
+    code: "KSP-2026-ABCDEFGH",
+    recipientName: "Faiz",
+    expiryDate: "2999-12-31T00:00:00.000Z",
+    isRedeemed: false,
+    amount: 900000,
+    service: { name: "Trio Relax", duration: 240, image: "" },
+    status: "ACTIVE" as const,
+    sessions: [
+      { position: 2, name: "Body Scrub", duration: 60, redeemed: false },
+      { position: 1, name: "Hot Stone", duration: 90, redeemed: true },
+      { position: 3, name: "Facial", duration: 90, redeemed: false },
+    ],
+  };
+
+  test("lists the sessions of a bundle in order with their progress", () => {
+    render(
+      <VerifyPageClient initialResult={{ code: bundle.code, found: true, voucher: bundle }} />
+    );
+
+    expect(screen.getByText("Voucher Aktif")).toBeInTheDocument();
+    expect(screen.getByText("1/3 sesi terpakai")).toBeInTheDocument();
+    const items = screen.getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("1. Hot Stone");
+    expect(items[0]).toHaveTextContent("Sudah dipakai");
+    expect(items[1]).toHaveTextContent("Belum dipakai");
+  });
+
+  test("shows a voided voucher as cancelled", () => {
+    render(
+      <VerifyPageClient
+        initialResult={{ code: bundle.code, found: true, voucher: { ...bundle, status: "VOIDED" } }}
+      />
+    );
+
+    expect(screen.getByText("Voucher Dibatalkan")).toBeInTheDocument();
+    expect(screen.getByText(/tidak bisa dipakai/)).toBeInTheDocument();
+    expect(screen.getAllByText("Tidak berlaku")).toHaveLength(2);
+  });
+
+  test("hides the session list for a single treatment", () => {
+    render(
+      <VerifyPageClient
+        initialResult={{
+          code: bundle.code,
+          found: true,
+          voucher: { ...bundle, sessions: bundle.sessions.slice(0, 1) },
+        }}
+      />
+    );
+
+    expect(screen.queryByText("Isi paket")).not.toBeInTheDocument();
+  });
+
   test("fetches the typed code from the public lookup", async () => {
     const user = userEvent.setup();
     vi.stubGlobal(

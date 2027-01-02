@@ -39,14 +39,10 @@ export interface OrderRow {
   customer_name: string;
   customer_email: string | null;
   customer_phone: string | null;
-  voucher_id: string | null;
-  send_to: string | null;
-  recipient_phone: string | null;
 }
 
 export interface ItemRow {
   id: string;
-  voucher_id: string | null;
   send_to: string | null;
   recipient_phone: string | null;
   sort_order: number | null;
@@ -62,14 +58,18 @@ export interface VoucherRow {
   amount: number;
   expiry_date: string;
   is_redeemed: boolean;
-  services: { name: string; duration: number } | null;
+  voided_at: string | null;
+  source_order_item_id: string | null;
+  service_name: string;
+  service_duration: number;
 }
 
-const ORDER_SELECT =
-  "id, payment_status, customer_name, customer_email, customer_phone, voucher_id, send_to, recipient_phone";
-const ITEM_SELECT = "id, voucher_id, send_to, recipient_phone, sort_order";
+const ORDER_SELECT = "id, payment_status, customer_name, customer_email, customer_phone";
+const ITEM_SELECT = "id, send_to, recipient_phone, sort_order";
+// vouchers.source_order_item_id is the only link to the order. The service
+// name and duration are the snapshot taken at sale.
 export const VOUCHER_SELECT =
-  "id, code, recipient_name, recipient_email, sender_name, sender_message, amount, expiry_date, is_redeemed, services(name, duration)";
+  "id, code, recipient_name, recipient_email, sender_name, sender_message, amount, expiry_date, is_redeemed, voided_at, source_order_item_id, service_name, service_duration";
 
 export function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -101,10 +101,8 @@ export function whatsAppTargetFor(
   order: OrderRow,
   item: ItemRow | null
 ): VoucherDeliveryOverview["whatsAppTarget"] {
-  const sendTo = item?.send_to ?? order.send_to;
-  const recipientPhone = item?.recipient_phone ?? order.recipient_phone;
-  if (sendTo === "RECIPIENT" && recipientPhone) {
-    return { kind: "RECIPIENT", phone: recipientPhone };
+  if (item?.send_to === "RECIPIENT" && item.recipient_phone) {
+    return { kind: "RECIPIENT", phone: item.recipient_phone };
   }
   return order.customer_phone ? { kind: "BUYER", phone: order.customer_phone } : null;
 }
@@ -132,8 +130,8 @@ function emailContent(order: OrderRow, voucher: VoucherRow): VoucherEmailContent
     recipientName: voucher.recipient_name,
     senderName: voucher.sender_name,
     senderMessage: voucher.sender_message,
-    serviceName: voucher.services?.name ?? "Kalanara Spa",
-    serviceDuration: voucher.services?.duration ?? 0,
+    serviceName: voucher.service_name || "Kalanara Spa",
+    serviceDuration: voucher.service_duration ?? 0,
     amount: voucher.amount,
     expiryDate: voucher.expiry_date,
   };
@@ -193,6 +191,16 @@ export async function resendVoucherEmailForAdmin(input: {
   if (loaded.status !== "ok") return { status: loaded.status };
   const { order } = context;
   const { voucher } = loaded;
+
+  // voucher_resend_begin reports a voided voucher as expired, so say it here.
+  if (
+    voucher.voided_at &&
+    !voucher.is_redeemed &&
+    order.payment_status === "COMPLETED" &&
+    context.items.some((item) => item.id === voucher.source_order_item_id)
+  ) {
+    return { status: "voided" };
+  }
 
   const rawTo =
     target.data === "CUSTOM"

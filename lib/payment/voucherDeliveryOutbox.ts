@@ -18,8 +18,6 @@ interface ClaimedVoucherDeliveryRow {
 }
 
 interface ClaimVoucherDeliveriesInput {
-  orderId: string;
-  orderItemId: string | null;
   voucherId: string;
   channels: VoucherDeliveryChannel[];
 }
@@ -79,8 +77,9 @@ export async function claimVoucherDeliveries(
 
   const supabase = getAdminClient();
   const { data, error } = await supabase.rpc("claim_voucher_deliveries", {
-    p_order_id: input.orderId,
-    p_order_item_id: input.orderItemId,
+    // The database derives both keys from the voucher.
+    p_order_id: null,
+    p_order_item_id: null,
     p_voucher_id: input.voucherId,
     p_channels: input.channels,
   });

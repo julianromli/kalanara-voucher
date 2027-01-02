@@ -1,7 +1,16 @@
 import "server-only";
 
 import { getAdminClient } from "@/lib/supabase/admin";
-import type { OrderItemWithService, OrderWithService } from "@/lib/database.types";
+import {
+  ORDER_ITEM_SELECT,
+  ORDER_SELECT,
+  shapeOrder,
+  shapeOrderItem,
+  type RawOrder,
+  type RawOrderItem,
+  type ShapedOrder,
+  type ShapedOrderItem,
+} from "@/lib/payment/order-shape";
 
 export interface ScalevOrderReferences {
   scalevOrderPk?: string | null;
@@ -16,19 +25,19 @@ function quoteFilterValue(value: string): string {
 }
 
 const SCALEV_REFERENCE_COLUMNS = [
-  ["scalev_order_pk", "scalevOrderPk"],
-  ["scalev_pg_reference_id", "pgReferenceId"],
-  ["scalev_order_id", "scalevOrderId"],
+  ["provider_order_id", "scalevOrderPk"],
+  ["provider_transaction_id", "pgReferenceId"],
+  ["provider_order_number", "scalevOrderId"],
 ] as const;
 
 /**
- * Finds the local order a Scalev webhook refers to, in one query. When the
- * references match different orders, the Scalev order pk wins, then the
- * payment-gateway reference, then the Scalev order id.
+ * Finds the stored order a Scalev webhook refers to, in one query on
+ * order_payments. When the references match different orders, the Scalev
+ * order pk wins, then the payment-gateway reference, then the Scalev order id.
  */
 export async function findOrderByScalevReferences(
   references: ScalevOrderReferences
-): Promise<OrderWithService | null> {
+): Promise<ShapedOrder | null> {
   const lookups = SCALEV_REFERENCE_COLUMNS.flatMap(([column, key]) => {
     const value = references[key]?.trim();
     return value ? [{ column, value }] : [];
@@ -38,8 +47,12 @@ export async function findOrderByScalevReferences(
   }
 
   const { data, error } = await getAdminClient()
-    .from("orders")
-    .select("*, services(*)")
+    .from("order_payments")
+    .select(
+      `provider_order_id, provider_transaction_id, provider_order_number, order:orders(${ORDER_SELECT})`
+    )
+    // provider_transaction_id also holds references of retired providers.
+    .eq("provider", "scalev")
     .or(lookups.map(({ column, value }) => `${column}.eq.${quoteFilterValue(value)}`).join(","))
     .limit(10);
 
@@ -48,11 +61,15 @@ export async function findOrderByScalevReferences(
     return null;
   }
 
-  const orders = (data ?? []) as OrderWithService[];
+  const payments = (data ?? []) as unknown as Array<
+    Record<(typeof SCALEV_REFERENCE_COLUMNS)[number][0], string | null> & {
+      order: RawOrder | null;
+    }
+  >;
   for (const { column, value } of lookups) {
-    const match = orders.find((order) => order[column] === value);
-    if (match) {
-      return match;
+    const match = payments.find((payment) => payment[column] === value);
+    if (match?.order) {
+      return shapeOrder(match.order);
     }
   }
   return null;
@@ -60,19 +77,18 @@ export async function findOrderByScalevReferences(
 
 export async function getOrderItemsByOrderId(
   orderId: string
-): Promise<OrderItemWithService[]> {
+): Promise<ShapedOrderItem[]> {
   const { data, error } = await getAdminClient()
     .from("order_items")
-    .select("*, services(*), vouchers:vouchers!order_items_voucher_id_fkey(*)")
+    .select(ORDER_ITEM_SELECT)
     .eq("order_id", orderId)
     .order("sort_order", { ascending: true })
     .order("created_at", { ascending: true });
 
-  // Throw rather than return []: an empty list means a legacy single-voucher
-  // order, and fulfilment must not take that path because a read failed.
+  // Throw rather than return []: a failed read is not an order without items.
   if (error) {
     throw new Error("Failed to fetch order items", { cause: error });
   }
 
-  return (data as OrderItemWithService[] | null) ?? [];
+  return ((data ?? []) as unknown as RawOrderItem[]).map(shapeOrderItem);
 }

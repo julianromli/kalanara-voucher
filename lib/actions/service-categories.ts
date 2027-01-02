@@ -5,7 +5,6 @@ import {
   logAdminAudit,
   requireAdminPermission,
 } from "@/lib/auth/admin-rbac-server";
-import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { revalidateServiceCatalogData } from "@/lib/actions/revalidateServiceCatalog";
 import type { Database } from "@/lib/database.types";
@@ -84,7 +83,7 @@ async function getExistingCategoryOrThrow(id: string) {
 export async function getAllServiceCategories(): Promise<ServiceCategoryRow[]> {
   await requireAdminPermission(AdminPermission.SERVICES_MANAGE);
 
-  const supabase = await createClient();
+  const supabase = getAdminClient();
   const { data, error } = await supabase
     .from("service_categories")
     .select("*")

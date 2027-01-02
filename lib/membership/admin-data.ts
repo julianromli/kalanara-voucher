@@ -8,6 +8,8 @@ import {
   type MemberFollowUpGroups,
   type MemberListRow,
 } from "@/lib/membership/list";
+import { tierLabel, type MemberTier } from "@/lib/membership/rules";
+import { loadMemberTiers } from "@/lib/membership/settings-data";
 import {
   DEFAULT_STAMP_LOG_FILTER,
   type StampLogFilter,
@@ -47,6 +49,13 @@ export function toMemberListRow(row: MemberListDbRow): MemberListRow {
   };
 }
 
+function withTierName(tiers: MemberTier[]) {
+  return (row: MemberListDbRow): MemberListRow => ({
+    ...toMemberListRow(row),
+    tierName: tierLabel(row.effective_tier, tiers),
+  });
+}
+
 /**
  * Members matching the search, sorted (last visit, then join date) and paged
  * in the database by list_admin_members (migration 042). Tier, stamp count and
@@ -76,30 +85,36 @@ export async function loadMemberListPage(input: {
   tier: string;
   page: number;
 }): Promise<AdminPage<MemberListRow> | null> {
-  const rows = await queryMemberList(input.query, input.tier, input.page, ADMIN_PAGE_SIZE);
+  const [rows, tiers] = await Promise.all([
+    queryMemberList(input.query, input.tier, input.page, ADMIN_PAGE_SIZE),
+    loadMemberTiers(),
+  ]);
   if (!rows) return null;
-  return buildAdminPage(rows.map(toMemberListRow), rows[0]?.page ?? 1, Number(rows[0]?.total_count ?? 0));
+  return buildAdminPage(rows.map(withTierName(tiers)), rows[0]?.page ?? 1, Number(rows[0]?.total_count ?? 0));
 }
 
 export async function loadMemberListRows(query: string, tier: string): Promise<MemberListRow[] | null> {
-  const rows = await queryMemberList(query, tier, 1, null);
-  return rows ? rows.map(toMemberListRow) : null;
+  const [rows, tiers] = await Promise.all([queryMemberList(query, tier, 1, null), loadMemberTiers()]);
+  return rows ? rows.map(withTierName(tiers)) : null;
 }
 
 /** The "Siap follow up" groups (list_admin_member_follow_up, migration 042). */
 export async function loadMemberFollowUp(): Promise<MemberFollowUpGroups | null> {
-  const { data, error } = await getAdminClient().rpc("list_admin_member_follow_up", {
-    p_near_limit: NEAR_REWARD_LIMIT,
-    p_frequent_limit: FREQUENT_VISITOR_LIMIT,
-  });
+  const [{ data, error }, tiers] = await Promise.all([
+    getAdminClient().rpc("list_admin_member_follow_up", {
+      p_near_limit: NEAR_REWARD_LIMIT,
+      p_frequent_limit: FREQUENT_VISITOR_LIMIT,
+    }),
+    loadMemberTiers(),
+  ]);
   if (error) {
     console.error("[members] list_admin_member_follow_up failed:", error);
     return null;
   }
   const rows = data ?? [];
   return {
-    nearReward: rows.filter((row) => row.follow_up_group === "near").map(toMemberListRow),
-    frequent: rows.filter((row) => row.follow_up_group === "frequent").map(toMemberListRow),
+    nearReward: rows.filter((row) => row.follow_up_group === "near").map(withTierName(tiers)),
+    frequent: rows.filter((row) => row.follow_up_group === "frequent").map(withTierName(tiers)),
   };
 }
 
@@ -112,11 +127,11 @@ export async function loadStampLogRows(
   filter: Pick<StampLogFilter, "status" | "from" | "to"> = DEFAULT_STAMP_LOG_FILTER,
 ): Promise<StampLogRow[] | null> {
   const supabase = getAdminClient();
-  const [stampsResult, membersResult, adminsResult] = await Promise.all([
+  const [stampsResult, membersResult, actorsResult] = await Promise.all([
     fetchAllRows<{
       id: string;
       member_id: string;
-      cycle_start: string;
+      member_periods: { starts_on: string } | null;
       visit_date: string;
       service_name: string;
       created_by: string | null;
@@ -125,7 +140,7 @@ export async function loadStampLogRows(
     }>(() => {
       let query = supabase
         .from("member_stamps")
-        .select("id, member_id, cycle_start, visit_date, service_name, created_by, created_at, voided_at");
+        .select("id, member_id, visit_date, service_name, created_by, created_at, voided_at, member_periods(starts_on)");
       if (filter.status === "active") query = query.is("voided_at", null);
       if (filter.status === "voided") query = query.not("voided_at", "is", null);
       if (filter.from) query = query.gte("visit_date", filter.from);
@@ -135,16 +150,15 @@ export async function loadStampLogRows(
     fetchAllRows<{ id: string; name: string; phone: string }>(() =>
       supabase.from("members").select("id, name, phone"),
     ),
-    supabase.from("admins").select("id, name, email"),
+    fetchAllRows<{ id: string; display_name: string }>(() =>
+      supabase.from("actors").select("id, display_name"),
+    ),
   ]);
-  if (stampsResult.error || membersResult.error || adminsResult.error) return null;
+  if (stampsResult.error || membersResult.error || actorsResult.error) return null;
 
   const members = new Map(membersResult.data.map((member) => [member.id, member]));
-  // An admin removed since leaves "recorded by" blank.
-  const admins = new Map<string, string>();
-  for (const admin of adminsResult.data ?? []) {
-    admins.set(admin.id, (admin.name ?? "").trim() || admin.email);
-  }
+  // Actors cover admins (also removed ones) and panel cashiers.
+  const actors = new Map(actorsResult.data.map((actor) => [actor.id, actor.display_name.trim()]));
 
   const rows: StampLogRow[] = [];
   for (const stamp of stampsResult.data) {
@@ -158,10 +172,10 @@ export async function loadStampLogRows(
       visitDate: stamp.visit_date.slice(0, 10),
       recordedAt: stamp.created_at,
       serviceName: stamp.service_name,
-      cycleStart: stamp.cycle_start,
+      cycleStart: stamp.member_periods?.starts_on ?? "",
       voided: stamp.voided_at != null,
       voidedAt: stamp.voided_at,
-      recordedBy: stamp.created_by ? admins.get(stamp.created_by) ?? null : null,
+      recordedBy: stamp.created_by ? actors.get(stamp.created_by) || null : null,
     });
   }
   return rows;

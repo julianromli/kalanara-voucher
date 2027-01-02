@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { isRealBirthDate } from "@/lib/membership/birth-date";
+import { birthDateRejection, checkMemberAge } from "@/lib/membership/settings-data";
 import { normalizeMemberPhone } from "@/lib/membership/phone";
 import { getAdminClient } from "@/lib/supabase/admin";
 import {
+  birthDateFailure,
   loadPanelMember,
   panelNameSchema,
   parseBody,
@@ -26,6 +28,9 @@ export const POST = panelRoute({ action: "panel.member_register", write: true },
   const audit = { details: { phone: maskPhoneTail(phone) } };
   if (stagingBlocks(context, phone)) return panelFail("staging_write_forbidden", undefined, audit);
 
+  const tooYoung = await checkMemberAge(input.birthDate);
+  if (tooYoung) return birthDateFailure(tooYoung, audit);
+
   const supabase = getAdminClient();
   const { data, error } = await supabase
     .from("members")
@@ -42,6 +47,8 @@ export const POST = panelRoute({ action: "panel.member_register", write: true },
     .single();
 
   if (error) {
+    const rejected = await birthDateRejection(error);
+    if (rejected) return birthDateFailure(rejected, audit);
     if (error.code !== "23505") throwDbError(error);
     const { data: existing, error: lookupError } = await supabase
       .from("members")

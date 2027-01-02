@@ -1,42 +1,31 @@
 import { createHash, createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-// Signed requests against the redeem and restore handlers, with one in-memory
-// vouchers table that applies the same conditions the SQL update carries.
+// Signed requests against the redeem and restore handlers. The database owns
+// the redemption rules (test/sql/sales-lifecycle.test.sql); these tests cover
+// what is sent to it and how its answers are mapped.
 
-type Voucher = { id: string; code: string; expiry_date: string; is_redeemed: boolean; redeemed_at: string | null };
-const db = vi.hoisted(() => ({ rows: [] as Voucher[], fail: false }));
+const ACTOR = "0b0b0b0b-0000-4000-8000-000000000002";
+const db = vi.hoisted(() => ({
+  result: {} as Record<string, unknown>,
+  fail: false,
+  calls: [] as { name: string; args: Record<string, unknown> }[],
+}));
 const cache = vi.hoisted(() => ({ revalidateTag: vi.fn(), revalidatePath: vi.fn() }));
 
 vi.mock("next/cache", () => cache);
 vi.mock("@/lib/supabase/admin", () => ({
   getAdminClient: () => ({
+    async rpc(name: string, args: Record<string, unknown>) {
+      if (name === "ensure_panel_actor") return { data: "0b0b0b0b-0000-4000-8000-000000000002", error: null };
+      db.calls.push({ name, args });
+      return db.fail ? { data: null, error: { code: "XX000" } } : { data: db.result, error: null };
+    },
     from: () => {
-      const checks: ((row: Voucher) => boolean)[] = [];
-      let patch: Partial<Voucher> | null = null;
-      const time = (value: unknown) => new Date(String(value)).getTime();
       const chain = {
         select: () => chain,
-        update(values: Partial<Voucher>) {
-          patch = values;
-          return chain;
-        },
-        eq(column: keyof Voucher, value: unknown) {
-          checks.push((row) =>
-            column === "redeemed_at" ? row.redeemed_at !== null && time(row.redeemed_at) === time(value) : row[column] === value
-          );
-          return chain;
-        },
-        gte(column: keyof Voucher, value: unknown) {
-          checks.push((row) => time(row[column]) >= time(value));
-          return chain;
-        },
-        async maybeSingle() {
-          if (db.fail) return { data: null, error: { code: "XX000" } };
-          const row = db.rows.find((candidate) => checks.every((check) => check(candidate)));
-          if (row && patch) Object.assign(row, patch);
-          return { data: row ? { ...row } : null, error: null };
-        },
+        eq: () => chain,
+        maybeSingle: async () => ({ data: { treatment_name: "Hot Stone" }, error: null }),
       };
       return chain;
     },
@@ -46,6 +35,12 @@ vi.mock("@/lib/supabase/admin", () => ({
 const SECRET = "full-secret-for-tests-0123456789abcdef";
 const CODE = "KSP-2026-ABCD1234";
 const AT = "2026-12-31T16:05:00+07:00";
+const ISO = "2026-12-31T09:05:00.000Z";
+const SESSION = "5e550000-0000-4000-8000-000000000001";
+const OTHER_SESSION = "5e550000-0000-4000-8000-000000000002";
+const progress = { voucher_id: "v1", code: CODE, session_count: 3, redeemed_session_count: 1, remaining_sessions: 2, fully_redeemed: false };
+const redeemed = { ...progress, session_id: SESSION, position: 1, treatment_name: "Hot Stone", redeemed_at: "2026-12-31T09:05:00+00:00" };
+const fields = { sessionId: SESSION, sessionName: "Hot Stone", remainingSessions: 2, totalSessions: 3 };
 let idem = 0;
 
 async function call(action: "redeem" | "restore", over: Record<string, unknown> = {}, keyId = "panel-live") {
@@ -78,7 +73,8 @@ beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-31T09:06:00Z") });
   db.fail = false;
-  db.rows = [{ id: "v1", code: CODE, expiry_date: "2027-06-30T00:00:00Z", is_redeemed: false, redeemed_at: null }];
+  db.calls = [];
+  db.result = { status: "ok", ...redeemed };
   cache.revalidateTag.mockClear();
   vi.stubEnv(
     "PANEL_API_KEYS",
@@ -99,66 +95,96 @@ afterEach(() => {
 });
 
 describe("panel voucher redeem", () => {
-  test("marks the voucher redeemed at the receipt time and refreshes the admin", async () => {
+  test("redeems through the database as the cashier and refreshes the admin", async () => {
     const result = await call("redeem", { code: "ksp-2026-abcd1234" });
-    expect(result.body).toMatchObject({ ok: true, data: { code: CODE, replayed: false } });
-    expect(db.rows[0]).toMatchObject({ is_redeemed: true, redeemed_at: "2026-12-31T09:05:00.000Z" });
+    expect(result.body).toEqual({ ok: true, data: { code: CODE, redeemedAt: ISO, replayed: false, ...fields } });
+    expect(db.calls).toEqual([
+      {
+        name: "redeem_voucher",
+        args: { p_code: CODE, p_actor_id: ACTOR, p_source: "panel", p_redeemed_at: ISO, p_receipt_key: "OG-261231-010", p_session_id: null },
+      },
+    ]);
     expect(cache.revalidateTag).toHaveBeenCalledTimes(1);
   });
 
-  test("a retry from the same receipt succeeds, another redemption is refused", async () => {
-    await call("redeem");
-    expect((await call("redeem")).body).toMatchObject({ ok: true, data: { replayed: true } });
-    const other = await call("redeem", { redeemedAt: "2026-12-31T16:04:00+07:00", receiptKey: "OG-261231-011" });
-    expect(other.status).toBe(409);
-    expect(other.body.code).toBe("voucher_already_redeemed");
+  test("passes a chosen session", async () => {
+    await call("redeem", { sessionId: SESSION });
+    expect(db.calls[0].args.p_session_id).toBe(SESSION);
+    db.result = { status: "session_not_found" };
+    const missing = await call("redeem", { sessionId: OTHER_SESSION });
+    expect(missing).toMatchObject({ status: 400, body: { code: "invalid_request", data: { reason: "session_not_found" } } });
   });
 
-  test("two receipts at the same time: one wins", async () => {
-    const results = await Promise.all([call("redeem"), call("redeem", { redeemedAt: "2026-12-31T16:04:00+07:00" })]);
-    expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+  test("a retry from the same receipt succeeds without a refresh", async () => {
+    db.result = { status: "replayed", ...redeemed };
+    expect((await call("redeem")).body).toEqual({ ok: true, data: { code: CODE, redeemedAt: ISO, replayed: true, ...fields } });
+    expect(cache.revalidateTag).not.toHaveBeenCalled();
+    const other = await call("redeem", { sessionId: OTHER_SESSION });
+    expect(other).toMatchObject({ status: 409, body: { code: "receipt_conflict", data: { sessionId: SESSION } } });
   });
 
-  test("an expired voucher is refused, one that expired after the receipt is not", async () => {
-    db.rows[0].expiry_date = "2026-12-30T00:00:00Z";
-    expect((await call("redeem")).body.code).toBe("voucher_expired");
-    db.rows[0].expiry_date = "2026-12-31T09:05:30Z";
-    expect((await call("redeem")).status).toBe(200);
+  test.each([
+    [{ status: "not_found" }, 404, "voucher_not_found", undefined],
+    [{ status: "already_redeemed", redeemed_at: ISO }, 409, "voucher_already_redeemed", { redeemedAt: ISO }],
+    [{ status: "expired" }, 409, "voucher_expired", undefined],
+    [{ status: "voided" }, 409, "voucher_expired", { voided: true }],
+  ])("maps %o", async (answer, status, code, data) => {
+    db.result = answer;
+    const result = await call("redeem");
+    expect(result.status).toBe(status);
+    expect(result.body.code).toBe(code);
+    expect(result.body.data).toEqual(data);
   });
 
-  test("unknown code, bad code, and a redemption time out of range", async () => {
-    expect((await call("redeem", { code: "KSP-2026-ZZZZZZZZ" })).body.code).toBe("voucher_not_found");
-    for (const over of [{ code: "0BR12X" }, { redeemedAt: "2026-11-01T10:00:00+07:00" }, { redeemedAt: "2027-01-02T10:00:00+07:00" }]) {
+  test("bad code, bad session, and a redemption time out of range", async () => {
+    for (const over of [
+      { code: "0BR12X" },
+      { sessionId: "first" },
+      { redeemedAt: "2026-11-01T10:00:00+07:00" },
+      { redeemedAt: "2027-01-02T10:00:00+07:00" },
+    ]) {
       expect((await call("redeem", over)).body.code).toBe("invalid_request");
     }
-    expect(db.rows[0].is_redeemed).toBe(false);
+    expect(db.calls).toEqual([]);
   });
 
   test("a staging key never changes a voucher", async () => {
     expect((await call("redeem", {}, "panel-staging")).body.code).toBe("staging_write_forbidden");
     expect((await call("restore", {}, "panel-staging")).body.code).toBe("staging_write_forbidden");
-    expect(db.rows[0].is_redeemed).toBe(false);
+    expect(db.calls).toEqual([]);
   });
 
-  test("a database failure is a 500", async () => {
+  test("a database failure or an unknown answer is a 500", async () => {
+    db.result = { status: "surprise" };
+    expect((await call("redeem")).status).toBe(500);
     db.fail = true;
     expect((await call("redeem")).status).toBe(500);
+    expect((await call("restore")).status).toBe(500);
   });
 });
 
 describe("panel voucher restore", () => {
-  test("undoes the receipt's own redemption, and a retry is harmless", async () => {
-    await call("redeem");
-    expect((await call("restore")).body).toMatchObject({ ok: true, data: { replayed: false } });
-    expect(db.rows[0]).toMatchObject({ is_redeemed: false, redeemed_at: null });
-    expect((await call("restore")).body).toMatchObject({ ok: true, data: { replayed: true } });
+  test("undoes the receipt's own redemption", async () => {
+    db.result = { status: "ok", ...progress, session_id: SESSION };
+    expect((await call("restore")).body).toEqual({ ok: true, data: { code: CODE, replayed: false, ...fields } });
+    expect(db.calls).toEqual([
+      { name: "restore_voucher", args: { p_code: CODE, p_actor_id: ACTOR, p_redeemed_at: ISO, p_receipt_key: "OG-261231-010" } },
+    ]);
+    expect(cache.revalidateTag).toHaveBeenCalledTimes(1);
+  });
+
+  test("a retry is harmless", async () => {
+    db.result = { status: "replayed", ...progress };
+    expect((await call("restore")).body.data).toEqual({
+      code: CODE, replayed: true, sessionId: null, sessionName: null, remainingSessions: 2, totalSessions: 3,
+    });
+    expect(cache.revalidateTag).not.toHaveBeenCalled();
   });
 
   test("leaves a redemption made elsewhere alone", async () => {
-    Object.assign(db.rows[0], { is_redeemed: true, redeemed_at: "2026-12-31T08:00:00.123Z" });
-    const result = await call("restore");
-    expect(result.status).toBe(409);
-    expect(result.body.code).toBe("voucher_redemption_mismatch");
-    expect(db.rows[0].is_redeemed).toBe(true);
+    db.result = { status: "mismatch", redeemed_at: ISO };
+    expect(await call("restore")).toMatchObject({ status: 409, body: { code: "voucher_redemption_mismatch", data: { redeemedAt: ISO } } });
+    db.result = { status: "not_found" };
+    expect((await call("restore")).body.code).toBe("voucher_not_found");
   });
 });

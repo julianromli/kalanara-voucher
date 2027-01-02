@@ -333,7 +333,6 @@ describe("crm actions", () => {
       id: "testimonial-1",
       for_text: "untuk mama",
       quote: "Mama senang sekali",
-      initials: "AR",
       name: "Arika R.",
       location: "Bekasi",
       sort_order: 10,
@@ -352,7 +351,6 @@ describe("crm actions", () => {
     const result = await createTestimonial({
       for_text: " untuk mama ",
       quote: "  Mama senang sekali  ",
-      initials: " ar ",
       name: " Arika R. ",
       location: " Bekasi ",
       sort_order: 10,
@@ -362,14 +360,30 @@ describe("crm actions", () => {
     expect(insertMock).toHaveBeenCalledWith({
       for_text: "untuk mama",
       quote: "Mama senang sekali",
-      initials: "AR",
       name: "Arika R.",
       location: "Bekasi",
       sort_order: 10,
       is_active: false,
     });
     expect(result).toEqual(createdRow);
+    expect(selectMock).toHaveBeenCalledWith(expect.not.stringContaining("initials"));
+    expect(selectMock).not.toHaveBeenCalledWith("*");
     expect(updateTagMock).toHaveBeenCalledWith(LANDING_CMS_CACHE_TAG);
+  });
+
+  it("still requires the remaining testimonial fields", async () => {
+    createClientMock.mockResolvedValue({ from: vi.fn() });
+
+    await expect(
+      createTestimonial({ for_text: "untuk mama", quote: "Bagus", name: " ", location: "Bekasi" })
+    ).rejects.toThrow("All testimonial fields are required.");
+  });
+
+  it("refuses to delete the voucher expiration setting", async () => {
+    await expect(deleteSiteSetting("voucher_default_expiration_days")).rejects.toThrow(
+      "Voucher expiration setting cannot be deleted."
+    );
+    expect(createClientMock).not.toHaveBeenCalled();
   });
 
   it("updates testimonials with normalized fields and filters by id", async () => {
@@ -377,7 +391,6 @@ describe("crm actions", () => {
       id: "testimonial-2",
       for_text: "untuk sahabat",
       quote: "Hadiah paling personal",
-      initials: "NW",
       name: "Nadia W.",
       location: "Depok",
       sort_order: 30,
@@ -397,13 +410,13 @@ describe("crm actions", () => {
     const result = await updateTestimonial("testimonial-2", {
       for_text: " untuk sahabat ",
       quote: "  Hadiah paling personal  ",
-      initials: " nw ",
+      // A stale client may still send the deprecated field.
+      ...({ initials: " nw " } as object),
     });
 
     expect(updateMock).toHaveBeenCalledWith({
       for_text: "untuk sahabat",
       quote: "Hadiah paling personal",
-      initials: "NW",
       updated_at: expect.any(String),
     });
     expect(eqMock).toHaveBeenCalledWith("id", "testimonial-2");

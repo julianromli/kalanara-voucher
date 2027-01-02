@@ -5,173 +5,274 @@ import {
   logAdminAudit,
   requireAdminPermission,
 } from "@/lib/auth/admin-rbac-server";
-import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { revalidateServiceCatalogData } from "@/lib/actions/revalidateServiceCatalog";
-import type { ServiceInsert, ServiceUpdate } from "@/lib/database.types";
-import type { ServiceCategoryRelation, ServiceWithCategory } from "@/lib/publicServices";
+import { loadCatalogService, loadCatalogServices } from "@/lib/catalog/catalogData";
+import type {
+  BundleComponentInput,
+  CatalogResult,
+  CatalogService,
+  ServiceInput,
+  ServiceLocation,
+  ServiceUpdateInput,
+} from "@/lib/catalog/types";
+import {
+  CATALOG_ERRORS,
+  catalogErrorMessage,
+  checkListPrice,
+  validateLocationName,
+  validateServiceInput,
+  validateServiceUpdate,
+} from "@/lib/catalog/validation";
+import type { ServiceUpdate } from "@/lib/database.types";
 import { hasServiceImage } from "@/lib/utils/serviceImages";
 
-export type { ServiceCategoryRelation, ServiceWithCategory };
+export type ServiceWithCategory = CatalogService;
+export type ServiceActionResult = CatalogResult<CatalogService>;
 
-const SERVICE_WITH_CATEGORY_SELECT =
-  "*, category_relation:service_categories!category_id(*)";
+type Client = ReturnType<typeof getAdminClient>;
 
-function assertServiceImageConfigured(imageUrl: string | null | undefined) {
-  if (!hasServiceImage(imageUrl)) {
-    throw new Error("Gambar layanan wajib diunggah sebelum layanan disimpan.");
-  }
+const MISSING_IMAGE = "Gambar layanan wajib diunggah sebelum layanan disimpan.";
+const LOCATION_SELECT = "id, name, sort_order";
+
+const failure = (error: string): { ok: false; error: string } => ({ ok: false, error });
+
+function dbFailure(context: string, error: unknown, fallback: string) {
+  console.error(context, error);
+  return failure(catalogErrorMessage(error, fallback));
 }
 
-async function requireServiceImageMutationPermissionIfNeeded(
-  existingImageUrl: string | null,
-  updates: ServiceUpdate
-) {
-  if (!("image_url" in updates)) {
-    return;
-  }
-
-  const nextImageUrl = updates.image_url ?? null;
-
-  if (nextImageUrl === (existingImageUrl ?? null)) {
-    return;
-  }
-
-  await requireAdminPermission(AdminPermission.SERVICE_IMAGES_MANAGE);
+function revalidateCatalog() {
+  revalidateServiceCatalogData({ immediate: true });
 }
 
-async function getExistingServiceImageUrl(
-  supabase: ReturnType<typeof getAdminClient>,
-  id: string
-) {
-  const { data, error } = await supabase
-    .from("services")
-    .select("image_url")
-    .eq("id", id)
-    .single();
+/** Checks what save_service_components would reject, before anything is written. */
+async function findBundleProblem(
+  supabase: Client,
+  serviceId: string | null,
+  components: BundleComponentInput[]
+): Promise<string | null> {
+  if (components.length === 0) return null;
 
-  if (error || !data) {
-    if (error) {
-      console.error("Error fetching existing service image:", error);
-    }
-
-    return null;
+  const ids = [...new Set(components.flatMap((c) => (c.component_id ? [c.component_id] : [])))];
+  if (serviceId && ids.includes(serviceId)) {
+    return "Bundle tidak bisa berisi layanan itu sendiri.";
   }
 
-  return data.image_url;
+  if (serviceId) {
+    const { count, error } = await supabase
+      .from("service_components")
+      .select("id", { count: "exact", head: true })
+      .eq("component_id", serviceId);
+    if (error) throw error;
+    if ((count ?? 0) > 0) return CATALOG_ERRORS.usedInBundle;
+  }
+
+  if (ids.length > 0) {
+    const { data, error } = await supabase.from("services").select("id, kind").in("id", ids);
+    if (error) throw error;
+    if ((data ?? []).length !== ids.length) return "Perawatan di dalam bundle tidak ditemukan.";
+    if (data.some((row) => row.kind !== "single")) return CATALOG_ERRORS.componentNotSingle;
+  }
+  return null;
+}
+
+function sameComponents(a: BundleComponentInput[], b: BundleComponentInput[]) {
+  return (
+    a.length === b.length &&
+    a.every(
+      (c, i) =>
+        c.component_id === b[i].component_id &&
+        c.label === b[i].label &&
+        c.quantity === b[i].quantity &&
+        c.duration === b[i].duration &&
+        c.unit_value === b[i].unit_value
+    )
+  );
+}
+
+async function saveComponents(supabase: Client, id: string, components: BundleComponentInput[]) {
+  const { error } = await supabase.rpc("save_service_components", {
+    p_service_id: id,
+    p_components: components.map((c) => ({ ...c })),
+  });
+  return error;
+}
+
+async function loadSaved(supabase: Client, id: string, fallback: string): Promise<ServiceActionResult> {
+  try {
+    const saved = await loadCatalogService(supabase, id).catch(() => loadCatalogService(supabase, id));
+    return saved ? { ok: true, data: saved } : failure(fallback);
+  } catch (error) {
+    return dbFailure("Error loading saved service:", error, fallback);
+  }
 }
 
 export async function getAllServices(): Promise<ServiceWithCategory[]> {
   await requireAdminPermission(AdminPermission.SERVICES_MANAGE);
 
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("services")
-    .select(SERVICE_WITH_CATEGORY_SELECT)
-    .order("created_at", { ascending: true });
-
-  if (error) {
+  try {
+    return await loadCatalogServices(getAdminClient());
+  } catch (error) {
     console.error("Error fetching all services:", error);
     return [];
   }
-
-  return (data as ServiceWithCategory[]) || [];
 }
 
+/**
+ * Public, uncached read for checkout: `price` is the price in effect now.
+ * Inactive services are hidden; admins read them through getAllServices.
+ */
 export async function getServiceById(id: string): Promise<ServiceWithCategory | null> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("services")
-    .select(SERVICE_WITH_CATEGORY_SELECT)
-    .eq("id", id)
-    .maybeSingle();
-
-  if (error) {
+  try {
+    return await loadCatalogService(getAdminClient(), id, { activeOnly: true });
+  } catch (error) {
     console.error("Error fetching service:", error);
     return null;
   }
-
-  return data;
 }
 
-export async function createService(service: ServiceInsert): Promise<ServiceWithCategory | null> {
+export async function createService(service: ServiceInput): Promise<ServiceActionResult> {
   const access = await requireAdminPermission(AdminPermission.SERVICES_CREATE);
-  assertServiceImageConfigured(service.image_url);
+  const parsed = validateServiceInput(service);
+  if (!parsed.ok) return parsed;
+  const { components = [], ...fields } = parsed.data;
+  if (!hasServiceImage(fields.image_url)) return failure(MISSING_IMAGE);
 
-  const { data, error } = await getAdminClient()
+  const fallback = "Gagal membuat layanan.";
+  const supabase = getAdminClient();
+  try {
+    const problem = await findBundleProblem(supabase, null, components);
+    if (problem) return failure(problem);
+  } catch (error) {
+    return dbFailure("Error checking bundle contents:", error, CATALOG_ERRORS.invalidBundle);
+  }
+
+  // `price` is required by the insert type; the database derives it from base_price.
+  const { data, error } = await supabase
     .from("services")
-    .insert(service)
-    .select(SERVICE_WITH_CATEGORY_SELECT)
+    .insert({ ...fields, price: fields.base_price })
+    .select("id, name")
     .single();
 
-  if (error) {
-    console.error("Error creating service:", error);
-    return null;
+  if (error) return dbFailure("Error creating service:", error, fallback);
+
+  if (components.length > 0) {
+    const componentError = await saveComponents(supabase, data.id, components);
+    if (componentError) {
+      // Never leave a bundle on sale as a single treatment.
+      const { error: cleanupError } = await supabase.from("services").delete().eq("id", data.id);
+      if (cleanupError) {
+        console.error("Error removing incomplete service:", cleanupError);
+        await supabase.from("services").update({ is_active: false }).eq("id", data.id);
+        revalidateCatalog();
+      }
+      return dbFailure("Error saving bundle contents:", componentError, CATALOG_ERRORS.invalidBundle);
+    }
   }
 
   logAdminAudit(access, {
     action: "service.create",
     target: data.id,
-    details: { name: data.name },
+    details: { name: data.name, basePrice: fields.base_price },
   });
 
-  revalidateServiceCatalogData();
-  return data as ServiceWithCategory;
+  revalidateCatalog();
+  return loadSaved(supabase, data.id, "Layanan tersimpan, tetapi gagal dimuat ulang. Muat ulang halaman.");
 }
 
 export async function updateService(
   id: string,
-  updates: ServiceUpdate
-): Promise<ServiceWithCategory | null> {
+  updates: ServiceUpdateInput
+): Promise<ServiceActionResult> {
   const access = await requireAdminPermission(AdminPermission.SERVICES_MANAGE);
+  const parsed = validateServiceUpdate(updates);
+  if (!parsed.ok) return parsed;
+  const { components, ...fields } = parsed.data;
 
+  const fallback = "Gagal memperbarui layanan.";
   const supabase = getAdminClient();
-  const existingImageUrl = await getExistingServiceImageUrl(supabase, id);
-  await requireServiceImageMutationPermissionIfNeeded(existingImageUrl, updates);
+  let existing: CatalogService | null;
+  try {
+    existing = await loadCatalogService(supabase, id);
+  } catch (error) {
+    return dbFailure("Error fetching existing service:", error, fallback);
+  }
+  if (!existing) return failure(CATALOG_ERRORS.serviceNotFound);
 
-  const nextImageUrl = "image_url" in updates ? updates.image_url : existingImageUrl;
-  assertServiceImageConfigured(nextImageUrl);
+  const nextImageUrl = "image_url" in fields ? fields.image_url ?? null : existing.image_url;
+  if (nextImageUrl !== (existing.image_url ?? null)) {
+    await requireAdminPermission(AdminPermission.SERVICE_IMAGES_MANAGE);
+  }
+  if (!hasServiceImage(nextImageUrl)) return failure(MISSING_IMAGE);
 
-  const { data, error } = await supabase
-    .from("services")
-    .update(updates)
-    .eq("id", id)
-    .select(SERVICE_WITH_CATEGORY_SELECT)
-    .single();
+  const basePrice = fields.base_price ?? existing.base_price;
+  const listPrice = fields.list_price !== undefined ? fields.list_price : existing.list_price;
+  if (basePrice !== existing.base_price || listPrice !== existing.list_price) {
+    const problem = checkListPrice(basePrice, listPrice);
+    if (problem) return failure(problem);
+  }
 
-  if (error) {
-    console.error("Error updating service:", error);
-    return null;
+  const nextComponents =
+    components && !sameComponents(components, existing.components) ? components : null;
+  if (nextComponents) {
+    try {
+      const problem = await findBundleProblem(supabase, id, nextComponents);
+      if (problem) return failure(problem);
+    } catch (error) {
+      return dbFailure("Error checking bundle contents:", error, CATALOG_ERRORS.invalidBundle);
+    }
+  }
+
+  const keys = Object.keys(fields) as (keyof typeof fields)[];
+  if (keys.length > 0) {
+    const { error } = await supabase.from("services").update(fields).eq("id", id);
+    if (error) return dbFailure("Error updating service:", error, fallback);
+  }
+
+  if (nextComponents) {
+    const componentError = await saveComponents(supabase, id, nextComponents);
+    if (componentError) {
+      if (keys.length > 0) {
+        const previous = existing;
+        const rollback = Object.fromEntries(keys.map((key) => [key, previous[key]])) as ServiceUpdate;
+        const { error: rollbackError } = await supabase.from("services").update(rollback).eq("id", id);
+        if (rollbackError) {
+          console.error("Error restoring service after failed bundle save:", rollbackError);
+          revalidateCatalog();
+        }
+      }
+      return dbFailure("Error saving bundle contents:", componentError, CATALOG_ERRORS.invalidBundle);
+    }
   }
 
   logAdminAudit(access, {
     action: "service.update",
-    target: data.id,
-    details: { name: data.name },
+    target: id,
+    details: { name: fields.name ?? existing.name, basePrice },
   });
 
-  revalidateServiceCatalogData();
-  return data as ServiceWithCategory;
+  revalidateCatalog();
+  return loadSaved(supabase, id, "Layanan tersimpan, tetapi gagal dimuat ulang. Muat ulang halaman.");
 }
 
 export async function setServiceActiveState(
   id: string,
   isActive: boolean
-): Promise<ServiceWithCategory | null> {
+): Promise<ServiceActionResult> {
   const access = await requireAdminPermission(AdminPermission.SERVICES_MANAGE);
+  const fallback = "Gagal mengubah status layanan.";
+  if (typeof isActive !== "boolean") return failure(fallback);
 
   const supabase = getAdminClient();
   const { data, error } = await supabase
     .from("services")
     .update({ is_active: isActive })
     .eq("id", id)
-    .select(SERVICE_WITH_CATEGORY_SELECT)
+    .select("id, name")
     .single();
 
-  if (error) {
-    console.error("Error updating service active state:", error);
-    return null;
-  }
+  if (error) return dbFailure("Error updating service active state:", error, fallback);
 
   logAdminAudit(access, {
     action: isActive ? "service.activate" : "service.deactivate",
@@ -179,6 +280,57 @@ export async function setServiceActiveState(
     details: { name: data.name },
   });
 
-  revalidateServiceCatalogData();
-  return data as ServiceWithCategory;
+  revalidateCatalog();
+  return loadSaved(supabase, id, fallback);
+}
+
+export async function getServiceLocations(): Promise<ServiceLocation[]> {
+  await requireAdminPermission(AdminPermission.SERVICES_MANAGE);
+
+  const { data, error } = await getAdminClient()
+    .from("service_locations")
+    .select(LOCATION_SELECT)
+    .order("sort_order", { ascending: true })
+    .order("name", { ascending: true });
+
+  if (error) {
+    console.error("Error fetching service locations:", error);
+    return [];
+  }
+  return data ?? [];
+}
+
+export async function createServiceLocation(name: string): Promise<CatalogResult<ServiceLocation>> {
+  const access = await requireAdminPermission(AdminPermission.SERVICES_MANAGE);
+  const parsed = validateLocationName(name);
+  if (!parsed.ok) return parsed;
+
+  const fallback = "Gagal menambahkan lokasi.";
+  const supabase = getAdminClient();
+  const { data: existing, error: readError } = await supabase
+    .from("service_locations")
+    .select(LOCATION_SELECT);
+  if (readError) return dbFailure("Error fetching service locations:", readError, fallback);
+
+  const locations = existing ?? [];
+  if (locations.some((l) => l.name.trim().toLowerCase() === parsed.data.toLowerCase())) {
+    return failure("Nama lokasi sudah digunakan.");
+  }
+
+  const { data, error } = await supabase
+    .from("service_locations")
+    .insert({
+      name: parsed.data,
+      sort_order: Math.max(0, ...locations.map((l) => l.sort_order)) + 1,
+    })
+    .select(LOCATION_SELECT)
+    .single();
+  if (error) return dbFailure("Error creating service location:", error, fallback);
+
+  logAdminAudit(access, {
+    action: "service_location.create",
+    target: data.id,
+    details: { name: data.name },
+  });
+  return { ok: true, data };
 }

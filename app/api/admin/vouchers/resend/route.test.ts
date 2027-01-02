@@ -115,6 +115,7 @@ describe("POST /api/admin/vouchers/resend", () => {
     ["cooldown", 429],
     ["rate_limited", 429],
     ["redeemed", 409],
+    ["voided", 409],
     ["not_found", 404],
     ["provider_error", 502],
     ["network", 504],

@@ -5,8 +5,6 @@ const {
   findOrderByScalevReferencesMock,
   getOrderForStatusByIdMock,
   transitionOrderPaymentStateMock,
-  markDiscountRedemptionSucceededMock,
-  markDiscountRedemptionVoidMock,
   createScalevWebhookEventMock,
   updateScalevWebhookEventMock,
   createVoucherOnPaymentSuccessMock,
@@ -16,8 +14,6 @@ const {
   findOrderByScalevReferencesMock: vi.fn(),
   getOrderForStatusByIdMock: vi.fn(),
   transitionOrderPaymentStateMock: vi.fn(),
-  markDiscountRedemptionSucceededMock: vi.fn(),
-  markDiscountRedemptionVoidMock: vi.fn(),
   createScalevWebhookEventMock: vi.fn(),
   updateScalevWebhookEventMock: vi.fn(),
   createVoucherOnPaymentSuccessMock: vi.fn(),
@@ -58,11 +54,6 @@ vi.mock("@/lib/scalev/webhook-events", () => ({
   updateScalevWebhookEvent: updateScalevWebhookEventMock,
 }));
 
-vi.mock("@/lib/discounts/service", () => ({
-  markDiscountRedemptionSucceeded: markDiscountRedemptionSucceededMock,
-  markDiscountRedemptionVoid: markDiscountRedemptionVoidMock,
-}));
-
 vi.mock("@/lib/payment/voucher-service", () => ({
   createVoucherOnPaymentSuccess: createVoucherOnPaymentSuccessMock,
 }));
@@ -92,8 +83,6 @@ describe("POST /api/scalev/webhook", () => {
         stateVersion: 1,
       })
     );
-    markDiscountRedemptionSucceededMock.mockResolvedValue(true);
-    markDiscountRedemptionVoidMock.mockResolvedValue(true);
     createVoucherOnPaymentSuccessMock.mockResolvedValue({ success: true, voucherCount: 1 });
     findOrderByScalevReferencesMock.mockResolvedValue({
       id: "order-1",
@@ -201,7 +190,6 @@ describe("POST /api/scalev/webhook", () => {
         payment_status: "COMPLETED",
       })
     );
-    expect(markDiscountRedemptionSucceededMock).toHaveBeenCalledWith("order-1");
     expect(sendMetaPurchaseEventMock).toHaveBeenCalledTimes(1);
     expect(sendMetaPurchaseEventMock).toHaveBeenCalledWith(
       expect.objectContaining({ id: "order-1", payment_status: "COMPLETED" })
@@ -243,7 +231,7 @@ describe("POST /api/scalev/webhook", () => {
     );
   });
 
-  test("voids pending discount redemption when payment fails", async () => {
+  test("records a failed payment without delivering", async () => {
     const { POST } = await import("@/app/api/scalev/webhook/route");
     const payload = JSON.stringify({
       event: "order.payment_status_changed",
@@ -273,7 +261,6 @@ describe("POST /api/scalev/webhook", () => {
         targetStatus: "FAILED",
       })
     );
-    expect(markDiscountRedemptionVoidMock).toHaveBeenCalledWith("order-1");
     expect(createVoucherOnPaymentSuccessMock).not.toHaveBeenCalled();
   });
 
@@ -309,13 +296,11 @@ describe("POST /api/scalev/webhook", () => {
         status: "ok",
         message: expectedMessage,
       });
-      expect(markDiscountRedemptionSucceededMock).not.toHaveBeenCalled();
-      expect(markDiscountRedemptionVoidMock).not.toHaveBeenCalled();
       expect(createVoucherOnPaymentSuccessMock).not.toHaveBeenCalled();
     }
   );
 
-  test("asks Scalev to retry when discount redemption sync fails on completion", async () => {
+  test("completes and delivers a late payment on an expired order", async () => {
     const { POST } = await import("@/app/api/scalev/webhook/route");
     const payload = JSON.stringify({
       event: "order.payment_status_changed",
@@ -328,48 +313,20 @@ describe("POST /api/scalev/webhook", () => {
       },
     });
 
-    markDiscountRedemptionSucceededMock.mockResolvedValue(false);
-
-    const response = await POST(
-      new Request("http://localhost/api/scalev/webhook", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Scalev-Hmac-Sha256": signPayload(payload),
-        },
-        body: payload,
-      }) as never
-    );
-
-    expect(response.status).toBe(503);
-    await expect(response.json()).resolves.toEqual({
-      status: "error",
-      message: "Failed to synchronize discount redemption",
+    findOrderByScalevReferencesMock.mockResolvedValue({
+      ...(await findOrderByScalevReferencesMock()),
+      payment_status: "FAILED",
+      expired_at: "2026-09-13T00:00:00.000Z",
+      discount_code: "HEMAT10",
     });
-    expect(createVoucherOnPaymentSuccessMock).not.toHaveBeenCalled();
-    expect(sendMetaPurchaseEventMock).not.toHaveBeenCalled();
-    expect(updateScalevWebhookEventMock).toHaveBeenCalledWith(
-      "event-1",
-      expect.objectContaining({
-        processing_status: "failed",
-        processing_message: "Failed to synchronize discount redemption",
-      })
-    );
-  });
-
-  test("acknowledges webhook when voiding discount redemption fails", async () => {
-    const { POST } = await import("@/app/api/scalev/webhook/route");
-    const payload = JSON.stringify({
-      event: "order.payment_status_changed",
-      data: {
-        id: 99,
-        pg_reference_id: "pg-1",
-        payment_status: "expired",
-        payment_method: "qris",
-      },
+    transitionOrderPaymentStateMock.mockResolvedValue({
+      accepted: true,
+      changed: true,
+      reason: "applied",
+      previousStatus: "FAILED",
+      currentStatus: "COMPLETED",
+      stateVersion: 3,
     });
-
-    markDiscountRedemptionVoidMock.mockResolvedValue(false);
 
     const response = await POST(
       new Request("http://localhost/api/scalev/webhook", {
@@ -383,17 +340,12 @@ describe("POST /api/scalev/webhook", () => {
     );
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({
-      status: "ok",
-      message: "Failed to void discount redemption",
-    });
-    expect(createVoucherOnPaymentSuccessMock).not.toHaveBeenCalled();
-    expect(updateScalevWebhookEventMock).toHaveBeenCalledWith(
-      "event-1",
-      expect.objectContaining({
-        processing_status: "failed",
-        processing_message: "Failed to void discount redemption",
-      })
+    await expect(response.json()).resolves.toEqual({ status: "ok", message: "Webhook processed" });
+    expect(transitionOrderPaymentStateMock).toHaveBeenCalledWith(
+      expect.objectContaining({ orderId: "order-1", targetStatus: "COMPLETED" })
+    );
+    expect(createVoucherOnPaymentSuccessMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "order-1", payment_status: "COMPLETED" })
     );
   });
 
@@ -454,8 +406,6 @@ describe("POST /api/scalev/webhook", () => {
           processing_message: `Payment state update rejected: ${reason}`,
         })
       );
-      expect(markDiscountRedemptionSucceededMock).not.toHaveBeenCalled();
-      expect(markDiscountRedemptionVoidMock).not.toHaveBeenCalled();
       expect(createVoucherOnPaymentSuccessMock).not.toHaveBeenCalled();
     }
   );
@@ -541,7 +491,6 @@ describe("POST /api/scalev/webhook", () => {
         message: "Payment verification rejected",
       });
       expect(transitionOrderPaymentStateMock).not.toHaveBeenCalled();
-      expect(markDiscountRedemptionSucceededMock).not.toHaveBeenCalled();
       expect(createVoucherOnPaymentSuccessMock).not.toHaveBeenCalled();
       expect(updateScalevWebhookEventMock).toHaveBeenCalledWith(
         "event-1",

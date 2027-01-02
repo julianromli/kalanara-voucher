@@ -21,7 +21,7 @@ import type {
   ScalevLegacyCheckoutRequest,
 } from "@/lib/scalev/types";
 
-type PaymentFields = "discountCode" | "paymentMethod" | "subPaymentMethod";
+type PaymentFields = "expectedSubtotal" | "discountCode" | "paymentMethod" | "subPaymentMethod";
 
 /** A checkout request without the discount and payment fields this hook adds. */
 export type CheckoutRequestBody =
@@ -102,6 +102,7 @@ export function useCheckoutSubmit({
 
     const paymentFields = {
       discountCode: discount.appliedDiscount?.code,
+      expectedSubtotal: summarySubtotal,
       paymentMethod: isComplimentary
         ? undefined
         : (payment.paymentMethod ?? undefined),
@@ -126,6 +127,11 @@ export function useCheckoutSubmit({
       console.error(`${errorLabel}:`, error);
       if (error instanceof CheckoutRequestError && error.rejectedEmail) {
         onRejectedEmail?.(error.rejectedEmail, error.message);
+      }
+      if (error instanceof CheckoutRequestError && error.errorCode === "PRICE_CHANGED") {
+        // Reload current prices; a discount quote for the old price is stale.
+        discount.removeDiscount();
+        router.refresh();
       }
       showToast(
         error instanceof Error

@@ -14,6 +14,10 @@ vi.mock("@/lib/supabase/admin", () => ({
           checks.push([column, value]);
           return chain;
         },
+        async order() {
+          if (db.fail === table) return { data: null, error: { code: "XX000" } };
+          return { data: (db.tables[table] ?? []).filter((item) => checks.every(([k, v]) => item[k] === v)), error: null };
+        },
         async maybeSingle() {
           if (db.fail === table) return { data: null, error: { code: "XX000" } };
           const row = (db.tables[table] ?? []).find((item) => checks.every(([k, v]) => item[k] === v));
@@ -49,17 +53,23 @@ async function price(code: unknown = CODE, keyId = "panel-live", secret = SECRET
   );
   return { status: response.status, body: (await response.json()) as { ok: boolean; code?: string; data?: Record<string, unknown> } };
 }
-const voucher = (over: Record<string, unknown>) => [
-  { code: CODE, amount: 280000, source_order_id: null, source_order_item_id: null, ...over },
+const voucher = (over: Record<string, unknown> = {}) => [
+  { id: "v1", code: CODE, list_amount: 280000, paid_amount: 252000, ...over },
 ];
+const session = (over: Record<string, unknown> = {}) => ({
+  id: "s1", voucher_id: "v1", position: 1, treatment_name: "Hot Stone", duration: 90,
+  list_amount: 180000, paid_amount: 162000, redeemed_at: "2026-12-31T09:00:00Z", ...over,
+});
 
 beforeEach(() => {
   vi.resetModules();
   db.fail = "";
   db.tables = {
-    vouchers: voucher({ source_order_item_id: "i1" }),
-    order_items: [{ id: "i1", final_unit_price: 252000 }],
-    orders: [{ id: "o1", subtotal_amount: 280000, discount_amount: 28000, total_amount: 252000 }],
+    voucher_overview: voucher(),
+    voucher_sessions: [
+      session(),
+      session({ id: "s2", position: 2, treatment_name: "Facial", duration: 60, list_amount: 100000, paid_amount: 90000, redeemed_at: null }),
+    ],
   };
   vi.stubEnv(
     "PANEL_API_KEYS",
@@ -73,21 +83,24 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("POST /api/panel/vouchers/price", () => {
-  test("price after discount comes from the order item", async () => {
+  test("returns the voucher price and the price of each session", async () => {
     expect((await price(" ksp-2026-abcd1234 ")).body).toEqual({
       ok: true,
-      data: { code: CODE, listAmount: 280000, paidAmount: 252000 },
+      data: {
+        code: CODE,
+        listAmount: 280000,
+        paidAmount: 252000,
+        sessions: [
+          { sessionId: "s1", position: 1, sessionName: "Hot Stone", duration: 90, listAmount: 180000, paidAmount: 162000, redeemed: true },
+          { sessionId: "s2", position: 2, sessionName: "Facial", duration: 60, listAmount: 100000, paidAmount: 90000, redeemed: false },
+        ],
+      },
     });
   });
-  test("older single-voucher order: subtotal minus discount", async () => {
-    db.tables.vouchers = voucher({ source_order_id: "o1" });
-    expect((await price()).body.data?.paidAmount).toBe(252000);
-    db.tables.orders = [{ id: "o1", subtotal_amount: 0, discount_amount: 0, total_amount: 250000 }];
-    expect((await price()).body.data?.paidAmount).toBe(250000);
-  });
   test("no linked order: null, not a guess", async () => {
-    db.tables.vouchers = voucher({});
-    expect((await price()).body.data).toMatchObject({ listAmount: 280000, paidAmount: null });
+    db.tables.voucher_overview = voucher({ paid_amount: null });
+    db.tables.voucher_sessions = [session({ paid_amount: null })];
+    expect((await price()).body.data).toMatchObject({ listAmount: 280000, paidAmount: null, sessions: [{ paidAmount: null }] });
   });
   test("a staging key may read", async () => {
     expect((await price(CODE, "panel-staging")).status).toBe(200);
@@ -96,7 +109,7 @@ describe("POST /api/panel/vouchers/price", () => {
     expect((await price(CODE, "panel-live", "wrong")).status).toBe(401);
     expect((await price("KSP")).status).toBe(400);
     expect((await price("KSP-2026-ZZZZZZZZ")).body.code).toBe("voucher_not_found");
-    db.fail = "order_items";
+    db.fail = "voucher_sessions";
     expect((await price()).status).toBe(500);
   });
 });

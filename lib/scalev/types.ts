@@ -67,6 +67,8 @@ interface ScalevCheckoutBaseRequest {
   customerEmail: string;
   customerPhone: string;
   discountCode?: string;
+  /** Subtotal the customer saw. Checkout stops when the price differs. */
+  expectedSubtotal?: number;
   paymentMethod?: ScalevPaymentMethod;
   subPaymentMethod?: ScalevVABankCode;
   /** Cloudflare Turnstile token; read and removed by the create-payment route. */
@@ -105,6 +107,7 @@ export type ScalevCreatePaymentErrorCode =
   | "EMAIL_DOMAIN_UNDELIVERABLE"
   | "BOT_CHECK_FAILED"
   | "SERVICE_UNAVAILABLE"
+  | "PRICE_CHANGED"
   | "PAYMENT_METHOD_UNAVAILABLE"
   | "DISCOUNT_CODE_INVALID"
   | "DISCOUNT_PAYABLE_AMOUNT_UNSUPPORTED"
@@ -151,44 +154,6 @@ export interface DiscountCodePreviewResponse {
   success: boolean;
   pricing?: CheckoutDiscountSummary;
   error?: string;
-}
-
-export interface ScalevPendingOrderData {
-  service_id?: string | null;
-  customer_email: string;
-  customer_name: string;
-  customer_phone: string;
-  recipient_name?: string | null;
-  recipient_email?: string | null;
-  recipient_phone?: string | null;
-  sender_message?: string | null;
-  delivery_method?: DeliveryMethod | null;
-  send_to?: SendTo | null;
-  subtotal_amount: number;
-  discount_code_id?: string | null;
-  discount_code?: string | null;
-  discount_type_snapshot?: CheckoutDiscountType | null;
-  discount_value_snapshot?: number | null;
-  discount_amount?: number;
-  total_amount: number;
-  payment_method?: ScalevPaymentMethod;
-  sub_payment_method?: ScalevVABankCode;
-}
-
-export interface ScalevPendingOrderItemData {
-  order_id: string;
-  service_id: string;
-  original_unit_price: number;
-  discount_amount: number;
-  final_unit_price: number;
-  unit_price: number;
-  recipient_name: string;
-  recipient_email?: string | null;
-  recipient_phone?: string | null;
-  sender_message?: string | null;
-  delivery_method: DeliveryMethod;
-  send_to: SendTo;
-  sort_order: number;
 }
 
 export interface ScalevPaymentOption {

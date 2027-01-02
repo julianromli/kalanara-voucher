@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -12,37 +13,28 @@ import {
   hasServiceImage,
 } from "@/lib/utils/serviceImages";
 import {
+  describeService,
   displayServiceName,
-  splitServiceDescription,
+  formatBundleLine,
+  isBundleService,
+  serviceCountdownEnd,
+  type BundleLine,
+  type Savings,
+  type ServiceDisplay,
 } from "@/lib/utils/serviceDisplay";
 import type { ServicesCopy } from "@/lib/landingCopy";
 import { getBundleCopy } from "@/lib/seasonalPromoCopy";
+import { cn } from "@/lib/utils";
 
 interface ServicesSectionProps {
   services: Service[];
   copy: ServicesCopy;
-  /** Promo end time; when set, the bundle block and every card count down. */
+  /** Site-wide promo end time. A card with its own promotion counts down to that. */
   promoEndAt?: string | null;
 }
 
 function hasOwnPhoto(image: string) {
   return hasServiceImage(image) && image.trim() !== getDefaultServiceImageUrl();
-}
-
-const BUNDLE_CATEGORY = /bundle/i;
-
-/** Bundles are the packages filed under the admin's "Bundle Package" category. */
-export function isBundleService(service: Service): boolean {
-  const category = service.category;
-  if (!category) {
-    return false;
-  }
-  return BUNDLE_CATEGORY.test(category.slug) || BUNDLE_CATEGORY.test(category.name);
-}
-
-interface Savings {
-  amount: number;
-  percent: number;
 }
 
 /** A bundle offered inside one envelope of the landing surprise. */
@@ -52,6 +44,9 @@ export interface SurpriseGift {
   body: string;
   listPrice: number;
   savings: Savings;
+  promotionName?: string | null;
+  sessionCount?: number | null;
+  contents?: BundleLine[];
 }
 
 const SURPRISE_GIFT_COUNT = 3;
@@ -69,33 +64,21 @@ export function pickSurpriseGifts(services: Service[]): SurpriseGift[] {
   return services
     .filter(isBundleService)
     .map(priceService)
-    .flatMap(({ service, listPrice, body, savings }) =>
+    .flatMap(({ service, listPrice, body, savings, promotionName, sessionCount, contents }) =>
       listPrice && savings
-        ? [{ service, name: giftName(service), body, listPrice, savings }]
+        ? [{ service, name: giftName(service), body, listPrice, savings, promotionName, sessionCount, contents }]
         : []
     )
     .sort((a, b) => a.service.price - b.service.price)
     .slice(0, SURPRISE_GIFT_COUNT);
 }
 
-/** A service with its description parsed once: list price, body text, savings. */
-interface PricedService {
+interface PricedService extends ServiceDisplay {
   service: Service;
-  listPrice: number | null;
-  body: string;
-  savings: Savings | null;
 }
 
 function priceService(service: Service): PricedService {
-  const { listPrice, body } = splitServiceDescription(service.description, service.price);
-  // What the buyer saves against the "Harga normal" line, if there is one.
-  const savings = listPrice
-    ? {
-        amount: listPrice - service.price,
-        percent: Math.round(((listPrice - service.price) / listPrice) * 100),
-      }
-    : null;
-  return { service, listPrice, body, savings };
+  return { service, ...describeService(service) };
 }
 
 export function ServicesSection({ services, copy, promoEndAt }: ServicesSectionProps) {
@@ -180,10 +163,10 @@ interface ItemProps {
 }
 
 function ServiceItem({ item, promoEndAt }: ItemProps) {
-  const { service, listPrice, body, savings } = item;
+  const { service, listPrice, body, savings, meta, promotionName } = item;
   const name = displayServiceName(service.name, service.duration);
-  const categoryName = service.category?.name?.trim();
   const detailHref = `/voucher/${service.id}`;
+  const countdownEnd = serviceCountdownEnd(service, promoEndAt);
 
   return (
     <li className="flex flex-col">
@@ -220,14 +203,14 @@ function ServiceItem({ item, promoEndAt }: ItemProps) {
 
       <div className="flex flex-1 flex-col pt-4">
         <p className="flex flex-wrap items-center gap-x-2 text-sm text-foreground/65">
-          {categoryName ? (
-            <>
-              <span className="min-w-0 truncate" title={categoryName}>
-                {categoryName}
+          {meta.map((label) => (
+            <Fragment key={label}>
+              <span className="min-w-0 truncate" title={label}>
+                {label}
               </span>
               <span aria-hidden="true">·</span>
-            </>
-          ) : null}
+            </Fragment>
+          ))}
           <span className="whitespace-nowrap tabular-nums">
             {service.duration} menit
           </span>
@@ -242,6 +225,7 @@ function ServiceItem({ item, promoEndAt }: ItemProps) {
         ) : null}
 
         <div className="mt-auto pt-5">
+          {promotionName ? <PromotionLabel name={promotionName} className="mb-2" /> : null}
           <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <p className="flex min-w-0 items-baseline gap-2">
               <span className="text-lg font-medium tabular-nums text-foreground">
@@ -268,8 +252,8 @@ function ServiceItem({ item, promoEndAt }: ItemProps) {
               <HugeiconsIcon icon={ArrowRight01Icon} size={16} aria-hidden />
             </Link>
           </div>
-          {promoEndAt ? (
-            <PromoCountdown endAt={promoEndAt} variant="card" className="mb-3" />
+          {countdownEnd ? (
+            <PromoCountdown endAt={countdownEnd} variant="card" className="mb-3" />
           ) : null}
           <AddToCartButton service={service} layout="card" />
         </div>
@@ -289,10 +273,25 @@ function SavingsBadge({ savings }: { savings: Savings }) {
   );
 }
 
+function PromotionLabel({ name, className }: { name: string; className?: string }) {
+  return (
+    <p
+      className={cn(
+        "w-fit max-w-full rounded-md border border-primary/30 px-2 py-0.5 text-xs font-semibold text-primary break-words",
+        className
+      )}
+    >
+      {name}
+    </p>
+  );
+}
+
 function BundleItem({ item, promoEndAt }: ItemProps) {
-  const { service, listPrice, body, savings } = item;
+  const { service, listPrice, body, savings, promotionName, sessionCount, contents } = item;
   const name = displayServiceName(service.name, service.duration);
   const detailHref = `/voucher/${service.id}`;
+  const countdownEnd = serviceCountdownEnd(service, promoEndAt);
+  const location = service.location?.trim();
 
   return (
     <li className="flex flex-col overflow-hidden rounded-xl bg-background text-foreground">
@@ -314,19 +313,41 @@ function BundleItem({ item, promoEndAt }: ItemProps) {
       ) : null}
 
       <div className="flex flex-1 flex-col p-5 sm:p-6">
-        {savings ? (
-          <p className="inline-flex w-fit items-baseline gap-2 rounded-lg bg-primary/10 px-3 py-1.5 text-primary">
-            <span className="text-base font-semibold tabular-nums">
-              Hemat {formatCurrency(savings.amount)}
-            </span>
-            <span className="text-sm font-medium tabular-nums">
-              ({savings.percent}%)
-            </span>
-          </p>
+        {savings || promotionName ? (
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            {savings ? (
+              <p className="inline-flex w-fit items-baseline gap-2 rounded-lg bg-primary/10 px-3 py-1.5 text-primary">
+                <span className="text-base font-semibold tabular-nums">
+                  Hemat {formatCurrency(savings.amount)}
+                </span>
+                <span className="text-sm font-medium tabular-nums">
+                  ({savings.percent}%)
+                </span>
+              </p>
+            ) : null}
+            {promotionName ? <PromotionLabel name={promotionName} /> : null}
+          </div>
         ) : null}
-        <h3 className="mt-3 text-xl font-semibold leading-snug tracking-[-0.01em] text-balance break-words">
+        <h3 className="text-xl font-semibold leading-snug tracking-[-0.01em] text-balance break-words">
           {name}
         </h3>
+        {sessionCount || location ? (
+          <p className="mt-1.5 text-sm font-medium text-foreground/70">
+            {[sessionCount ? `${sessionCount} sesi` : null, location].filter(Boolean).join(" · ")}
+          </p>
+        ) : null}
+        {contents.length > 0 ? (
+          <ul aria-label={`Isi paket ${name}`} className="mt-3 space-y-1.5 text-sm">
+            {contents.map((line) => (
+              <li key={`${line.name}-${line.duration}`} className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 break-words">{formatBundleLine(line)}</span>
+                {line.duration ? (
+                  <span className="shrink-0 tabular-nums text-foreground/60">{line.duration} menit</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {body ? (
           <p className="mt-2 line-clamp-3 text-sm leading-[1.55] text-foreground/70 text-pretty break-words">
             {body}
@@ -355,8 +376,8 @@ function BundleItem({ item, promoEndAt }: ItemProps) {
               <HugeiconsIcon icon={ArrowRight01Icon} size={16} aria-hidden />
             </Link>
           </div>
-          {promoEndAt ? (
-            <PromoCountdown endAt={promoEndAt} variant="card" className="mb-3" />
+          {countdownEnd ? (
+            <PromoCountdown endAt={countdownEnd} variant="card" className="mb-3" />
           ) : null}
           <AddToCartButton service={service} layout="card" />
         </div>

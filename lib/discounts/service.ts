@@ -1,12 +1,11 @@
 import "server-only";
 
 import { canonicalEmailAddress } from "@/lib/email-address";
-import { normalizeIndonesianPhone } from "@/lib/phone";
+import { customerPhoneKey, normalizeIndonesianPhone } from "@/lib/phone";
 import { getAdminClient } from "@/lib/supabase/admin";
 import type {
   DiscountCode,
   DiscountCodeInsert,
-  DiscountCodeRedemptionUpdate,
   DiscountCodeUpdate,
 } from "@/lib/database.types";
 
@@ -28,6 +27,12 @@ export type DiscountValidationReason =
   | "EXPIRED"
   | "GLOBAL_LIMIT_REACHED"
   | "CUSTOMER_LIMIT_REACHED";
+
+const DISCOUNT_CODE_COLUMNS =
+  "id, code, is_active, discount_type, discount_value, starts_at, ends_at, max_total_uses, max_uses_per_customer, created_at, updated_at";
+
+type DiscountCodeRecord = Omit<DiscountCode, "normalized_code">;
+
 
 const LIMIT_ENFORCING_REDEMPTION_STATUSES = ["PENDING", "SUCCEEDED"] as const;
 
@@ -67,60 +72,18 @@ export interface DiscountCodeWithStats extends DiscountCode {
   successful_redemption_count: number;
 }
 
-interface DiscountRedemptionStatusRow {
-  status: string;
-}
-
 interface DiscountRedemptionLimitRow {
+  customer_id: string;
   customer_email_normalized: string;
   customer_phone_normalized: string;
 }
 
-interface ReserveDiscountRedemptionRpcRow {
-  success: boolean;
-  reason: string | null;
-  message: string | null;
-  redemption_id: string | null;
-}
-
-interface PendingDiscountRedemptionInput {
-  discountCodeId: string;
-  orderId: string;
-  customerEmail: string;
-  customerPhone: string;
-  subtotalAmount: number;
-  discountAmount: number;
-  totalAmount: number;
-}
-
-export type PendingDiscountRedemptionResult =
-  | {
-      success: true;
-      redemptionId: string;
-    }
-  | {
-      success: false;
-      reason: DiscountValidationReason;
-      message: string;
-    };
-
-type NormalizedDiscountCode = Omit<DiscountCode, "discount_type"> & {
+type NormalizedDiscountCode = Omit<DiscountCodeRecord, "discount_type"> & {
   discount_type: DiscountType;
 };
 
 function isDiscountType(value: string): value is DiscountType {
   return DISCOUNT_TYPES.includes(value as DiscountType);
-}
-
-function isDiscountValidationReason(value: string): value is DiscountValidationReason {
-  return (
-    value === "INVALID" ||
-    value === "INACTIVE" ||
-    value === "NOT_STARTED" ||
-    value === "EXPIRED" ||
-    value === "GLOBAL_LIMIT_REACHED" ||
-    value === "CUSTOMER_LIMIT_REACHED"
-  );
 }
 
 function buildInvalidResult(
@@ -153,7 +116,7 @@ function parseDateOrThrow(value: string, fieldLabel: string) {
 }
 
 function normalizeDiscountCodeRecord(
-  record: DiscountCode | null
+  record: DiscountCodeRecord | null
 ): NormalizedDiscountCode | null {
   if (!record || !isDiscountType(record.discount_type)) {
     return null;
@@ -192,35 +155,24 @@ export function calculateDiscountAmount(
   return Math.min(normalizedSubtotal, Math.max(0, rawDiscount));
 }
 
-export function allocateDiscountAcrossItems(
-  originalUnitPrices: readonly number[],
-  discountAmount: number
-) {
-  if (originalUnitPrices.length === 0) {
-    return [];
+async function findCustomerIdByPhone(phone: string): Promise<string | null> {
+  const phoneKey = customerPhoneKey(phone);
+  if (!phoneKey) {
+    return null;
   }
 
-  const normalizedPrices = originalUnitPrices.map((value) =>
-    Math.max(0, Math.round(value))
-  );
-  const subtotalAmount = normalizedPrices.reduce((sum, value) => sum + value, 0);
-  const normalizedDiscount = Math.max(0, Math.min(Math.round(discountAmount), subtotalAmount));
+  const { data, error } = await getAdminClient()
+    .from("customers")
+    .select("id")
+    .eq("phone", phoneKey)
+    .maybeSingle();
 
-  if (normalizedDiscount === 0 || subtotalAmount === 0) {
-    return normalizedPrices.map(() => 0);
+  if (error) {
+    console.error("Error loading customer for discount limit:", error);
+    throw new Error("Gagal memeriksa kuota kode diskon.");
   }
 
-  let remaining = normalizedDiscount;
-
-  return normalizedPrices.map((price, index) => {
-    if (index === normalizedPrices.length - 1) {
-      return remaining;
-    }
-
-    const allocated = Math.floor((normalizedDiscount * price) / subtotalAmount);
-    remaining -= allocated;
-    return allocated;
-  });
+  return data?.id ?? null;
 }
 
 export async function validateDiscountForCheckout(input: {
@@ -238,8 +190,8 @@ export async function validateDiscountForCheckout(input: {
   const supabase = getAdminClient();
   const { data, error } = await supabase
     .from("discount_codes")
-    .select("*")
-    .eq("normalized_code", normalizedCode)
+    .select(DISCOUNT_CODE_COLUMNS)
+    .eq("code", normalizedCode)
     .maybeSingle();
 
   if (error) {
@@ -267,7 +219,7 @@ export async function validateDiscountForCheckout(input: {
 
   const { data: successfulRedemptions, error: redemptionsError } = await supabase
     .from("discount_code_redemptions")
-    .select("customer_email_normalized, customer_phone_normalized")
+    .select("customer_id, customer_email_normalized, customer_phone_normalized")
     .eq("discount_code_id", discountCode.id)
     .in("status", [...LIMIT_ENFORCING_REDEMPTION_STATUSES]);
 
@@ -291,8 +243,15 @@ export async function validateDiscountForCheckout(input: {
 
   const normalizedEmail = canonicalEmailAddress(input.customerEmail);
   const normalizedPhone = normalizeIndonesianPhone(input.customerPhone);
+  // Same match as reserve_discount_redemption: the customer behind this
+  // phone, or the same email or phone on the redemption itself.
+  const customerId =
+    discountCode.max_uses_per_customer !== null && redemptionRows.length > 0
+      ? await findCustomerIdByPhone(input.customerPhone)
+      : null;
   const customerUseCount = redemptionRows.filter(
     (row) =>
+      (customerId !== null && row.customer_id === customerId) ||
       row.customer_email_normalized === normalizedEmail ||
       row.customer_phone_normalized === normalizedPhone
   ).length;
@@ -330,132 +289,11 @@ export async function validateDiscountForCheckout(input: {
   };
 }
 
-export async function createPendingDiscountRedemption(
-  input: PendingDiscountRedemptionInput
-): Promise<PendingDiscountRedemptionResult> {
-  const supabase = getAdminClient();
-  const { data, error } = await supabase
-    .rpc("reserve_discount_redemption", {
-      p_discount_code_id: input.discountCodeId,
-      p_order_id: input.orderId,
-      p_customer_email_normalized: canonicalEmailAddress(input.customerEmail),
-      p_customer_phone_normalized: normalizeIndonesianPhone(input.customerPhone),
-      p_subtotal_amount: input.subtotalAmount,
-      p_discount_amount: input.discountAmount,
-      p_final_total_amount: input.totalAmount,
-    })
-    .returns<ReserveDiscountRedemptionRpcRow[]>();
-
-  if (error) {
-    console.error("Error reserving pending discount redemption:", error);
-    throw new Error("Gagal mereservasi kode diskon.");
-  }
-
-  const result = Array.isArray(data) ? data[0] : null;
-  if (!result) {
-    throw new Error("Gagal mereservasi kode diskon.");
-  }
-
-  if (!result.success) {
-    const reason: DiscountValidationReason =
-      result.reason && isDiscountValidationReason(result.reason)
-        ? result.reason
-        : "INVALID";
-    return {
-      success: false,
-      reason,
-      message: result.message || "Kode diskon belum bisa dipakai.",
-    };
-  }
-
-  if (!result.redemption_id) {
-    throw new Error("Gagal mereservasi kode diskon.");
-  }
-
-  return {
-    success: true,
-    redemptionId: result.redemption_id,
-  };
-}
-
-async function getDiscountRedemptionStatus(orderId: string) {
-  const supabase = getAdminClient();
-  const { data, error } = await supabase
-    .from("discount_code_redemptions")
-    .select("status")
-    .eq("order_id", orderId)
-    .maybeSingle();
-
-  if (error) {
-    console.error("Error loading discount redemption status:", error);
-    return null;
-  }
-
-  return (data as DiscountRedemptionStatusRow | null)?.status ?? null;
-}
-
-export async function markDiscountRedemptionSucceeded(orderId: string) {
-  const supabase = getAdminClient();
-  const redeemedAt = new Date().toISOString();
-  const updatePayload: DiscountCodeRedemptionUpdate = {
-    status: "SUCCEEDED",
-    redeemed_at: redeemedAt,
-  };
-  const { data, error } = await supabase
-    .from("discount_code_redemptions")
-    .update(updatePayload)
-    .eq("order_id", orderId)
-    .eq("status", "PENDING")
-    .select("id");
-
-  if (error) {
-    console.error("Error marking discount redemption succeeded:", error);
-    return false;
-  }
-
-  if ((data ?? []).length > 0) {
-    return true;
-  }
-
-  const currentStatus = await getDiscountRedemptionStatus(orderId);
-  return currentStatus === null || currentStatus === "SUCCEEDED";
-}
-
-export async function markDiscountRedemptionVoid(orderId: string) {
-  const supabase = getAdminClient();
-  const updatePayload: DiscountCodeRedemptionUpdate = {
-    status: "VOID",
-    redeemed_at: null,
-  };
-  const { data, error } = await supabase
-    .from("discount_code_redemptions")
-    .update(updatePayload)
-    .eq("order_id", orderId)
-    .eq("status", "PENDING")
-    .select("id");
-
-  if (error) {
-    console.error("Error marking discount redemption void:", error);
-    return false;
-  }
-
-  if ((data ?? []).length > 0) {
-    return true;
-  }
-
-  const currentStatus = await getDiscountRedemptionStatus(orderId);
-  return (
-    currentStatus === null ||
-    currentStatus === "VOID" ||
-    currentStatus === "SUCCEEDED"
-  );
-}
-
 export async function getDiscountCodesWithStats() {
   const supabase = getAdminClient();
   const [{ data: codes, error: codesError }, { data: redemptions, error: redemptionsError }] =
     await Promise.all([
-      supabase.from("discount_codes").select("*").order("created_at", { ascending: false }),
+      supabase.from("discount_codes").select(DISCOUNT_CODE_COLUMNS).order("created_at", { ascending: false }),
       supabase
         .from("discount_code_redemptions")
         .select("discount_code_id")
@@ -482,7 +320,7 @@ export async function getDiscountCodesWithStats() {
     countsByCodeId.set(row.discount_code_id, current + 1);
   });
 
-  return ((codes ?? []) as DiscountCode[]).map((code) => ({
+  return ((codes ?? []) as DiscountCodeRecord[]).map((code) => ({
     ...code,
     successful_redemption_count: countsByCodeId.get(code.id) ?? 0,
   })) satisfies DiscountCodeWithStats[];
@@ -527,7 +365,6 @@ function normalizeDiscountCodeFormInput(input: DiscountCodeFormInput) {
 
   return {
     code: normalizedCode,
-    normalized_code: normalizedCode,
     discount_type: input.discountType,
     discount_value: discountValue,
     is_active: input.isActive,
@@ -556,14 +393,14 @@ export async function createDiscountCodeRecord(input: DiscountCodeFormInput) {
   const { data, error } = await supabase
     .from("discount_codes")
     .insert(payload)
-    .select()
+    .select(DISCOUNT_CODE_COLUMNS)
     .single();
 
   if (error) {
     throw new Error(toFriendlyDiscountWriteError(error));
   }
 
-  return data as DiscountCode;
+  return data as DiscountCodeRecord;
 }
 
 export async function updateDiscountCodeRecord(
@@ -577,14 +414,14 @@ export async function updateDiscountCodeRecord(
     .from("discount_codes")
     .update(payload)
     .eq("id", id)
-    .select()
+    .select(DISCOUNT_CODE_COLUMNS)
     .single();
 
   if (error) {
     throw new Error(toFriendlyDiscountWriteError(error));
   }
 
-  return data as DiscountCode;
+  return data as DiscountCodeRecord;
 }
 
 export async function setDiscountCodeActiveStateRecord(
@@ -596,12 +433,12 @@ export async function setDiscountCodeActiveStateRecord(
     .from("discount_codes")
     .update({ is_active: isActive })
     .eq("id", id)
-    .select()
+    .select(DISCOUNT_CODE_COLUMNS)
     .single();
 
   if (error) {
     throw new Error("Gagal mengubah status kode diskon.");
   }
 
-  return data as DiscountCode;
+  return data as DiscountCodeRecord;
 }

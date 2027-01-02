@@ -80,12 +80,3 @@ export function resolveLoadedVoucherExpirationDays(
     loadError: false,
   };
 }
-
-export function calculateExpiryDate(
-  from: Date = new Date(),
-  days: number = DEFAULT_VOUCHER_EXPIRATION_DAYS
-): string {
-  const expiryDate = new Date(from.getTime());
-  expiryDate.setDate(expiryDate.getDate() + days);
-  return expiryDate.toISOString();
-}

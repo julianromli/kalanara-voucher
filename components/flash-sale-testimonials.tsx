@@ -1,10 +1,10 @@
 import { SiteContainer } from "@/components/site-container";
-import type { Testimonial } from "@/lib/database.types";
+import type { TestimonialRecord } from "@/lib/catalog/testimonials";
 import type { TestimonialsCopy } from "@/lib/landingCopy";
 import { initialsFromName } from "@/lib/utils/serviceDisplay";
 
 interface FlashSaleTestimonialsProps {
-  testimonials: Testimonial[];
+  testimonials: TestimonialRecord[];
   copy: TestimonialsCopy;
 }
 
@@ -40,9 +40,7 @@ export function FlashSaleTestimonials({
 
         <ul className="grid gap-4 md:grid-cols-2 lg:gap-6">
           {testimonials.map((t) => {
-            const initials =
-              t.initials?.trim().slice(0, 2).toUpperCase() ||
-              initialsFromName(t.name);
+            const initials = initialsFromName(t.name);
 
             return (
               <li key={t.id}>

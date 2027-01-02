@@ -50,13 +50,17 @@ export async function GET(request: NextRequest) {
       return textResponse("Voucher tidak ditemukan.", 404);
     }
 
-    if (new Date(voucher.expiry_date).getTime() < Date.now()) {
+    if (voucher.voided_at) {
+      return textResponse("Voucher ini sudah dibatalkan.", 410);
+    }
+
+    if (new Date(voucher.expiry_date).getTime() <= Date.now()) {
       return textResponse("Voucher ini sudah kedaluwarsa.", 410);
     }
 
     const blob = await generateVoucherPDF({
       code: voucher.code,
-      serviceName: voucher.services.name,
+      serviceName: voucher.service_name || voucher.services.name,
       recipientName: voucher.recipient_name,
       senderName: voucher.sender_name,
       senderMessage: voucher.sender_message || undefined,

@@ -33,4 +33,19 @@ describe("RewardSettingsForm empty state", () => {
     fireEvent.change(screen.getByLabelText("Nama reward 10 stamp"), { target: { value: "Facial" } });
     expect(screen.getByText("2 perubahan belum disimpan")).toBeInTheDocument();
   });
+
+  test("names the levels from the given tiers", () => {
+    render(
+      <RewardSettingsForm
+        initialRows={emptyRows}
+        loadError={false}
+        tiers={[
+          { tier: 0, name: "Member", minStamps: 0, benefitLabel: null },
+          { tier: 1, name: "Perunggu", minStamps: 10, benefitLabel: null },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Isi reward 5 stamp" }));
+    expect(screen.getByText(/Level tetap: Perunggu 10\./)).toBeInTheDocument();
+  });
 });
