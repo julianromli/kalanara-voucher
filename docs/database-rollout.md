@@ -2,6 +2,10 @@
 
 These migrations keep the previous deployment working, so checkout stays up during the rollout.
 
+## Status
+
+Migrations 045-052 were applied to the production database on 2027-01-02. Supabase records them as `045_lock_down_api_writes`, `046_051_database_design_fixes`, and `052_scheduled_maintenance`.
+
 ## Before you start
 
 1. Take a database backup.
@@ -16,7 +20,7 @@ These migrations keep the previous deployment working, so checkout stays up duri
 ## Order of work
 
 1. Apply `045_lock_down_api_writes.sql` now. It closes the access gap on `admins` and does not depend on the others.
-2. Apply `046` through `052` in order. Each file from 046 to 051 runs in one transaction.
+2. Apply `046` through `051` together in one transaction. Remove the `BEGIN;` and `COMMIT;` lines from each file first. Migration 046 adds a required `customer_id` that only the triggers in 048 and 050 fill, so new orders and members fail between those files. Then apply `052`.
 3. Deploy the application. The production build reads the new catalog tables, so it fails on purpose until the migrations are applied. This includes preview builds that use the same database.
 4. Open `/admin/services` and `/admin/promotions` and check bundle contents and prices.
 5. Check that the jobs exist: `select jobname, schedule from cron.job;`
@@ -39,7 +43,7 @@ These migrations keep the previous deployment working, so checkout stays up duri
 The previous deployment still works, with these limits:
 
 - The database issues vouchers when an order is paid. If the old status page confirms a payment first, delivery waits for the Scalev webhook or the next status check.
-- The old storefront does not show struck-through prices.
+- The old storefront does not show struck-through prices or the New Year surprise envelopes after its cache refreshes.
 - The old admin cannot delete vouchers or paid orders.
 
 ## Later cleanup
