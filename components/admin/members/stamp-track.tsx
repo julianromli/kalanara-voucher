@@ -1,13 +1,14 @@
 import { Check } from "lucide-react";
-import { MILESTONES } from "@/lib/membership/rules";
+import { MILESTONES, tierStartingAt, type MemberTier } from "@/lib/membership/rules";
 import { cn } from "@/lib/utils";
 
 interface StampTrackProps {
   count: number;
   names: Array<string | null>;
+  tiers?: MemberTier[];
 }
 
-export function StampTrack({ count, names }: StampTrackProps) {
+export function StampTrack({ count, names, tiers }: StampTrackProps) {
   return (
     <div className="mt-4">
       <div className="relative h-2 rounded-full bg-muted">
@@ -19,8 +20,7 @@ export function StampTrack({ count, names }: StampTrackProps) {
       <ol className="mt-3 grid grid-cols-6 gap-1">
         {MILESTONES.map((milestone, index) => {
           const reached = count >= milestone;
-          const tier =
-            milestone === 10 ? "Bronze" : milestone === 20 ? "Silver" : milestone === 30 ? "Gold" : "";
+          const tier = tierStartingAt(milestone, tiers)?.name ?? "";
           return (
             <li key={milestone} className="min-w-0 text-center">
               <span

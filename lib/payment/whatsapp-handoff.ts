@@ -48,8 +48,11 @@ export async function loadVoucherDeliveryState(
 ): Promise<Map<string, VoucherDeliveryState>> {
   const { data, error } = await getAdminClient()
     .from("voucher_delivery_outbox")
-    .select("channel, status, handoff_url, vouchers!voucher_delivery_outbox_voucher_id_fkey(code)")
-    .eq("order_id", orderId)
+    .select(
+      "channel, status, handoff_url, vouchers!voucher_delivery_outbox_voucher_id_fkey!inner(code, order_items!vouchers_source_order_item_id_fkey!inner(order_id))"
+    )
+    .eq("vouchers.order_items.order_id", orderId)
+    .is("vouchers.voided_at", null)
     .in("channel", ["EMAIL", "WHATSAPP"]);
 
   if (error || !data) {
@@ -59,7 +62,7 @@ export async function loadVoucherDeliveryState(
   }
 
   const states = new Map<string, VoucherDeliveryState>();
-  for (const row of data as OutboxRow[]) {
+  for (const row of data as unknown as OutboxRow[]) {
     const voucher = Array.isArray(row.vouchers) ? row.vouchers[0] : row.vouchers;
     if (!voucher?.code) continue;
     const state = states.get(voucher.code) ?? {};

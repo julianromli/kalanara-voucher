@@ -54,6 +54,26 @@ describe("new year surprise", () => {
     expect(screen.getByRole("button", { name: "Ambil sekarang" })).toBeInTheDocument();
   });
 
+  it("shows the contents and promotion of a catalog bundle", () => {
+    const gifts = pickSurpriseGifts([
+      {
+        ...service("g", "Trio", 300000, null, "lainnya"),
+        kind: "bundle",
+        compareAtPrice: 400000,
+        sessionCount: 3,
+        components: [{ name: "Me Time", quantity: 3, duration: 90 }],
+        promotion: { id: "p", name: "Promo Tahun Baru", endsAt: END },
+      },
+    ]);
+    render(<NewYearSurprise copy={copy} gifts={gifts} endAt={END} />);
+    fireEvent.click(screen.getByRole("button", { name: /Ada kejutan buat kamu/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Buka amplop 1" }));
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(screen.getByText("Promo Tahun Baru")).toBeInTheDocument();
+    expect(screen.getByText("3 sesi")).toBeInTheDocument();
+    expect(screen.getByText("3x Me Time")).toBeInTheDocument();
+  });
+
   it("is gone once the promo has ended or has no bundles", () => {
     const { container, rerender } = render(<NewYearSurprise copy={copy} gifts={[]} endAt={END} />);
     expect(container).toBeEmptyDOMElement();

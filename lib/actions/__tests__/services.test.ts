@@ -1,453 +1,265 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const {
-  createClientMock,
-  getAdminClientMock,
-  requireAdminPermissionMock,
-  logAdminAuditMock,
-  revalidateTagMock,
-  revalidatePathMock,
-  servicesFromMock,
-  serviceCategoriesFromMock,
-  servicesSelectMock,
-  servicesEqMock,
-  servicesSingleMock,
-  servicesOrderMock,
-  servicesInsertMock,
-  servicesUpdateMock,
-  servicesUpdateEqMock,
-  serviceCategoriesSelectMock,
-  serviceCategoriesInMock,
-  insertSelectMock,
-} = vi.hoisted(() => ({
-  createClientMock: vi.fn(),
-  getAdminClientMock: vi.fn(),
-  requireAdminPermissionMock: vi.fn(),
-  logAdminAuditMock: vi.fn(),
-  revalidateTagMock: vi.fn(),
-  revalidatePathMock: vi.fn(),
-  servicesFromMock: vi.fn(),
-  serviceCategoriesFromMock: vi.fn(),
-  servicesSelectMock: vi.fn(),
-  servicesEqMock: vi.fn(),
-  servicesSingleMock: vi.fn(),
-  servicesOrderMock: vi.fn(),
-  servicesInsertMock: vi.fn(),
-  servicesUpdateMock: vi.fn(),
-  servicesUpdateEqMock: vi.fn(),
-  serviceCategoriesSelectMock: vi.fn(),
-  serviceCategoriesInMock: vi.fn(),
-  insertSelectMock: vi.fn(),
+const mocks = vi.hoisted(() => ({
+  createClient: vi.fn(),
+  getAdminClient: vi.fn(),
+  requireAdminPermission: vi.fn(),
+  logAdminAudit: vi.fn(),
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
 }));
 
-vi.mock("next/cache", () => ({
-  revalidateTag: revalidateTagMock,
-  revalidatePath: revalidatePathMock,
-}));
-
+vi.mock("next/cache", () => ({ revalidateTag: mocks.revalidateTag, revalidatePath: mocks.revalidatePath }));
 vi.mock("@/lib/auth/admin-rbac-server", () => ({
-  requireAdminPermission: requireAdminPermissionMock,
-  logAdminAudit: logAdminAuditMock,
+  requireAdminPermission: mocks.requireAdminPermission,
+  logAdminAudit: mocks.logAdminAudit,
 }));
-
-vi.mock("@/lib/supabase/server", () => ({
-  createClient: createClientMock,
-}));
-
-vi.mock("@/lib/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
+vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
+vi.mock("@/lib/supabase/admin", () => ({ getAdminClient: mocks.getAdminClient }));
 
 import {
   createService,
+  createServiceLocation,
   getAllServices,
   getServiceById,
+  getServiceLocations,
   setServiceActiveState,
   updateService,
 } from "@/lib/actions/services";
-import { updateServiceScalevMapping } from "@/lib/scalev/serviceWrites";
 import { AdminPermission, hasPermissionForRole } from "@/lib/auth/admin-rbac";
 import { PUBLIC_SERVICES_CACHE_TAG } from "@/lib/cache-tags";
+import { CATEGORY, createFakeDb, runningPromotion, serviceRow, type FakeDb } from "@/lib/catalog/__tests__/fakeDb";
+import type { ServiceInput } from "@/lib/catalog/types";
+import { CATALOG_ERRORS } from "@/lib/catalog/validation";
+import { updateServiceScalevMapping } from "@/lib/scalev/serviceWrites";
 
-const joinedSelect = "*, category_relation:service_categories!category_id(*)";
+let db: FakeDb;
 
-const categoryRow = {
-  id: "category-1",
-  slug: "massage",
-  name: "Massage",
-  sort_order: 1,
-  is_active: true,
-  created_at: "2026-03-20T00:00:00.000Z",
-  updated_at: "2026-03-20T00:00:00.000Z",
-} as const;
-
-const serviceRow = {
-  id: "service-1",
-  name: "Balinese Massage",
-  description: "Relaksasi tradisional.",
-  duration: 90,
-  price: 550000,
-  category: "MASSAGE",
-  category_id: "category-1",
-  image_url: null,
-  is_active: true,
-  scalev_product_id: null,
-  scalev_variant_id: null,
-  scalev_variant_unique_id: null,
-  scalev_sync_status: null,
-  scalev_last_synced_at: null,
-  created_at: "2026-03-20T00:00:00.000Z",
-  updated_at: "2026-03-20T00:00:00.000Z",
-  category_relation: categoryRow,
-} as const;
-
-function createReadQueryChain() {
-  const query = {
-    eq: servicesEqMock,
-    order: servicesOrderMock,
-    single: servicesSingleMock,
-    maybeSingle: servicesSingleMock,
-  };
-
-  servicesSelectMock.mockReturnValue(query);
-  servicesEqMock.mockReturnValue(query);
-  servicesOrderMock.mockReturnValue(query);
-
-  return query;
+function useDb(seed: Parameters<typeof createFakeDb>[0]) {
+  db = createFakeDb(seed);
+  mocks.getAdminClient.mockReturnValue(db.client);
 }
 
-function createCategoryQueryChain() {
-  const query = {
-    in: serviceCategoriesInMock,
-  };
-
-  serviceCategoriesSelectMock.mockReturnValue(query);
-
-  return query;
-}
-
-function createClientFromSelect() {
-  return {
-    from: vi.fn((table: string) => {
-      if (table === "services") {
-        servicesFromMock(table);
-
-        return {
-          select: servicesSelectMock,
-        };
-      }
-
-      if (table === "service_categories") {
-        serviceCategoriesFromMock(table);
-
-        return {
-          select: serviceCategoriesSelectMock,
-        };
-      }
-
-      throw new Error(`Unexpected table ${table}`);
-    }),
-  };
-}
-
-function createAdminClient() {
-  return {
-    from: vi.fn((table: string) => {
-      if (table === "services") {
-        servicesFromMock(table);
-
-        return {
-          select: servicesSelectMock,
-          insert: servicesInsertMock,
-          update: servicesUpdateMock,
-        };
-      }
-
-      if (table === "service_categories") {
-        serviceCategoriesFromMock(table);
-
-        return {
-          select: serviceCategoriesSelectMock,
-        };
-      }
-
-      throw new Error(`Unexpected table ${table}`);
-    }),
-  };
-}
+const input: ServiceInput = {
+  name: "  Hot Stone  ",
+  description: "Batu hangat.",
+  duration: 75,
+  base_price: 650000,
+  list_price: 700000,
+  category_id: "cat-1",
+  location_id: null,
+  image_url: "https://images.unsplash.com/photo-hot-stone",
+};
+const part = { component_id: "s1", label: null, quantity: 2, duration: null, unit_value: null };
+const writes = () => db.calls.filter((c) => c.op !== "select");
 
 beforeEach(() => {
   vi.clearAllMocks();
-
-  createReadQueryChain();
-  createCategoryQueryChain();
-
-  servicesSingleMock.mockResolvedValue({ data: serviceRow, error: null });
-  servicesOrderMock.mockResolvedValue({ data: [serviceRow], error: null });
-  serviceCategoriesInMock.mockResolvedValue({ data: [categoryRow], error: null });
-
-  servicesInsertMock.mockReturnValue({
-    select: insertSelectMock,
-  });
-  insertSelectMock.mockReturnValue({ single: servicesSingleMock });
-
-  servicesUpdateEqMock.mockReturnValue({
-    select: vi.fn(() => ({
-      single: servicesSingleMock,
-    })),
-  });
-
-  servicesUpdateMock.mockReturnValue({
-    eq: servicesUpdateEqMock,
-  });
-
-  createClientMock.mockResolvedValue(createClientFromSelect());
-  getAdminClientMock.mockReturnValue(createAdminClient());
-  requireAdminPermissionMock.mockResolvedValue({
-    userId: "admin-1",
-    email: "admin@kalanaraspa.com",
-    role: "SUPER_ADMIN",
-  });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  mocks.requireAdminPermission.mockResolvedValue({ userId: "admin-1", email: "a@b.c", role: "SUPER_ADMIN" });
+  useDb({ services: [serviceRow(), serviceRow({ id: "s2", name: "Retired", is_active: false })] });
 });
+afterEach(() => vi.restoreAllMocks());
 
-describe("service actions", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
+describe("service reads", () => {
   it("does not expose Scalev mapping writes as Server Actions", async () => {
-    const serviceActions = await import("@/lib/actions/services");
-
-    expect(serviceActions).not.toHaveProperty("updateServiceScalevMapping");
+    expect(await import("@/lib/actions/services")).not.toHaveProperty("updateServiceScalevMapping");
   });
 
   it("grants service creation and image permissions only to super admins", () => {
     expect(hasPermissionForRole("SUPER_ADMIN", AdminPermission.SERVICES_CREATE)).toBe(true);
-    expect(hasPermissionForRole("SUPER_ADMIN", AdminPermission.SERVICE_IMAGES_MANAGE)).toBe(true);
     expect(hasPermissionForRole("MANAGER", AdminPermission.SERVICES_CREATE)).toBe(false);
     expect(hasPermissionForRole("MANAGER", AdminPermission.SERVICE_IMAGES_MANAGE)).toBe(false);
   });
 
-  it("requires services manage permission for admin service reads", async () => {
+  it("reads every service for admins with the service-role client", async () => {
+    const services = await getAllServices();
+    expect(mocks.requireAdminPermission).toHaveBeenCalledWith(AdminPermission.SERVICES_MANAGE);
+    expect(services.map((s) => s.id)).toEqual(["s1", "s2"]);
+    expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+
+  it("never selects the deprecated category column", async () => {
     await getAllServices();
-
-    expect(requireAdminPermissionMock).toHaveBeenCalledWith(
-      AdminPermission.SERVICES_MANAGE
-    );
-    expect(servicesSelectMock).toHaveBeenCalledWith(joinedSelect);
+    await getServiceById("s1");
+    for (const call of db.calls.filter((c) => c.table === "services")) {
+      expect(call.select).not.toMatch(/^\s*\*/);
+      expect(call.select).not.toMatch(/(^|[\s,(])category\s*(,|$)/);
+    }
   });
 
-  it("selects joined category data for service detail reads", async () => {
-    const result = await getServiceById("service-1");
-
-    expect(servicesSelectMock).toHaveBeenCalledWith(joinedSelect);
-    expect(servicesEqMock).toHaveBeenCalledWith("id", "service-1");
-    expect(result?.category_relation).toEqual(categoryRow);
-  });
-
-  it("keeps inactive linked categories resolvable in service detail reads", async () => {
-    servicesSingleMock.mockResolvedValueOnce({
-      data: {
-        ...serviceRow,
-        category_relation: {
-          ...categoryRow,
-          is_active: false,
-        },
-      },
-      error: null,
+  it("returns the price in effect now, even when the stored price is stale", async () => {
+    useDb({ services: [serviceRow({ price: 500000 })], ...runningPromotion("s1", 400000) });
+    const service = await getServiceById("s1");
+    expect(service).toMatchObject({
+      price: 400000,
+      base_price: 500000,
+      compare_at_price: 500000,
+      active_promotion_id: "p1",
+      promotion: { id: "p1", name: "Flash Sale 1.1" },
+      category_relation: CATEGORY,
     });
-
-    const result = await getServiceById("service-1");
-
-    expect(result?.category_relation?.is_active).toBe(false);
+    expect(mocks.createClient).not.toHaveBeenCalled();
   });
 
-  it("revalidates affected surfaces after service create", async () => {
-    const result = await createService({
-      name: "Hot Stone Massage",
-      description: "Batu hangat.",
-      duration: 75,
-      price: 650000,
-      category: "MASSAGE",
-      category_id: "category-1",
-      image_url: "https://images.unsplash.com/photo-hot-stone",
-    });
-
-    expect(servicesInsertMock).toHaveBeenCalledWith(
-      expect.objectContaining({ category_id: "category-1" })
-    );
-    expect(insertSelectMock).toHaveBeenCalledWith(joinedSelect);
-    expect(serviceCategoriesFromMock).not.toHaveBeenCalled();
-    expect(result?.category_relation).toEqual(categoryRow);
-    expect(requireAdminPermissionMock).toHaveBeenCalledWith(
-      AdminPermission.SERVICES_CREATE
-    );
-    expect(logAdminAuditMock).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ action: "service.create" })
-    );
-    expect(revalidateTagMock).toHaveBeenCalledWith("dashboard-stats", "max");
-    expect(revalidateTagMock).toHaveBeenCalledWith(
-      PUBLIC_SERVICES_CACHE_TAG,
-      "max"
-    );
-    expect(revalidatePathMock).toHaveBeenCalledWith("/admin/services", "page");
-    expect(revalidatePathMock).toHaveBeenCalledWith("/", "page");
-    expect(revalidatePathMock).toHaveBeenCalledWith("/checkout/[id]", "page");
-    expect(revalidatePathMock).toHaveBeenCalledWith("/voucher/[id]", "page");
+  it("hides inactive services from the public read", async () => {
+    expect(await getServiceById("s2")).toBeNull();
   });
 
-  it("revalidates affected surfaces after service update", async () => {
-    servicesSingleMock.mockResolvedValueOnce({
-      data: {
-        image_url: "https://images.unsplash.com/photo-existing",
-      },
-      error: null,
-    });
-
-    const result = await updateService("service-1", {
-      category_id: "category-2",
-      name: "Aromatherapy Massage",
-    });
-
-    expect(servicesUpdateMock).toHaveBeenCalledWith(
-      expect.objectContaining({ category_id: "category-2" })
-    );
-    expect(servicesUpdateEqMock).toHaveBeenCalledWith("id", "service-1");
-    expect(result?.id).toBe("service-1");
-    expect(logAdminAuditMock).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ action: "service.update" })
-    );
-    expect(revalidatePathMock).toHaveBeenCalledWith("/admin/services", "page");
+  it("keeps inactive linked categories resolvable", async () => {
+    useDb({ services: [serviceRow()], service_categories: [{ ...CATEGORY, is_active: false }] });
+    expect((await getServiceById("s1"))?.category_relation?.is_active).toBe(false);
   });
 
-  it("updates Scalev mapping with the admin client without requiring admin session", async () => {
-    const result = await updateServiceScalevMapping("service-1", {
-      scalev_product_id: 382500,
-      scalev_variant_id: 462500,
-      scalev_variant_unique_id: "variant-462500",
-      scalev_sync_status: "synced",
-      scalev_last_synced_at: "2026-05-03T14:00:00.000Z",
-    });
+  it("fails closed when a read fails", async () => {
+    db.failures["service_catalog.select"] = { message: "down" };
+    expect(await getServiceById("s1")).toBeNull();
+    expect(await getAllServices()).toEqual([]);
+  });
+});
 
-    expect(requireAdminPermissionMock).not.toHaveBeenCalled();
-    expect(servicesUpdateMock).toHaveBeenCalledWith({
-      scalev_product_id: 382500,
-      scalev_variant_id: 462500,
-      scalev_variant_unique_id: "variant-462500",
-      scalev_sync_status: "synced",
-      scalev_last_synced_at: "2026-05-03T14:00:00.000Z",
-    });
-    expect(servicesUpdateEqMock).toHaveBeenCalledWith("id", "service-1");
-    expect(result).toEqual(serviceRow);
-    expect(revalidatePathMock).toHaveBeenCalledWith("/admin/services", "page");
+describe("createService", () => {
+  it("writes base_price, ignores unknown fields and revalidates", async () => {
+    const result = await createService({ ...input, category: "FACIAL", price: 1, kind: "bundle" } as ServiceInput);
+    expect(result).toMatchObject({ ok: true, data: { name: "Hot Stone", price: 650000, compare_at_price: 700000 } });
+    const payload = writes()[0].payload!;
+    expect(payload).toMatchObject({ base_price: 650000, price: 650000, list_price: 700000 });
+    expect(payload).not.toHaveProperty("category");
+    expect(payload).not.toHaveProperty("kind");
+    expect(mocks.requireAdminPermission).toHaveBeenCalledWith(AdminPermission.SERVICES_CREATE);
+    expect(mocks.logAdminAudit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "service.create" }));
+    expect(mocks.revalidateTag).toHaveBeenCalledWith(PUBLIC_SERVICES_CACHE_TAG, { expire: 0 });
+    for (const path of ["/admin/services", "/", "/checkout/[id]", "/voucher/[id]"]) {
+      expect(mocks.revalidatePath).toHaveBeenCalledWith(path, "page");
+    }
   });
 
-  it("soft deactivates services and revalidates", async () => {
-    const result = await setServiceActiveState("service-1", false);
-
-    expect(result?.id).toBe("service-1");
-    expect(servicesUpdateMock).toHaveBeenCalledWith({ is_active: false });
-    expect(logAdminAuditMock).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        action: "service.deactivate",
-        target: "service-1",
-        details: { name: "Balinese Massage" },
-      })
-    );
-    expect(revalidatePathMock).toHaveBeenCalledWith("/admin/services", "page");
+  it.each<[Partial<ServiceInput>, RegExp]>([
+    [{ name: " " }, /Nama layanan wajib/],
+    [{ duration: 2000 }, /Durasi/],
+    [{ base_price: 0 }, /Harga jual normal/],
+    [{ list_price: 100 }, /Harga coret/],
+    [{ category_id: "" }, /kategori/],
+    [{ image_url: null }, /Gambar layanan wajib/],
+    [{ components: [{ ...part, quantity: 1 }] }, /2 sampai 20 sesi/],
+    [{ components: [{ ...part, component_id: null }] }, /baris 1/],
+    [{ components: [{ ...part, component_id: "missing" }] }, /tidak ditemukan/],
+  ])("rejects invalid input %j", async (patch, message) => {
+    const result = await createService({ ...input, ...patch });
+    expect(result).toEqual({ ok: false, error: expect.stringMatching(message) });
+    expect(writes()).toHaveLength(0);
   });
 
-  it("requires service image permission when the image URL changes", async () => {
-    servicesSingleMock.mockResolvedValueOnce({
-      data: {
-        image_url: "https://images.unsplash.com/photo-before",
-      },
-      error: null,
+  it("explains a duplicate name", async () => {
+    db.failures["services.insert"] = {
+      code: "23505",
+      message: 'duplicate key value violates unique constraint "services_active_name_unique"',
+    };
+    expect(await createService(input)).toEqual({ ok: false, error: CATALOG_ERRORS.duplicateName });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("saves bundle contents through save_service_components", async () => {
+    const result = await createService({ ...input, components: [part] });
+    expect(db.rpcCalls).toEqual([
+      { fn: "save_service_components", args: { p_service_id: "new-1", p_components: [part] } },
+    ]);
+    expect(result).toMatchObject({ ok: true, data: { kind: "bundle", session_count: 2 } });
+  });
+
+  it("removes the new service when its contents fail to save", async () => {
+    db.failures["rpc.save_service_components"] = { message: "bundle_component_must_be_single" };
+    expect(await createService({ ...input, components: [part] })).toEqual({
+      ok: false,
+      error: CATALOG_ERRORS.componentNotSingle,
     });
+    expect(db.tables.services.map((s) => s.id)).toEqual(["s1", "s2"]);
+  });
+});
 
-    const result = await updateService("service-1", {
-      image_url: "https://app-id.ufs.sh/f/service-image-key.webp",
+describe("updateService", () => {
+  it("updates base_price without touching price or category", async () => {
+    const result = await updateService("s1", { base_price: 550000, price: 1, category: "FACIAL" } as unknown as ServiceInput);
+    expect(result).toMatchObject({ ok: true, data: { price: 550000 } });
+    expect(writes()[0].payload).toEqual({ base_price: 550000 });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin/services", "page");
+  });
+
+  it("checks a new base price against the stored list price", async () => {
+    db.tables.services[0].list_price = 600000;
+    expect(await updateService("s1", { base_price: 650000 })).toMatchObject({ ok: false });
+  });
+
+  it("requires image permission only when the image changes", async () => {
+    await updateService("s1", { image_url: "https://images.unsplash.com/photo-1" });
+    expect(mocks.requireAdminPermission).toHaveBeenCalledTimes(1);
+    await updateService("s1", { image_url: "https://app-id.ufs.sh/f/x.webp" });
+    expect(mocks.requireAdminPermission).toHaveBeenLastCalledWith(AdminPermission.SERVICE_IMAGES_MANAGE);
+  });
+
+  it("rejects an update that leaves no image", async () => {
+    db.tables.services[0].image_url = null;
+    expect(await updateService("s1", { name: "Baru" })).toEqual({
+      ok: false,
+      error: "Gambar layanan wajib diunggah sebelum layanan disimpan.",
     });
-
-    expect(requireAdminPermissionMock).toHaveBeenNthCalledWith(
-      1,
-      AdminPermission.SERVICES_MANAGE
-    );
-    expect(requireAdminPermissionMock).toHaveBeenNthCalledWith(
-      2,
-      AdminPermission.SERVICE_IMAGES_MANAGE
-    );
-    expect(result?.id).toBe("service-1");
+    expect(writes()).toHaveLength(0);
   });
 
-  it("does not require service image permission when the image URL stays the same", async () => {
-    servicesSingleMock.mockResolvedValueOnce({
-      data: {
-        image_url: "https://images.unsplash.com/photo-aroma",
-      },
-      error: null,
+  it("reports a missing service", async () => {
+    expect(await updateService("nope", { name: "Baru" })).toEqual({ ok: false, error: CATALOG_ERRORS.serviceNotFound });
+  });
+
+  it("replaces contents only when they change and can turn a bundle back", async () => {
+    await updateService("s2", { components: [part] });
+    await updateService("s2", { components: [part], name: "Paket" });
+    expect(db.rpcCalls).toHaveLength(1);
+    expect(await updateService("s1", { components: [{ ...part, component_id: null, label: "Bebas" }] })).toEqual({
+      ok: false,
+      error: CATALOG_ERRORS.usedInBundle,
     });
+    expect(await updateService("s2", { components: [] })).toMatchObject({ ok: true, data: { kind: "single" } });
+  });
 
-    await updateService("service-1", {
-      image_url: "https://images.unsplash.com/photo-aroma",
+  it("restores the fields when contents fail to save", async () => {
+    db.failures["rpc.save_service_components"] = { message: "service_used_in_bundle" };
+    expect(await updateService("s2", { name: "Paket", components: [part] })).toEqual({
+      ok: false,
+      error: CATALOG_ERRORS.usedInBundle,
     });
-
-    expect(requireAdminPermissionMock).toHaveBeenCalledTimes(1);
-    expect(requireAdminPermissionMock).toHaveBeenCalledWith(
-      AdminPermission.SERVICES_MANAGE
-    );
+    expect(db.tables.services[1].name).toBe("Retired");
   });
+});
 
-  it("reactivates services and revalidates", async () => {
-    const result = await setServiceActiveState("service-1", true);
-
-    expect(result?.is_active).toBe(true);
-    expect(servicesUpdateMock).toHaveBeenCalledWith({ is_active: true });
-    expect(servicesUpdateEqMock).toHaveBeenCalledWith("id", "service-1");
-    expect(logAdminAuditMock).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        action: "service.activate",
-        target: "service-1",
-        details: { name: "Balinese Massage" },
-      })
-    );
-    expect(revalidatePathMock).toHaveBeenCalledWith("/admin/services", "page");
-  });
-
-  it("rejects service creation when no image is provided", async () => {
-    await expect(
-      createService({
-        name: "Hot Stone Massage",
-        description: "Batu hangat.",
-        duration: 75,
-        price: 650000,
-        category: "MASSAGE",
-        category_id: "category-1",
-        image_url: null,
-      })
-    ).rejects.toThrow("Gambar layanan wajib diunggah sebelum layanan disimpan.");
-
-    expect(servicesInsertMock).not.toHaveBeenCalled();
-  });
-
-  it("rejects service updates when the resulting record still has no image", async () => {
-    servicesSingleMock.mockResolvedValueOnce({
-      data: {
-        image_url: null,
-      },
-      error: null,
+describe("setServiceActiveState", () => {
+  it.each([true, false])("sets is_active to %s", async (active) => {
+    expect(await setServiceActiveState("s1", active)).toMatchObject({ ok: true, data: { is_active: active } });
+    expect(mocks.logAdminAudit).toHaveBeenCalledWith(expect.anything(), {
+      action: active ? "service.activate" : "service.deactivate",
+      target: "s1",
+      details: { name: "Balinese Massage" },
     });
-
-    await expect(
-      updateService("service-1", {
-        name: "Aromatherapy Massage",
-      })
-    ).rejects.toThrow("Gambar layanan wajib diunggah sebelum layanan disimpan.");
-
-    expect(servicesUpdateMock).not.toHaveBeenCalled();
   });
+
+  it("explains a name clash on reactivation", async () => {
+    db.failures["services.update"] = { message: 'unique constraint "services_active_name_unique"' };
+    expect(await setServiceActiveState("s2", true)).toEqual({ ok: false, error: CATALOG_ERRORS.duplicateName });
+  });
+});
+
+describe("locations", () => {
+  it("adds a location and rejects duplicates", async () => {
+    useDb({ service_locations: [{ id: "l1", name: "Lantai 1", sort_order: 3 }] });
+    expect(await createServiceLocation(" Lantai 2 ")).toMatchObject({ ok: true, data: { name: "Lantai 2", sort_order: 4 } });
+    expect(await createServiceLocation("lantai 1")).toEqual({ ok: false, error: "Nama lokasi sudah digunakan." });
+    expect(await createServiceLocation("")).toMatchObject({ ok: false });
+    expect(await getServiceLocations()).toHaveLength(2);
+  });
+});
+
+it("updates Scalev mapping with the admin client without requiring admin session", async () => {
+  await updateServiceScalevMapping("s1", { scalev_sync_status: "synced" });
+  expect(mocks.requireAdminPermission).not.toHaveBeenCalled();
+  expect(writes()[0].payload).toEqual({ scalev_sync_status: "synced" });
+  expect(mocks.revalidateTag).toHaveBeenCalledWith(PUBLIC_SERVICES_CACHE_TAG, "max");
 });

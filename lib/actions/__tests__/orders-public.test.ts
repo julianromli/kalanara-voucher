@@ -46,6 +46,7 @@ import {
   getPublicOrderDetailsWithItems,
 } from "@/lib/payment/order-capability-reads";
 import { getOrderItemsByOrderId } from "@/lib/payment/order-reads";
+import { ORDER_ITEM_SELECT, ORDER_SELECT } from "@/lib/payment/order-shape";
 
 describe("getPublicOrderDetailsWithItems", () => {
   beforeEach(() => {
@@ -70,9 +71,7 @@ describe("getPublicOrderDetailsWithItems", () => {
   it("disambiguates nested order item vouchers for public order item details", async () => {
     await getPublicOrderDetailsWithItems("KSP-123", "public-token");
 
-    expect(ordersSelect).toHaveBeenCalledWith(
-      "*, services(*), vouchers:vouchers!orders_voucher_id_fkey(*, services(*)), order_items(*, services(*), vouchers:vouchers!order_items_voucher_id_fkey(*))"
-    );
+    expect(ordersSelect).toHaveBeenCalledWith(ORDER_SELECT);
     expect(ordersOrder.mock.calls).toEqual([
       [
         "sort_order",
@@ -113,8 +112,6 @@ describe("getPublicOrderDetailsWithItems", () => {
   it("disambiguates order item voucher lookup for fulfillment reads", async () => {
     await getOrderItemsByOrderId("order-1");
 
-    expect(orderItemsSelect).toHaveBeenCalledWith(
-      "*, services(*), vouchers:vouchers!order_items_voucher_id_fkey(*)"
-    );
+    expect(orderItemsSelect).toHaveBeenCalledWith(ORDER_ITEM_SELECT);
   });
 });

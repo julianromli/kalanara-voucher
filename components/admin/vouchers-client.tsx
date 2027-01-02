@@ -2,14 +2,12 @@
 
 import { useOptimistic, useState, useTransition } from "react";
 import Link from "next/link";
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
+import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Ticket01Icon,
   Search01Icon,
   FilterIcon,
-  Clock01Icon,
   Tick02Icon,
-  CancelCircleIcon,
   AlertCircleIcon,
   Loading03Icon,
   CalendarAdd01Icon,
@@ -18,11 +16,11 @@ import {
   Copy01Icon,
 } from "@hugeicons/core-free-icons";
 import {
-  AlertTriangle,
+  Archive,
+  ArchiveRestore,
   Ban,
   CalendarPlus,
   QrCode,
-  Trash2,
 } from "lucide-react";
 import { useToast } from "@/context/ToastContext";
 import { formatCurrency } from "@/lib/constants";
@@ -39,6 +37,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -53,19 +52,29 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DashboardHeader } from "@/components/admin/dashboard-header";
 import {
-  deleteVoucher,
   redeemVoucher,
   extendVoucher,
+  setVoucherArchived,
   voidVoucher,
+} from "@/lib/actions/vouchers";
+import {
+  VoucherDetailDialog,
+  VoucherSessionPicker,
+  VoucherStatusBadge,
+  voucherOrderPath,
+} from "@/components/admin/voucher-detail-dialog";
+import {
+  isBundle,
+  REASON_MAX_LENGTH,
+  sessionProgress,
+  type AdminActionResult,
   type VoucherAdminListRow,
   type VoucherAdminSummary,
-} from "@/lib/actions/vouchers";
+} from "@/lib/vouchers/admin";
+import { VOUCHER_STATUS_LABELS, voucherStatus } from "@/lib/vouchers/status";
 import { AdminListPagination } from "@/components/admin/admin-list-pagination";
 import {
   AdminEmptyState,
@@ -80,43 +89,13 @@ import type { AdminPage } from "@/lib/actions/admin-pagination";
 import { useAdminListUrl } from "@/hooks/use-admin-list-url";
 import { cn } from "@/lib/utils";
 
-type VoucherStatus = "ALL" | "ACTIVE" | "REDEEMED" | "EXPIRED";
-
-function getVoucherStatus(
-  voucher: VoucherAdminListRow,
-): "active" | "redeemed" | "expired" {
-  if (voucher.is_redeemed) return "redeemed";
-  if (new Date(voucher.expiry_date) < new Date()) return "expired";
-  return "active";
-}
-
-const STATUS_CONFIG: Record<
-  "active" | "redeemed" | "expired",
-  { label: string; color: string; icon: IconSvgElement }
-> = {
-  active: {
-    label: "Aktif",
-    color: "bg-primary/10 text-primary",
-    icon: Clock01Icon,
-  },
-  redeemed: {
-    label: "Terpakai",
-    color: "bg-primary/10 text-primary",
-    icon: Tick02Icon,
-  },
-  expired: {
-    label: "Kedaluwarsa",
-    color: "bg-destructive/10 text-destructive",
-    icon: CancelCircleIcon,
-  },
-};
-
 interface VouchersClientProps {
   initialPage: AdminPage<VoucherAdminListRow>;
   initialSummary: VoucherAdminSummary;
 }
 
 const EXTEND_DAYS_SELECT_ID = "voucher-extend-days";
+const VOID_REASON_ID = "voucher-void-reason";
 
 type VoucherAction = "redeem" | "extend" | "void";
 
@@ -125,43 +104,35 @@ type VoucherRow = VoucherAdminListRow & { isSyncing?: boolean };
 type OptimisticVoucherUpdate =
   | { type: "redeem" | "void"; id: string }
   | { type: "extend"; id: string; days: number }
-  | { type: "delete"; id: string };
+  | { type: "archive"; id: string };
 
 function applyOptimisticVoucherUpdate(
   rows: VoucherRow[],
   update: OptimisticVoucherUpdate,
 ): VoucherRow[] {
-  if (update.type === "delete") {
+  if (update.type === "archive") {
     return rows.filter((voucher) => voucher.id !== update.id);
   }
 
   return rows.map((voucher) => {
     if (voucher.id !== update.id) return voucher;
 
+    const next: VoucherRow = { ...voucher, isSyncing: true };
     if (update.type === "redeem") {
-      return {
-        ...voucher,
-        is_redeemed: true,
-        redeemed_at: new Date().toISOString(),
-        isSyncing: true,
-      };
+      next.redeemed_session_count = Math.min(
+        voucher.session_count,
+        voucher.redeemed_session_count + 1,
+      );
+      next.is_redeemed = next.redeemed_session_count === voucher.session_count;
+    } else if (update.type === "extend") {
+      next.expiry_date = new Date(
+        new Date(voucher.expiry_date).getTime() + update.days * 86_400_000,
+      ).toISOString();
+    } else {
+      next.voided_at = new Date().toISOString();
     }
-
-    if (update.type === "extend") {
-      const nextExpiry = new Date(voucher.expiry_date);
-      nextExpiry.setDate(nextExpiry.getDate() + update.days);
-      return {
-        ...voucher,
-        expiry_date: nextExpiry.toISOString(),
-        isSyncing: true,
-      };
-    }
-
-    return {
-      ...voucher,
-      expiry_date: new Date("2000-01-01").toISOString(),
-      isSyncing: true,
-    };
+    next.status = voucherStatus(next);
+    return next;
   });
 }
 
@@ -191,15 +162,19 @@ export function VouchersClient({
     OptimisticVoucherUpdate
   >(initialPage.rows, applyOptimisticVoucherUpdate);
   const [isProcessing, startActionTransition] = useTransition();
-  const [isDeletingVoucher, startDeleteTransition] = useTransition();
+  const [isArchiving, startArchiveTransition] = useTransition();
 
   // Action states
   const [selectedVoucher, setSelectedVoucher] =
     useState<VoucherAdminListRow | null>(null);
   const [actionType, setActionType] = useState<VoucherAction | null>(null);
-  const [pendingDeleteVoucher, setPendingDeleteVoucher] =
+  const [detailVoucher, setDetailVoucher] =
+    useState<VoucherAdminListRow | null>(null);
+  const [pendingArchiveVoucher, setPendingArchiveVoucher] =
     useState<VoucherAdminListRow | null>(null);
   const [extendDays, setExtendDays] = useState(30);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [voidReason, setVoidReason] = useState("");
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const handleCopyCode = (code: string) => {
@@ -211,10 +186,14 @@ export function VouchersClient({
   const openActionDialog = (
     voucher: VoucherAdminListRow,
     action: VoucherAction,
+    chosenSessionId: string | null = null,
   ) => {
+    setDetailVoucher(null);
     setSelectedVoucher(voucher);
     setActionType(action);
     setExtendDays(30);
+    setSessionId(chosenSessionId);
+    setVoidReason("");
   };
 
   const closeActionDialog = () => {
@@ -222,59 +201,49 @@ export function VouchersClient({
     setActionType(null);
   };
 
-  const closeDeleteDialog = () => {
-    if (isDeletingVoucher) {
+  const closeArchiveDialog = () => {
+    if (isArchiving) {
       return;
     }
 
-    setPendingDeleteVoucher(null);
+    setPendingArchiveVoucher(null);
   };
 
-  const runVoucherAction = async (
+  const needsSession =
+    actionType === "redeem" && selectedVoucher !== null && isBundle(selectedVoucher);
+
+  const runVoucherAction = (
     voucher: VoucherAdminListRow,
     action: VoucherAction,
-    days: number,
-  ): Promise<{ success: boolean; message: string }> => {
+  ): Promise<AdminActionResult> => {
     switch (action) {
       case "redeem":
-        return redeemVoucher(voucher.code);
-      case "extend": {
-        const success = await extendVoucher(voucher.id, days);
-        return {
-          success,
-          message: success
-            ? `Voucher diperpanjang ${days} hari.`
-            : "Gagal memperpanjang voucher.",
-        };
-      }
-      case "void": {
-        const success = await voidVoucher(voucher.id);
-        return {
-          success,
-          message: success
-            ? "Voucher berhasil dibatalkan."
-            : "Gagal membatalkan voucher.",
-        };
-      }
+        return sessionId
+          ? redeemVoucher(voucher.code, sessionId)
+          : redeemVoucher(voucher.code);
+      case "extend":
+        return extendVoucher(voucher.id, extendDays);
+      case "void":
+        return voidVoucher(voucher.id, voidReason.trim() || undefined);
     }
   };
 
   const handleAction = () => {
     if (!selectedVoucher || !actionType) return;
+    if (needsSession && !sessionId) return;
 
     const voucher = selectedVoucher;
     const action = actionType;
-    const days = extendDays;
 
     startActionTransition(async () => {
       applyOptimisticUpdate(
         action === "extend"
-          ? { type: "extend", id: voucher.id, days }
+          ? { type: "extend", id: voucher.id, days: extendDays }
           : { type: action, id: voucher.id },
       );
 
       try {
-        const result = await runVoucherAction(voucher, action, days);
+        const result = await runVoucherAction(voucher, action);
         showToast(
           result.message || "Terjadi kesalahan.",
           result.success ? "success" : "error",
@@ -287,53 +256,54 @@ export function VouchersClient({
     });
   };
 
-  const handleDeleteVoucher = () => {
-    if (!pendingDeleteVoucher || isDeletingVoucher) {
+  const handleArchive = () => {
+    if (!pendingArchiveVoucher || isArchiving) {
       return;
     }
+    const voucher = pendingArchiveVoucher;
+    const archived = !voucher.archived_at;
 
-    const voucherId = pendingDeleteVoucher.id;
-
-    startDeleteTransition(async () => {
-      applyOptimisticUpdate({ type: "delete", id: voucherId });
+    startArchiveTransition(async () => {
+      applyOptimisticUpdate({ type: "archive", id: voucher.id });
 
       try {
-        const result = await deleteVoucher(voucherId);
+        const result = await setVoucherArchived(voucher.id, archived);
 
         if (!result.success) {
           showToast(result.message, "error");
           return;
         }
 
-        if (selectedVoucher?.id === voucherId) {
-          closeActionDialog();
-        }
-
         showToast(result.message, "success");
-        setPendingDeleteVoucher(null);
+        setPendingArchiveVoucher(null);
       } catch {
-        showToast("Gagal menghapus voucher secara permanen.", "error");
+        showToast(
+          archived
+            ? "Gagal mengarsipkan voucher."
+            : "Gagal mengeluarkan voucher dari arsip.",
+          "error",
+        );
       }
     });
   };
 
   const stats = {
+    ...initialSummary,
     total:
       initialSummary.active +
       initialSummary.redeemed +
-      initialSummary.expired,
-    active: initialSummary.active,
-    redeemed: initialSummary.redeemed,
-    expired: initialSummary.expired,
+      initialSummary.expired +
+      initialSummary.voided,
   };
+  const isUnarchiving = Boolean(pendingArchiveVoucher?.archived_at);
 
   return (
     <>
       <DashboardHeader title="Voucher" showActions={false} />
       <AdminPageBody>
-        <AdminPageIntro description="Pantau status, perpanjang masa berlaku, tukarkan, atau batalkan voucher." />
+        <AdminPageIntro description="Pantau status, perpanjang masa berlaku, tukarkan, batalkan, atau arsipkan voucher." />
 
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
           <AdminStatButton
             label="Total"
             value={stats.total}
@@ -347,7 +317,7 @@ export function VouchersClient({
             onClick={() => setStatusFilter("ACTIVE")}
           />
           <AdminStatButton
-            label="Terpakai"
+            label={VOUCHER_STATUS_LABELS.REDEEMED}
             value={stats.redeemed}
             active={statusFilter === "REDEEMED"}
             onClick={() => setStatusFilter("REDEEMED")}
@@ -358,6 +328,18 @@ export function VouchersClient({
             active={statusFilter === "EXPIRED"}
             onClick={() => setStatusFilter("EXPIRED")}
             tone="danger"
+          />
+          <AdminStatButton
+            label="Dibatalkan"
+            value={stats.voided}
+            active={statusFilter === "VOIDED"}
+            onClick={() => setStatusFilter("VOIDED")}
+          />
+          <AdminStatButton
+            label="Arsip"
+            value={stats.archived}
+            active={statusFilter === "ARCHIVED"}
+            onClick={() => setStatusFilter("ARCHIVED")}
           />
         </div>
 
@@ -378,7 +360,7 @@ export function VouchersClient({
             </div>
             <Select
               value={statusFilter}
-              onValueChange={(v) => setStatusFilter(v as VoucherStatus)}
+              onValueChange={setStatusFilter}
             >
               <SelectTrigger className="w-full md:w-[180px]">
                 <HugeiconsIcon icon={FilterIcon} size={16} className="mr-2" />
@@ -387,8 +369,10 @@ export function VouchersClient({
               <SelectContent>
                 <SelectItem value="ALL">Semua status</SelectItem>
                 <SelectItem value="ACTIVE">Aktif</SelectItem>
-                <SelectItem value="REDEEMED">Terpakai</SelectItem>
+                <SelectItem value="REDEEMED">{VOUCHER_STATUS_LABELS.REDEEMED}</SelectItem>
                 <SelectItem value="EXPIRED">Kedaluwarsa</SelectItem>
+                <SelectItem value="VOIDED">Dibatalkan</SelectItem>
+                <SelectItem value="ARCHIVED">Arsip</SelectItem>
               </SelectContent>
             </Select>
           </AdminFilterBar>
@@ -418,31 +402,44 @@ export function VouchersClient({
           <AdminSurface padded={false} busy={isListPending}>
             <div className="space-y-3 p-4 md:hidden">
               {vouchers.map((voucher) => {
-                const status = getVoucherStatus(voucher);
+                const status = voucher.status;
                 return (
                   <article key={voucher.id} className="rounded-xl border border-border p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <Link
-                          href={`/admin/purchases?query=${encodeURIComponent(voucher.code)}`}
+                          href={voucherOrderPath(voucher)}
                           className="font-mono text-sm font-medium text-foreground hover:underline"
                         >
                           {voucher.code}
                         </Link>
-                        <p className="mt-1 font-medium">{voucher.services?.name || "Layanan"}</p>
+                        <p className="mt-1 font-medium">{voucher.service_name}</p>
                         <p className="text-sm text-muted-foreground">{voucher.recipient_name}</p>
+                        {isBundle(voucher) ? (
+                          <p className="mt-1 text-sm tabular-nums">
+                            {sessionProgress(voucher.redeemed_session_count, voucher.session_count)}
+                          </p>
+                        ) : null}
                       </div>
-                      <span className={`inline-flex rounded-full px-2 py-1 text-xs ${STATUS_CONFIG[status].color}`}>
-                        {STATUS_CONFIG[status].label}
-                      </span>
+                      <VoucherStatusBadge status={status} />
                     </div>
-                    <div className="mt-4 flex items-center justify-between gap-3">
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                       <p className="text-sm font-medium tabular-nums">{formatCurrency(voucher.amount)}</p>
-                      {status === "active" ? (
-                        <Button type="button" size="sm" className="min-h-11" onClick={() => openActionDialog(voucher, "redeem")}>
-                          Tukarkan
+                      <div className="flex flex-wrap gap-2">
+                        <Button type="button" size="sm" variant="outline" className="min-h-11" onClick={() => setDetailVoucher(voucher)}>
+                          Detail
                         </Button>
-                      ) : null}
+                        {status === "ACTIVE" && !voucher.archived_at ? (
+                          <Button type="button" size="sm" className="min-h-11" onClick={() => openActionDialog(voucher, "redeem")}>
+                            Tukarkan
+                          </Button>
+                        ) : null}
+                        {status !== "ACTIVE" || voucher.archived_at ? (
+                          <Button type="button" size="sm" variant="ghost" className="min-h-11" disabled={isArchiving} onClick={() => setPendingArchiveVoucher(voucher)}>
+                            {voucher.archived_at ? "Keluarkan dari arsip" : "Arsipkan"}
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
                   </article>
                 );
@@ -478,13 +475,12 @@ export function VouchersClient({
                 <tbody className="divide-y divide-border">
                   {vouchers.map((voucher) => {
                     const isOptimistic = Boolean(voucher.isSyncing);
-                    const status = getVoucherStatus(voucher);
-                    const config = STATUS_CONFIG[status];
-                    const isDeleteBusy =
-                      isDeletingVoucher && pendingDeleteVoucher?.id === voucher.id;
+                    const status = voucher.status;
+                    const isArchiveBusy =
+                      isArchiving && pendingArchiveVoucher?.id === voucher.id;
                     const isActionBusy =
                       isOptimistic ||
-                      isDeleteBusy ||
+                      isArchiveBusy ||
                       (isProcessing && selectedVoucher?.id === voucher.id);
 
                     return (
@@ -498,7 +494,7 @@ export function VouchersClient({
                         <td className="p-4">
                           <div className="flex items-center gap-2">
                             <Link
-                              href={`/admin/purchases?query=${encodeURIComponent(voucher.code)}`}
+                              href={voucherOrderPath(voucher)}
                               className="rounded bg-muted px-2 py-1 font-mono text-sm text-foreground hover:underline"
                             >
                               {voucher.code}
@@ -523,10 +519,10 @@ export function VouchersClient({
                         </td>
                         <td className="p-4">
                           <p className="text-foreground font-medium">
-                            {voucher.services?.name || "Layanan tidak diketahui"}
+                            {voucher.service_name}
                           </p>
                           <p className="text-xs text-muted-foreground">
-                            {voucher.services?.duration || 0} menit
+                            {voucher.service_duration} menit
                           </p>
                         </td>
                         <td className="p-4">
@@ -557,12 +553,12 @@ export function VouchersClient({
                           </p>
                         </td>
                         <td className="p-4">
-                          <span
-                            className={`inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full ${config.color}`}
-                          >
-                            <HugeiconsIcon icon={config.icon} size={12} />
-                            {config.label}
-                          </span>
+                          <VoucherStatusBadge status={status} />
+                          {isBundle(voucher) ? (
+                            <span className="mt-1 block text-xs text-muted-foreground tabular-nums">
+                              {sessionProgress(voucher.redeemed_session_count, voucher.session_count)}
+                            </span>
+                          ) : null}
                           {isOptimistic && (
                             <span className="ml-2 inline-flex items-center gap-1 text-[11px] text-muted-foreground">
                               <HugeiconsIcon
@@ -576,12 +572,22 @@ export function VouchersClient({
                         </td>
                         <td className="p-4">
                           <div className="flex items-center justify-end gap-1">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              aria-label={`Detail ${voucher.code}`}
+                              disabled={isActionBusy}
+                              onClick={() => setDetailVoucher(voucher)}
+                            >
+                              Detail
+                            </Button>
                             <AdminRowOverflowMenu
                               label={`Buka aksi untuk ${voucher.code}`}
-                              busy={isDeleteBusy}
+                              busy={isArchiveBusy}
                               disabled={isActionBusy}
                             >
-                                  {status === "active" ? (
+                                  {status === "ACTIVE" && !voucher.archived_at ? (
                                     <>
                                       <DropdownMenuItem
                                         onSelect={() =>
@@ -608,18 +614,17 @@ export function VouchersClient({
                                         <Ban />
                                         Batalkan
                                       </DropdownMenuItem>
-                                      <DropdownMenuSeparator />
                                     </>
-                                  ) : null}
-                                  <DropdownMenuItem
-                                    variant="destructive"
-                                    onSelect={() =>
-                                      setPendingDeleteVoucher(voucher)
-                                    }
-                                  >
-                                    <Trash2 />
-                                    Hapus
-                                  </DropdownMenuItem>
+                                  ) : (
+                                    <DropdownMenuItem
+                                      onSelect={() =>
+                                        setPendingArchiveVoucher(voucher)
+                                      }
+                                    >
+                                      {voucher.archived_at ? <ArchiveRestore /> : <Archive />}
+                                      {voucher.archived_at ? "Keluarkan dari arsip" : "Arsipkan"}
+                                    </DropdownMenuItem>
+                                  )}
                             </AdminRowOverflowMenu>
                           </div>
                         </td>
@@ -641,9 +646,15 @@ export function VouchersClient({
         )}
       </AdminPageBody>
 
+      <VoucherDetailDialog
+        voucher={detailVoucher}
+        onClose={() => setDetailVoucher(null)}
+        onRedeem={(voucher, chosen) => openActionDialog(voucher, "redeem", chosen ?? null)}
+      />
+
       {/* Action Confirmation Dialog */}
       <Dialog open={!!actionType} onOpenChange={() => closeActionDialog()}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="font-sans font-semibold text-xl flex items-center gap-2">
               {actionType === "redeem" && (
@@ -679,11 +690,13 @@ export function VouchersClient({
             </DialogTitle>
             <DialogDescription>
               {actionType === "redeem" &&
-                "Tandai voucher ini sudah dipakai. Tindakan ini tidak bisa dibatalkan."}
+                (needsSession
+                  ? "Tandai satu sesi sudah dipakai. Tindakan ini tidak bisa dibatalkan."
+                  : "Tandai voucher ini sudah dipakai. Tindakan ini tidak bisa dibatalkan.")}
               {actionType === "extend" &&
                 "Perpanjang tanggal berlaku voucher ini."}
               {actionType === "void" &&
-                "Batalkan voucher ini. Voucher langsung kedaluwarsa dan tidak bisa dipakai."}
+                "Batalkan voucher ini. Voucher langsung tidak berlaku dan tidak bisa dipakai."}
             </DialogDescription>
           </DialogHeader>
 
@@ -699,10 +712,28 @@ export function VouchersClient({
                   </span>
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  {selectedVoucher.services?.name} •{" "}
+                  {selectedVoucher.service_name} •{" "}
                   {selectedVoucher.recipient_name}
                 </p>
+                {isBundle(selectedVoucher) ? (
+                  <p className="mt-1 text-sm text-muted-foreground tabular-nums">
+                    {sessionProgress(
+                      selectedVoucher.redeemed_session_count,
+                      selectedVoucher.session_count,
+                    )}{" "}
+                    terpakai
+                  </p>
+                ) : null}
               </div>
+
+              {needsSession && (
+                <VoucherSessionPicker
+                  voucherId={selectedVoucher.id}
+                  value={sessionId}
+                  onChange={setSessionId}
+                  disabled={isProcessing}
+                />
+              )}
 
               {actionType === "extend" && (
                 <div className="space-y-3">
@@ -740,15 +771,35 @@ export function VouchersClient({
               )}
 
               {actionType === "void" && (
-                <div className="flex items-start gap-3 p-3 bg-destructive/10 rounded-lg border border-destructive/30">
-                  <HugeiconsIcon
-                    icon={AlertCircleIcon}
-                    size={20}
-                    className="text-destructive shrink-0 mt-0.5"
-                  />
-                  <p className="text-sm text-destructive">
-                    Tindakan ini tidak bisa dibatalkan. Voucher langsung kedaluwarsa.
-                  </p>
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <label
+                      htmlFor={VOID_REASON_ID}
+                      className="block text-sm text-muted-foreground"
+                    >
+                      Alasan (opsional)
+                    </label>
+                    <Textarea
+                      id={VOID_REASON_ID}
+                      value={voidReason}
+                      maxLength={REASON_MAX_LENGTH}
+                      onChange={(event) => setVoidReason(event.target.value)}
+                      disabled={isProcessing}
+                    />
+                  </div>
+                  <div className="flex items-start gap-3 p-3 bg-destructive/10 rounded-lg border border-destructive/30">
+                    <HugeiconsIcon
+                      icon={AlertCircleIcon}
+                      size={20}
+                      className="text-destructive shrink-0 mt-0.5"
+                    />
+                    <p className="text-sm text-destructive">
+                      Tindakan ini tidak bisa dibatalkan.{" "}
+                      {isBundle(selectedVoucher)
+                        ? "Sesi yang tersisa tidak bisa dipakai lagi."
+                        : "Voucher tidak bisa dipakai lagi."}
+                    </p>
+                  </div>
                 </div>
               )}
             </div>
@@ -764,7 +815,7 @@ export function VouchersClient({
             </Button>
             <Button
               onClick={handleAction}
-              disabled={isProcessing}
+              disabled={isProcessing || (needsSession && !sessionId)}
               className={
                 actionType === "void"
                   ? "bg-destructive hover:bg-destructive/90"
@@ -787,55 +838,55 @@ export function VouchersClient({
       </Dialog>
 
       <AlertDialog
-        open={Boolean(pendingDeleteVoucher)}
-        onOpenChange={(open) => !open && closeDeleteDialog()}
+        open={Boolean(pendingArchiveVoucher)}
+        onOpenChange={(open) => !open && closeArchiveDialog()}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogMedia className="bg-destructive/10 text-destructive">
-              <AlertTriangle />
+            <AlertDialogMedia>
+              {isUnarchiving ? <ArchiveRestore /> : <Archive />}
             </AlertDialogMedia>
-            <AlertDialogTitle>Hapus voucher permanen?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {isUnarchiving ? "Keluarkan voucher dari arsip?" : "Arsipkan voucher?"}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              Voucher dan ulasan terkait akan terhapus. Pembelian tetap ada,
-              tanpa detail voucher.
+              {isUnarchiving
+                ? "Voucher kembali tampil di daftar dan dihitung lagi di dasbor."
+                : "Voucher disembunyikan dari daftar dan tidak dihitung di dasbor. Data dan riwayatnya tetap tersimpan di filter Arsip."}
             </AlertDialogDescription>
           </AlertDialogHeader>
 
-          {pendingDeleteVoucher ? (
-            <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm">
+          {pendingArchiveVoucher ? (
+            <div className="rounded-xl bg-muted p-4 text-sm">
               <p className="font-medium text-foreground">
-                {pendingDeleteVoucher.recipient_name}
+                {pendingArchiveVoucher.recipient_name}
               </p>
               <p className="font-mono text-muted-foreground">
-                {pendingDeleteVoucher.code}
+                {pendingArchiveVoucher.code}
               </p>
               <p className="mt-2 text-muted-foreground">
-                {pendingDeleteVoucher.services?.name || "Layanan tidak diketahui"} •{" "}
-                {formatCurrency(pendingDeleteVoucher.amount)}
+                {pendingArchiveVoucher.service_name} •{" "}
+                {formatCurrency(pendingArchiveVoucher.amount)}
               </p>
             </div>
           ) : null}
 
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={Boolean(isDeletingVoucher)}>
+            <AlertDialogCancel disabled={isArchiving}>
               Batal
             </AlertDialogCancel>
             <Button
-              variant="destructive"
-              disabled={Boolean(isDeletingVoucher)}
-              onClick={handleDeleteVoucher}
+              disabled={isArchiving}
+              onClick={handleArchive}
             >
-              {isDeletingVoucher ? (
+              {isArchiving ? (
                 <HugeiconsIcon
                   icon={Loading03Icon}
                   size={16}
                   className="animate-spin"
                 />
-              ) : (
-                <Trash2 />
-              )}
-              Hapus permanen
+              ) : null}
+              {isUnarchiving ? "Keluarkan dari arsip" : "Arsipkan"}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

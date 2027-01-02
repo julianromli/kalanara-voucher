@@ -35,9 +35,8 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-vi.mock("@/lib/scalev/mappers", () => ({
-  mapScalevPaymentMethodToLocal: vi.fn(() => "BANK_TRANSFER"),
-}));
+vi.mock("@/lib/payment/voucher-service", () => ({ createVoucherOnPaymentSuccess: vi.fn() }));
+vi.mock("@/lib/payment/order-status-reads", () => ({ getOrderForStatusById: vi.fn() }));
 
 describe("destructive order permissions", () => {
   test("grants hard delete permission only to super admin", () => {
@@ -118,41 +117,9 @@ describe("destructive order actions", () => {
     });
   });
 
-  test("clearAllOrdersHard calls transactional RPC with null payload and audits success", async () => {
-    rpcMock.mockResolvedValueOnce({
-      data: [
-        {
-          success: true,
-          message: "2 pembelian berhasil dihapus permanen.",
-          deleted_order_count: 2,
-          deleted_voucher_count: 2,
-          deleted_review_count: 2,
-          deleted_webhook_event_count: 1,
-        },
-      ],
-      error: null,
-    });
-
-    const { clearAllOrdersHard } = await import("@/lib/actions/orders");
-
-    const result = await clearAllOrdersHard();
-
-    expect(rpcMock).toHaveBeenCalledWith("hard_delete_orders", {
-      order_ids: null,
-    });
-    expect(logAdminAuditMock).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        action: "order.hard_delete_all",
-        details: expect.objectContaining({
-          deletedOrderCount: 2,
-          deletedVoucherCount: 2,
-          deletedReviewCount: 2,
-          deletedWebhookEventCount: 1,
-        }),
-      }),
-    );
-    expect(result.deletedOrderCount).toBe(2);
+  test("no longer offers deleting every order", async () => {
+    const orderActions = await import("@/lib/actions/orders");
+    expect(orderActions).not.toHaveProperty("clearAllOrdersHard");
   });
 
   test("returns structured conflict failure and skips audit when rpc rejects single-delete scope", async () => {
@@ -199,9 +166,9 @@ describe("destructive order actions", () => {
       error: rpcError,
     });
 
-    const { clearAllOrdersHard } = await import("@/lib/actions/orders");
+    const { deleteOrderHard } = await import("@/lib/actions/orders");
 
-    await expect(clearAllOrdersHard()).rejects.toEqual(rpcError);
+    await expect(deleteOrderHard("order-1")).rejects.toEqual(rpcError);
     expect(logAdminAuditMock).not.toHaveBeenCalled();
     expect(revalidateTagMock).not.toHaveBeenCalled();
     expect(revalidatePathMock).not.toHaveBeenCalled();

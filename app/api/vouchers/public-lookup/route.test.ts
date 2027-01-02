@@ -43,6 +43,11 @@ describe("GET /api/vouchers/public-lookup", () => {
         order_id: "order-uuid-1",
         expiry_date: "2027-01-01",
         is_redeemed: false,
+        voided_at: "2026-12-01T00:00:00Z",
+        void_reason: "alasan internal",
+        voucher_sessions: [
+          { id: "session-uuid-1", position: 1, treatment_name: "Signature Massage", duration: 90, redeemed_at: null },
+        ],
         amount: 450000,
         services: {
           name: "Signature Massage",
@@ -63,12 +68,18 @@ describe("GET /api/vouchers/public-lookup", () => {
     const body = await response.json();
     expect(body.found).toBe(true);
     expect(Object.keys(body.voucher).sort()).toEqual(
-      ["amount", "code", "expiryDate", "isRedeemed", "recipientName", "service"].sort()
+      ["amount", "code", "expiryDate", "isRedeemed", "recipientName", "service", "sessions", "status"].sort()
     );
     expect(Object.keys(body.voucher.service).sort()).toEqual(
       ["duration", "image", "name"].sort()
     );
+    expect(body.voucher.status).toBe("VOIDED");
+    expect(body.voucher.sessions).toEqual([
+      { position: 1, name: "Signature Massage", duration: 90, redeemed: false },
+    ]);
     const serialized = JSON.stringify(body);
+    expect(serialized).not.toContain("session-uuid-1");
+    expect(serialized).not.toContain("alasan internal");
     expect(serialized).not.toContain("voucher-uuid-1");
     expect(serialized).not.toContain("faiz@example.com");
     expect(serialized).not.toContain("6281234567890");

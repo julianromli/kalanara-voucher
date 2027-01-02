@@ -21,7 +21,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
 }));
 
-import { addPastStamp, addStamp, buildFollowupMessage, claimReward, correctStampDate, correctStampService, correctVoidStamp, listStampHistory, listMemberProfileAudit, listMembers, markFollowupSent, saveRewards, searchMembers, selfSignup, updateMember, voidStamp } from "@/lib/actions/members";
+import { getMember, getSignupQr, listStampLog, redeemBirthday, registerMember, addPastStamp, addStamp, buildFollowupMessage, claimReward, correctStampDate, correctStampService, correctVoidStamp, listStampHistory, listMemberProfileAudit, listMembers, markFollowupSent, saveRewards, searchMembers, selfSignup, updateMember, voidStamp } from "@/lib/actions/members";
 import { AdminPermission } from "@/lib/auth/admin-rbac";
 
 const access = {
@@ -174,7 +174,7 @@ describe("member actions", () => {
     expect(result.status).toBe("already_claimed");
     expect(requireAdminPermissionMock).toHaveBeenCalledWith(AdminPermission.MEMBERS_OPERATE);
     expect(rpc).toHaveBeenCalledWith(
-      "member_claim_reward",
+      "member_claim_reward_for_service",
       expect.objectContaining({ p_expected_name: "Treatment gratis" }),
     );
   });
@@ -560,6 +560,7 @@ describe("listMembers", () => {
       name: "Dinda Salsabilla",
       phone: "6282212347221",
       effectiveTier: 0,
+      tierName: "Member",
       stampCount: 9,
       lastVisitAt: "2026-09-01T04:00:00+00:00",
       createdAt: "2026-01-10T03:00:00+00:00",
@@ -1227,5 +1228,160 @@ describe("buildFollowupMessage after a stamp void", () => {
 
     if (result.status !== "ok") throw new Error(result.status);
     expect(result.text).toContain("tinggal 6 lagi buat Reward 10");
+  });
+});
+
+describe("membership structure", () => {
+  type Result = { data?: unknown; error?: unknown; count?: number };
+  const SERVICE_ID = "d0e1f2a3-b4c5-3d4e-7f8a-9b0c1d2e3f4a";
+  const child = `${new Date().getUTCFullYear() - 8}-01-01`;
+  const profile = { name: "Rina", phone: "081234564471", birthDate: "1994-03-12", waConsent: false };
+  const tooYoung = {
+    status: "member_too_young",
+    message: "Usia member minimal 12 tahun. Cek lagi tanggal lahirnya.",
+  };
+  let selects: Record<string, string>;
+
+  /** `tables[name]` answers reads; `tables[name + ":insert"]` answers inserts. */
+  function fakeDb(tables: Record<string, Result>, rpcs: Record<string, Result> = {}) {
+    selects = {};
+    const from = vi.fn((table: string) => {
+      let key = table;
+      const answer = (extra: Result = {}) => Promise.resolve({ data: null, error: null, ...(tables[key] ?? extra) });
+      const chain: Record<string, unknown> = {
+        select: (columns: string) => {
+          selects[table] ??= columns;
+          return chain;
+        },
+        insert: () => {
+          key = `${table}:insert`;
+          return chain;
+        },
+        range: (start: number) => (start > 0 ? Promise.resolve({ data: [], error: null }) : answer({ data: [] })),
+        maybeSingle: () => answer(),
+        single: () => answer(),
+        then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
+          answer({ data: [] }).then(resolve, reject),
+      };
+      for (const method of ["eq", "is", "in", "gte", "lte", "not", "order", "limit"]) chain[method] = () => chain;
+      return chain;
+    });
+    const rpc = vi.fn(async (name: string) => ({ data: null, error: null, ...rpcs[name] }));
+    mockClient(rpc, from);
+    return rpc;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    requireAdminPermissionMock.mockResolvedValue(managerAccess);
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://voucher.kalanaraspa.com");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  test("claims and redeems by service id", async () => {
+    const rpc = fakeDb({}, {
+      member_claim_reward_for_service: { data: { status: "invalid_service" } },
+      member_redeem_birthday_for_service: { data: { status: "not_in_window" } },
+    });
+
+    const claim = await claimReward({ memberId: MEMBER_ID, milestone: 5, serviceId: SERVICE_ID, expectedName: "Totok" });
+    expect(claim.status).toBe("invalid_service");
+    expect(rpc).toHaveBeenCalledWith("member_claim_reward_for_service", {
+      p_member_id: MEMBER_ID,
+      p_milestone: 5,
+      p_service_id: SERVICE_ID,
+      p_service_name: null,
+      p_admin_id: managerAccess.userId,
+      p_expected_name: "Totok",
+    });
+
+    await redeemBirthday({ memberId: MEMBER_ID, serviceId: SERVICE_ID });
+    expect(rpc).toHaveBeenCalledWith("member_redeem_birthday_for_service", {
+      p_member_id: MEMBER_ID,
+      p_service_id: SERVICE_ID,
+      p_service_name: null,
+      p_admin_id: managerAccess.userId,
+    });
+
+    expect(await redeemBirthday({ memberId: MEMBER_ID, serviceId: "totok" })).toEqual({ status: "invalid" });
+    expect(await redeemBirthday({ memberId: MEMBER_ID })).toEqual({ status: "invalid" });
+  });
+
+  test("registration enforces the configured minimum age", async () => {
+    fakeDb({ "members:insert": { data: { id: MEMBER_ID } } });
+    expect(await registerMember({ ...profile, birthDate: child })).toEqual(tooYoung);
+
+    fakeDb({ app_settings: { data: { member_min_age_years: 6 } }, "members:insert": { data: { id: MEMBER_ID } } });
+    expect((await registerMember({ ...profile, birthDate: child })).status).toBe("created");
+  });
+
+  test("maps the database birth date errors", async () => {
+    const error = { code: "23514", message: "member_too_young", details: "Minimum age is 12 years." };
+    fakeDb({ "members:insert": { error } }, { member_update_profile: { error } });
+    expect(await registerMember(profile)).toEqual(tooYoung);
+    expect(await updateMember({ memberId: MEMBER_ID, ...profile })).toEqual(tooYoung);
+
+    fakeDb({ "members:insert": { error: { code: "23514", message: "invalid_birth_date" } } });
+    expect((await registerMember(profile)).status).toBe("invalid_birth_date");
+  });
+
+  test("a profile edit checks age only when the birth date changes", async () => {
+    const rpc = fakeDb(
+      { members: { data: { birth_date: child } } },
+      { member_update_profile: { data: { status: "ok", fields: ["name"] } } },
+    );
+    expect((await updateMember({ memberId: MEMBER_ID, ...profile, birthDate: child })).status).toBe("saved");
+    rpc.mockClear();
+    expect(await updateMember({ memberId: MEMBER_ID, ...profile, birthDate: child.replace("01-01", "01-02") })).toEqual(tooYoung);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  test("self sign-up enforces the minimum age", async () => {
+    headerState.ip = "203.0.113.99";
+    const rpc = fakeDb(
+      { member_signup_qr: { data: { id: "qr-1" } } },
+      { member_self_signup: { error: { code: "23514", message: "member_too_young" } } },
+    );
+    const input = { qrToken: "ab".repeat(16), ...profile, phone: "081299990001" };
+    expect(await selfSignup({ ...input, birthDate: child })).toEqual(tooYoung);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(await selfSignup(input)).toEqual(tooYoung);
+  });
+
+  test("the summary takes level names from member_tiers, with a fallback", async () => {
+    const rpcs = { get_member_summary: { data: summaryRpc({ effective_tier: 2 }) } };
+    fakeDb({ member_tiers: { data: [{ tier: 2, name: "Perak", min_stamps: 20, benefit_label: "diskon 7%" }] } }, rpcs);
+    expect(await getMember(MEMBER_ID)).toMatchObject({ summary: { tierName: "Perak", benefitLabel: "diskon 7%" } });
+
+    fakeDb({ member_tiers: { error: { message: "down" } } }, rpcs);
+    expect(await getMember(MEMBER_ID)).toMatchObject({ summary: { tierName: "Silver", benefitLabel: "diskon 5%*" } });
+  });
+
+  test("the stamp log reads actor names and period starts", async () => {
+    fakeDb({
+      member_stamps: {
+        data: [{
+          id: "s1", member_id: MEMBER_ID, visit_date: "2026-12-01", service_name: "Totok",
+          created_by: "actor-1", created_at: "2026-12-01T03:00:00Z", voided_at: null,
+          member_periods: { starts_on: "2026-03-12" },
+        }],
+      },
+      members: { data: [{ id: MEMBER_ID, name: "Rina", phone: "6281234564471" }] },
+      actors: { data: [{ id: "actor-1", display_name: "Sari Kasir" }] },
+    });
+    const result = await listStampLog();
+    expect(result).toMatchObject({ page: { rows: [{ recordedBy: "Sari Kasir", cycleStart: "2026-03-12" }] } });
+    expect(selects.member_stamps).not.toContain("cycle_start");
+    expect(selects.admins).toBeUndefined();
+  });
+
+  test("sign-up counts come from member_status", async () => {
+    fakeDb({
+      member_signup_qr: { data: { id: "qr-1", token: "ab".repeat(16), created_at: "2026-12-01T00:00:00Z" } },
+      members: { data: [{ id: MEMBER_ID, name: "Rina", created_at: "2026-12-01T00:00:00Z" }], count: 1 },
+      member_status: { data: [{ member_id: MEMBER_ID, stamp_count: 4 }] },
+    });
+    expect(await getSignupQr()).toMatchObject({ status: "ok", recent: [{ stampCount: 4 }] });
+    expect(selects.member_stamps).toBeUndefined();
   });
 });

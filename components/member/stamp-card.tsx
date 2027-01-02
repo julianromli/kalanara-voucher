@@ -1,7 +1,7 @@
 import { Check, Gift } from "lucide-react";
 import { progressCopy } from "@/lib/membership/copy";
 import { formatMemberDate } from "@/lib/membership/format";
-import { tierName } from "@/lib/membership/rules";
+import { tierLabel } from "@/lib/membership/rules";
 import type { MemberSummary } from "@/lib/membership/summary";
 import { cn } from "@/lib/utils";
 
@@ -37,7 +37,7 @@ export function StampCard({ summary }: StampCardProps) {
         {summary.stampCount === 0
           ? "Tiap 5 stamp ada reward."
           : summary.stampCount >= 30
-            ? `Stamp berhenti di 30. Mulai lagi dari 0 tanggal ${formatMemberDate(summary.resetOn)}. Level turun ke ${tierName(Math.max(summary.effectiveTier - 1, 0))}.`
+            ? `Stamp berhenti di 30. Mulai lagi dari 0 tanggal ${formatMemberDate(summary.resetOn)}. Level turun ke ${tierLabel(Math.max(summary.effectiveTier - 1, 0), summary.tiers)}.`
             : progress.detail}
       </p>
       {summary.stampCount === 0 ? (

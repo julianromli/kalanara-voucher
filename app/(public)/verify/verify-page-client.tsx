@@ -12,12 +12,15 @@ import {
   Calendar,
   QrCode,
   Keyboard,
+  Ban,
+  type LucideIcon,
 } from "lucide-react";
 import { formatCurrency } from "@/lib/constants";
 import { formatVoucherExpiryDate } from "@/lib/format-date";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { PublicVoucherLookup } from "@/lib/types";
+import { isVoucherStatus, voucherStatus, type VoucherStatus } from "@/lib/vouchers/status";
 
 // The manual tab is the default, so the camera code (and jsQR) only loads
 // once someone opens the scanner tab.
@@ -29,6 +32,27 @@ const QRScanner = dynamic(() => import("@/components/qr-scanner"), {
 });
 
 export const VOUCHER_CODE_PLACEHOLDER = "Contoh: KSP-2026-XXXXXXXX";
+
+const STATUS_DISPLAY: Record<
+  VoucherStatus,
+  { text: string; color: string; bg: string; icon: LucideIcon }
+> = {
+  ACTIVE: { text: "Voucher Aktif", color: "text-success", bg: "bg-success/10", icon: CheckCircle },
+  REDEEMED: { text: "Voucher Sudah Digunakan", color: "text-info", bg: "bg-info/10", icon: CheckCircle },
+  EXPIRED: { text: "Voucher Kadaluarsa", color: "text-destructive", bg: "bg-destructive/10", icon: XCircle },
+  VOIDED: { text: "Voucher Dibatalkan", color: "text-destructive", bg: "bg-destructive/10", icon: Ban },
+};
+
+function statusOf(voucher: PublicVoucherLookup): VoucherStatus {
+  return isVoucherStatus(voucher.status)
+    ? voucher.status
+    : voucherStatus({ is_redeemed: voucher.isRedeemed, expiry_date: voucher.expiryDate });
+}
+
+function sessionLabel(redeemed: boolean, status: VoucherStatus) {
+  if (redeemed) return "Sudah dipakai";
+  return status === "ACTIVE" ? "Belum dipakai" : "Tidak berlaku";
+}
 
 export interface VoucherSearchResult {
   /** The code that was searched, normalised to upper case. */
@@ -134,37 +158,11 @@ export function VerifyPageClient({ initialCode, initialResult = null }: VerifyPa
     void verifyCode(scannedCode);
   };
 
-  const getStatusDisplay = (voucher: NonNullable<typeof searchResult>["voucher"]) => {
-    if (!voucher) {
-      return { text: "Unknown", color: "text-muted-foreground", bg: "bg-muted" };
-    }
-
-    if (voucher.isRedeemed) {
-      return {
-        text: "Redeemed",
-        color: "text-info",
-        bg: "bg-info/10",
-        icon: CheckCircle,
-      };
-    }
-
-    const isExpired = new Date(voucher.expiryDate) < new Date();
-    if (isExpired) {
-      return {
-        text: "Expired",
-        color: "text-destructive",
-        bg: "bg-destructive/10",
-        icon: XCircle,
-      };
-    }
-
-    return {
-      text: "Valid",
-      color: "text-success",
-      bg: "bg-success/10",
-      icon: CheckCircle,
-    };
-  };
+  const status = searchResult?.voucher ? statusOf(searchResult.voucher) : "ACTIVE";
+  const display = STATUS_DISPLAY[status];
+  const sessions = [...(searchResult?.voucher?.sessions ?? [])].sort(
+    (left, right) => left.position - right.position
+  );
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-muted to-background">
@@ -277,29 +275,22 @@ export function VerifyPageClient({ initialCode, initialResult = null }: VerifyPa
             >
               {searchResult.found && searchResult.voucher ? (
                 <div className="bg-card rounded-2xl overflow-hidden shadow-spa-lg">
-                  {(() => {
-                    const status = getStatusDisplay(searchResult.voucher);
-                    return (
-                      <div className={`${status.bg} px-6 py-4 flex items-center justify-between`}>
-                        <div className="flex items-center gap-3">
-                          {status.icon ? (
-                            <status.icon size={24} className={status.color} />
-                          ) : null}
-                          <span className={`font-semibold ${status.color}`}>
-                            Voucher{" "}
-                            {status.text === "Valid"
-                              ? "Aktif"
-                              : status.text === "Redeemed"
-                                ? "Sudah Digunakan"
-                                : "Kadaluarsa"}
-                          </span>
-                        </div>
-                        <span className="font-mono text-sm">{searchResult.voucher.code}</span>
-                      </div>
-                    );
-                  })()}
+                  <div className={`${display.bg} px-6 py-4 flex flex-wrap items-center justify-between gap-2`}>
+                    <div className="flex items-center gap-3">
+                      <display.icon size={24} className={display.color} />
+                      <span className={`font-semibold ${display.color}`}>{display.text}</span>
+                    </div>
+                    <span className="font-mono text-sm">{searchResult.voucher.code}</span>
+                  </div>
 
                   <div className="p-6 space-y-6">
+                    {status === "VOIDED" ? (
+                      <p className="text-sm text-muted-foreground">
+                        Voucher ini sudah dibatalkan dan tidak bisa dipakai. Hubungi Kalanara Spa
+                        kalau kamu merasa ini keliru.
+                      </p>
+                    ) : null}
+
                     <div className="flex gap-4">
                       <div className="relative h-24 w-24 overflow-hidden rounded-xl">
                         <Image
@@ -345,6 +336,43 @@ export function VerifyPageClient({ initialCode, initialResult = null }: VerifyPa
                         </p>
                       </div>
                     </div>
+
+                    {sessions.length > 1 ? (
+                      <section aria-labelledby="voucher-sessions-title">
+                        <div className="mb-3 flex items-center justify-between gap-3">
+                          <h3 id="voucher-sessions-title" className="font-semibold text-foreground">
+                            Isi paket
+                          </h3>
+                          <span className="text-sm text-muted-foreground tabular-nums">
+                            {sessions.filter((session) => session.redeemed).length}/{sessions.length} sesi terpakai
+                          </span>
+                        </div>
+                        <ol className="space-y-2">
+                          {sessions.map((session) => (
+                            <li
+                              key={session.position}
+                              className="flex items-center justify-between gap-3 rounded-xl bg-background p-4"
+                            >
+                              <div className="min-w-0">
+                                <p className="font-medium text-foreground">
+                                  {session.position}. {session.name}
+                                </p>
+                                <p className="text-sm text-muted-foreground">{session.duration} menit</p>
+                              </div>
+                              <span
+                                className={`shrink-0 text-sm ${
+                                  !session.redeemed && status === "ACTIVE"
+                                    ? "font-medium text-success"
+                                    : "text-muted-foreground"
+                                }`}
+                              >
+                                {sessionLabel(session.redeemed, status)}
+                              </span>
+                            </li>
+                          ))}
+                        </ol>
+                      </section>
+                    ) : null}
                   </div>
                 </div>
               ) : (

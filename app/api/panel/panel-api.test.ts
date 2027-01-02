@@ -79,7 +79,8 @@ vi.mock("@/lib/supabase/admin", () => {
 const FULL_SECRET = "full-secret-for-tests-0123456789abcdef";
 const STAGING_SECRET = "staging-secret-for-tests-0123456789abcd";
 const ADMIN_SECRET = "admin-secret-for-tests-0123456789abcdefgh";
-const ACTOR_ID = "0a0a0a0a-0000-4000-8000-000000000001";
+const PANEL_ID = "0a0a0a0a-0000-4000-8000-000000000001";
+const CASHIER_ID = "0c0c0c0c-0000-4000-8000-000000000003";
 const MEMBER_ID = "11111111-1111-4111-8111-111111111111";
 const TEST_MEMBER_ID = "22222222-2222-4222-8222-222222222222";
 const SERVICE_ID = "33333333-3333-4333-8333-333333333333";
@@ -211,7 +212,10 @@ let infoSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   vi.resetModules();
   db.tables = { members: membersTable() };
-  db.rpcs = { get_member_summary: (args) => ({ data: summaryRow(String(args.p_member_id)) }) };
+  db.rpcs = {
+    get_member_summary: (args) => ({ data: summaryRow(String(args.p_member_id)) }),
+    ensure_panel_actor: () => ({ data: CASHIER_ID }),
+  };
   db.calls = [];
   vi.stubEnv(
     "PANEL_API_KEYS",
@@ -221,7 +225,7 @@ beforeEach(() => {
       { id: "panel-admin", secret: ADMIN_SECRET, scope: "admin" },
     ])
   );
-  vi.stubEnv("PANEL_ACTOR_ID", ACTOR_ID);
+  vi.stubEnv("PANEL_ACTOR_ID", PANEL_ID);
   vi.stubEnv("PANEL_STAGING_TEST_HP", "0812-9999-0000");
   vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://voucher.kalanaraspa.com");
   infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
@@ -349,7 +353,7 @@ describe("writes", () => {
 
     expect(response.status).toBe(400);
     expect((await json(response)).code).toBe("idempotency_key_required");
-    expect(rpcCalls("member_redeem_birthday")).toHaveLength(0);
+    expect(rpcCalls("member_redeem_birthday_for_service")).toHaveLength(0);
   });
 
   test("need the cashier as actor", async () => {
@@ -366,7 +370,7 @@ describe("writes", () => {
 
   test("a retry with the same Idempotency-Key replays the first answer without writing again", async () => {
     const { POST } = await import("@/app/api/panel/members/[id]/birthday/redeem/route");
-    db.rpcs.member_redeem_birthday = () => ({
+    db.rpcs.member_redeem_birthday_for_service = () => ({
       data: { status: "ok", redemption_id: "r-1", birthday_year: 2026 },
     });
     const path = "/api/panel/members/" + MEMBER_ID + "/birthday/redeem";
@@ -378,12 +382,12 @@ describe("writes", () => {
     expect(second.status).toBe(200);
     expect(await json(second)).toEqual(await json(first));
     expect(second.headers.get("Idempotent-Replayed")).toBe("true");
-    expect(rpcCalls("member_redeem_birthday")).toHaveLength(1);
+    expect(rpcCalls("member_redeem_birthday_for_service")).toHaveLength(1);
   });
 
   test("the same Idempotency-Key with a different body is refused", async () => {
     const { POST } = await import("@/app/api/panel/members/[id]/birthday/redeem/route");
-    db.rpcs.member_redeem_birthday = () => ({ data: { status: "ok", redemption_id: "r-1" } });
+    db.rpcs.member_redeem_birthday_for_service = () => ({ data: { status: "ok", redemption_id: "r-1" } });
     const path = "/api/panel/members/" + MEMBER_ID + "/birthday/redeem";
 
     await POST(panelRequest("POST", path, { actor: kasir }, { idempotencyKey: "k-1" }), params({ id: MEMBER_ID }));
@@ -413,7 +417,7 @@ describe("writes", () => {
     expect(audit).toBeTruthy();
     const entry = JSON.parse(String(audit?.[1]));
     expect(entry).toMatchObject({
-      actorId: ACTOR_ID,
+      actorId: CASHIER_ID,
       actorEmail: "panel:Sari",
       actorRole: "panel:kasir",
       action: "panel.member_register",
@@ -426,7 +430,7 @@ describe("writes", () => {
 
   test("a database error becomes a generic 500 without the database text", async () => {
     const { POST } = await import("@/app/api/panel/members/[id]/birthday/redeem/route");
-    db.rpcs.member_redeem_birthday = () => ({
+    db.rpcs.member_redeem_birthday_for_service = () => ({
       error: { code: "XX000", message: "relation member_birthday_redemptions exploded at 6281234567890" },
     });
 
@@ -582,7 +586,7 @@ describe("POST /api/panel/members (register)", () => {
       birth_date: "1990-05-01",
       wa_consent: true,
       source: "cashier",
-      created_by: ACTOR_ID,
+      created_by: CASHIER_ID,
     });
   });
 
@@ -632,7 +636,7 @@ describe("POST /api/panel/members (register)", () => {
 describe("member profile", () => {
   test("GET returns the summary and the member's receipts", async () => {
     const { GET } = await import("@/app/api/panel/members/[id]/route");
-    db.tables.panel_stamp_receipts = () => ({
+    db.rpcs.list_panel_receipts = () => ({
       data: [{ receipt_key: "nota-9", stamp_ids: [STAMP_ID], created_at: "2026-12-14T03:00:00Z" }],
     });
 
@@ -677,7 +681,7 @@ describe("member profile", () => {
       p_phone: MEMBER_PHONE,
       p_birth_date: "1990-05-01",
       p_wa_consent: true,
-      p_changed_by: ACTOR_ID,
+      p_changed_by: CASHIER_ID,
       p_changed_by_email: "panel:Sari",
       p_changed_by_role: "panel:kasir",
     });
@@ -843,7 +847,7 @@ describe("POST /api/panel/members/{id}/stamps", () => {
     expect(rpcCalls("panel_add_stamps")[0].args).toEqual({
       p_member_id: MEMBER_ID,
       p_service_id: SERVICE_ID,
-      p_actor_id: ACTOR_ID,
+      p_actor_id: CASHIER_ID,
       p_count: 5,
       p_receipt_key: "nota-1",
     });
@@ -892,7 +896,7 @@ describe("POST /api/panel/members/{id}/rewards/claim", () => {
 
   test("claims a reward under the panel actor", async () => {
     const { POST } = await import("@/app/api/panel/members/[id]/rewards/claim/route");
-    db.rpcs.member_claim_reward = () => ({ data: { status: "ok", claim_id: CLAIM_ID, reward_name: "Totok gratis" } });
+    db.rpcs.member_claim_reward_for_service = () => ({ data: { status: "ok", claim_id: CLAIM_ID, reward_name: "Totok gratis" } });
 
     const response = await POST(
       panelRequest("POST", path, { milestone: 5, expectedName: "Totok gratis", serviceName: "Totok", actor: kasir }),
@@ -900,11 +904,12 @@ describe("POST /api/panel/members/{id}/rewards/claim", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(rpcCalls("member_claim_reward")[0].args).toEqual({
+    expect(rpcCalls("member_claim_reward_for_service")[0].args).toEqual({
       p_member_id: MEMBER_ID,
       p_milestone: 5,
+      p_service_id: null,
       p_service_name: "Totok",
-      p_admin_id: ACTOR_ID,
+      p_admin_id: CASHIER_ID,
       p_expected_name: "Totok gratis",
     });
     expect((await json(response)).data).toMatchObject({ claimId: CLAIM_ID, rewardName: "Totok gratis" });
@@ -912,7 +917,7 @@ describe("POST /api/panel/members/{id}/rewards/claim", () => {
 
   test("tells the cashier the reward was renamed", async () => {
     const { POST } = await import("@/app/api/panel/members/[id]/rewards/claim/route");
-    db.rpcs.member_claim_reward = () => ({ data: { status: "reward_changed", reward_name: "Facial gratis" } });
+    db.rpcs.member_claim_reward_for_service = () => ({ data: { status: "reward_changed", reward_name: "Facial gratis" } });
 
     const response = await POST(
       panelRequest("POST", path, { milestone: 5, expectedName: "Totok gratis", actor: kasir }),
@@ -938,7 +943,7 @@ describe("POST /api/panel/members/{id}/rewards/claim", () => {
 describe("POST /api/panel/members/{id}/birthday/redeem", () => {
   test("maps already_redeemed to a stable error", async () => {
     const { POST } = await import("@/app/api/panel/members/[id]/birthday/redeem/route");
-    db.rpcs.member_redeem_birthday = () => ({ data: { status: "already_redeemed" } });
+    db.rpcs.member_redeem_birthday_for_service = () => ({ data: { status: "already_redeemed" } });
 
     const response = await POST(
       panelRequest("POST", "/api/panel/members/" + MEMBER_ID + "/birthday/redeem", { actor: kasir }),
@@ -974,7 +979,7 @@ describe("POST /api/panel/stamps/{id}/void", () => {
     const response = await POST(panelRequest("POST", path, { actor: admin }, asAdmin), params({ id: STAMP_ID }));
 
     expect(response.status).toBe(200);
-    expect(rpcCalls("member_void_stamp")[0].args).toEqual({ p_stamp_id: STAMP_ID, p_admin_id: ACTOR_ID });
+    expect(rpcCalls("member_void_stamp")[0].args).toEqual({ p_stamp_id: STAMP_ID, p_admin_id: CASHIER_ID });
     expect((await json(response)).data).toMatchObject({ via: "void" });
   });
 
@@ -1004,7 +1009,7 @@ describe("POST /api/panel/stamps/{id}/void", () => {
       p_stamp_id: STAMP_ID,
       p_confirm_claimed: false,
       p_reason: "Nota dibatalkan",
-      p_changed_by: ACTOR_ID,
+      p_changed_by: CASHIER_ID,
       p_changed_by_email: "panel:Wildan",
       p_changed_by_role: "panel:admin",
     });
@@ -1061,8 +1066,8 @@ describe("POST /api/panel/receipts/void", () => {
   const path = "/api/panel/receipts/void";
 
   beforeEach(() => {
-    db.tables.panel_stamp_receipts = () => ({
-      data: { receipt_key: "nota-1", member_id: MEMBER_ID, stamp_ids: ["s1", "s2"] },
+    db.tables.member_visits = () => ({
+      data: { member_id: MEMBER_ID, member_stamps: [{ id: "s2", visit_position: 2 }, { id: "s1", visit_position: 1 }] },
     });
   });
 
@@ -1123,7 +1128,7 @@ describe("POST /api/panel/receipts/void", () => {
 
   test("an unknown receipt is a 404", async () => {
     const { POST } = await import("@/app/api/panel/receipts/void/route");
-    db.tables.panel_stamp_receipts = () => ({ data: null });
+    db.tables.member_visits = () => ({ data: null });
 
     const response = await POST(panelRequest("POST", path, { receiptKey: "nota-x", actor: admin }, asAdmin));
 
@@ -1139,8 +1144,8 @@ describe("admin authority comes from the key, not the body", () => {
   beforeEach(() => {
     db.tables.member_stamps = () => ({ data: { id: STAMP_ID, member_id: MEMBER_ID } });
     db.tables.member_reward_claims = () => ({ data: { id: CLAIM_ID, member_id: MEMBER_ID } });
-    db.tables.panel_stamp_receipts = () => ({
-      data: { receipt_key: "nota-1", member_id: MEMBER_ID, stamp_ids: ["s1"] },
+    db.tables.member_visits = () => ({
+      data: { member_id: MEMBER_ID, member_stamps: [{ id: "s1", visit_position: 1 }] },
     });
     db.rpcs.member_void_stamp = () => ({ data: { status: "ok", member_id: MEMBER_ID } });
     db.rpcs.member_void_claim = () => ({ data: { status: "ok", member_id: MEMBER_ID } });
@@ -1196,7 +1201,7 @@ describe("admin authority comes from the key, not the body", () => {
 
   test("an admin key can do cashier writes too", async () => {
     const { POST } = await import("@/app/api/panel/members/[id]/birthday/redeem/route");
-    db.rpcs.member_redeem_birthday = () => ({ data: { status: "ok", redemption_id: "r-1", birthday_year: 2026 } });
+    db.rpcs.member_redeem_birthday_for_service = () => ({ data: { status: "ok", redemption_id: "r-1", birthday_year: 2026 } });
 
     const response = await POST(
       panelRequest("POST", "/api/panel/members/" + MEMBER_ID + "/birthday/redeem", { actor: kasir }, asAdmin),
@@ -1230,7 +1235,7 @@ describe("audit trail", () => {
 
   test("every authenticated read is audited with the key, never the member's phone or name", async () => {
     const { GET } = await import("@/app/api/panel/members/[id]/route");
-    db.tables.panel_stamp_receipts = () => ({ data: [] });
+    db.rpcs.list_panel_receipts = () => ({ data: [] });
 
     const response = await GET(panelRequest("GET", "/api/panel/members/" + MEMBER_ID), params({ id: MEMBER_ID }));
 
@@ -1286,7 +1291,7 @@ describe("concurrent retries", () => {
   test("two requests with the same Idempotency-Key at once write once and get the same answer", async () => {
     const { POST } = await import("@/app/api/panel/members/[id]/birthday/redeem/route");
     let redemptions = 0;
-    db.rpcs.member_redeem_birthday = () => {
+    db.rpcs.member_redeem_birthday_for_service = () => {
       redemptions += 1;
       return redemptions === 1
         ? { data: { status: "ok", redemption_id: "r-1", birthday_year: 2026 } }
@@ -1298,7 +1303,7 @@ describe("concurrent retries", () => {
       POST(panelRequest("POST", path, { actor: kasir }, { idempotencyKey: "ultah-1" }), params({ id: MEMBER_ID })),
     ]);
 
-    expect(rpcCalls("member_redeem_birthday")).toHaveLength(1);
+    expect(rpcCalls("member_redeem_birthday_for_service")).toHaveLength(1);
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
     expect(await json(second)).toEqual(await json(first));
@@ -1307,7 +1312,7 @@ describe("concurrent retries", () => {
 
   test("a concurrent request with the same key and another body is refused", async () => {
     const { POST } = await import("@/app/api/panel/members/[id]/birthday/redeem/route");
-    db.rpcs.member_redeem_birthday = () => ({ data: { status: "ok", redemption_id: "r-1", birthday_year: 2026 } });
+    db.rpcs.member_redeem_birthday_for_service = () => ({ data: { status: "ok", redemption_id: "r-1", birthday_year: 2026 } });
 
     const [, second] = await Promise.all([
       POST(panelRequest("POST", path, { actor: kasir }, { idempotencyKey: "ultah-2" }), params({ id: MEMBER_ID })),
@@ -1316,7 +1321,7 @@ describe("concurrent retries", () => {
 
     expect(second.status).toBe(409);
     expect((await json(second)).code).toBe("idempotency_key_reused");
-    expect(rpcCalls("member_redeem_birthday")).toHaveLength(1);
+    expect(rpcCalls("member_redeem_birthday_for_service")).toHaveLength(1);
   });
 });
 
@@ -1349,8 +1354,8 @@ describe("streamed body limit", () => {
 describe("receipt void retries", () => {
   test("a partial failure is not cached, so the same request can finish the job later", async () => {
     const { POST } = await import("@/app/api/panel/receipts/void/route");
-    db.tables.panel_stamp_receipts = () => ({
-      data: { receipt_key: "nota-1", member_id: MEMBER_ID, stamp_ids: ["s1", "s2"] },
+    db.tables.member_visits = () => ({
+      data: { member_id: MEMBER_ID, member_stamps: [{ id: "s2", visit_position: 2 }, { id: "s1", visit_position: 1 }] },
     });
     db.rpcs.member_void_stamp = (args) => ({ data: { status: args.p_stamp_id === "s2" ? "ok" : "too_late" } });
     const body = { receiptKey: "nota-1", actor: kasir };
@@ -1367,8 +1372,8 @@ describe("receipt void retries", () => {
 
   test("after a partial failure the same key may carry the reason", async () => {
     const { POST } = await import("@/app/api/panel/receipts/void/route");
-    db.tables.panel_stamp_receipts = () => ({
-      data: { receipt_key: "nota-1", member_id: MEMBER_ID, stamp_ids: ["s1"] },
+    db.tables.member_visits = () => ({
+      data: { member_id: MEMBER_ID, member_stamps: [{ id: "s1", visit_position: 1 }] },
     });
     db.rpcs.member_void_stamp = () => ({ data: { status: "too_late" } });
     db.rpcs.member_correct_void_stamp = () => ({ data: { status: "ok", member_id: MEMBER_ID } });
@@ -1451,7 +1456,7 @@ describe("claim and birthday retries that miss the replay cache", () => {
       id: CLAIM_ID,
       reward_name: "Totok gratis",
       service_name: "Totok",
-      claimed_by: ACTOR_ID,
+      claimed_by: CASHIER_ID,
       claimed_at: minutesAgo(1),
       ...overrides,
     };
@@ -1459,7 +1464,7 @@ describe("claim and birthday retries that miss the replay cache", () => {
 
   test("a claim the panel just made returns the existing claim as success", async () => {
     const { POST } = await import("@/app/api/panel/members/[id]/rewards/claim/route");
-    db.rpcs.member_claim_reward = () => ({ data: { status: "already_claimed" } });
+    db.rpcs.member_claim_reward_for_service = () => ({ data: { status: "already_claimed" } });
     db.tables.member_reward_claims = () => ({ data: existingClaim() });
 
     const response = await POST(
@@ -1482,7 +1487,7 @@ describe("claim and birthday retries that miss the replay cache", () => {
     ["claimed for another service", { service_name: "Facial" }],
   ])("a claim %s stays reward_already_claimed", async (_label, overrides) => {
     const { POST } = await import("@/app/api/panel/members/[id]/rewards/claim/route");
-    db.rpcs.member_claim_reward = () => ({ data: { status: "already_claimed" } });
+    db.rpcs.member_claim_reward_for_service = () => ({ data: { status: "already_claimed" } });
     db.tables.member_reward_claims = () => ({ data: existingClaim(overrides) });
 
     const response = await POST(
@@ -1496,9 +1501,9 @@ describe("claim and birthday retries that miss the replay cache", () => {
 
   test("a birthday discount the panel just redeemed returns the existing redemption as success", async () => {
     const { POST } = await import("@/app/api/panel/members/[id]/birthday/redeem/route");
-    db.rpcs.member_redeem_birthday = () => ({ data: { status: "already_redeemed" } });
+    db.rpcs.member_redeem_birthday_for_service = () => ({ data: { status: "already_redeemed" } });
     db.tables.member_birthday_redemptions = () => ({
-      data: { id: "r-1", birthday_year: 2026, service_name: null, redeemed_by: ACTOR_ID, redeemed_at: minutesAgo(2) },
+      data: { id: "r-1", birthday_year: 2026, service_name: null, redeemed_by: CASHIER_ID, redeemed_at: minutesAgo(2) },
     });
 
     const response = await POST(panelRequest("POST", birthdayPath, { actor: kasir }), params({ id: MEMBER_ID }));
@@ -1509,7 +1514,7 @@ describe("claim and birthday retries that miss the replay cache", () => {
 
   test("a birthday discount redeemed by someone else stays birthday_already_redeemed", async () => {
     const { POST } = await import("@/app/api/panel/members/[id]/birthday/redeem/route");
-    db.rpcs.member_redeem_birthday = () => ({ data: { status: "already_redeemed" } });
+    db.rpcs.member_redeem_birthday_for_service = () => ({ data: { status: "already_redeemed" } });
     db.tables.member_birthday_redemptions = () => ({
       data: { id: "r-1", birthday_year: 2026, service_name: null, redeemed_by: "0b0b0b0b-0000-4000-8000-000000000002", redeemed_at: minutesAgo(2) },
     });
@@ -1517,5 +1522,197 @@ describe("claim and birthday retries that miss the replay cache", () => {
     const response = await POST(panelRequest("POST", birthdayPath, { actor: kasir }), params({ id: MEMBER_ID }));
 
     expect(response.status).toBe(409);
+  });
+});
+
+describe("per-cashier actors", () => {
+  const path = "/api/panel/members/" + MEMBER_ID + "/birthday/redeem";
+
+  async function redeem(actor = kasir, idempotencyKey?: string) {
+    const { POST } = await import("@/app/api/panel/members/[id]/birthday/redeem/route");
+    return POST(panelRequest("POST", path, { actor }, { idempotencyKey }), params({ id: MEMBER_ID }));
+  }
+
+  beforeEach(() => {
+    db.rpcs.member_redeem_birthday_for_service = () => ({ data: { status: "ok", redemption_id: "r-1" } });
+  });
+
+  test("resolves the cashier once and reuses the id", async () => {
+    await redeem();
+    await redeem({ name: "sari", role: "kasir" });
+
+    expect(rpcCalls("ensure_panel_actor").map((call) => call.args)).toEqual([
+      { p_panel_id: PANEL_ID, p_name: "Sari", p_role: "kasir" },
+    ]);
+    expect(rpcCalls("member_redeem_birthday_for_service")[1].args).toMatchObject({ p_admin_id: CASHIER_ID });
+  });
+
+  test("asks again for another cashier or a changed role", async () => {
+    await redeem();
+    await redeem({ name: "Budi", role: "kasir" });
+    await redeem({ name: "Sari", role: "admin" });
+    expect(rpcCalls("ensure_panel_actor")).toHaveLength(3);
+  });
+
+  test("reads resolve no actor", async () => {
+    const { GET } = await import("@/app/api/panel/services/route");
+    await GET(panelRequest("GET", "/api/panel/services"));
+    expect(rpcCalls("ensure_panel_actor")).toHaveLength(0);
+  });
+
+  test("still needs PANEL_ACTOR_ID", async () => {
+    vi.stubEnv("PANEL_ACTOR_ID", "");
+    const response = await redeem();
+    expect(response.status).toBe(503);
+    expect(db.calls).toHaveLength(0);
+  });
+
+  test("a failed lookup is service_unavailable and the same key can retry", async () => {
+    db.rpcs.ensure_panel_actor = () => ({ error: { code: "XX000" } });
+    const failed = await redeem(kasir, "retry-1");
+    expect(failed.status).toBe(503);
+    expect((await json(failed)).code).toBe("service_unavailable");
+    expect(rpcCalls("member_redeem_birthday_for_service")).toHaveLength(0);
+
+    db.rpcs.ensure_panel_actor = () => ({ data: CASHIER_ID });
+    expect((await redeem(kasir, "retry-1")).status).toBe(200);
+  });
+
+  test("a retry still matches a row written under the shared panel id", async () => {
+    db.rpcs.member_redeem_birthday_for_service = () => ({ data: { status: "already_redeemed" } });
+    db.tables.member_birthday_redemptions = () => ({
+      data: { id: "r-1", birthday_year: 2026, service_name: null, redeemed_by: PANEL_ID, redeemed_at: new Date(Date.now() - 60_000).toISOString() },
+    });
+    expect((await json(await redeem())).data).toMatchObject({ redemptionId: "r-1", replayed: true });
+  });
+});
+
+describe("serviceId on claims and birthday discounts", () => {
+  const claimPath = "/api/panel/members/" + MEMBER_ID + "/rewards/claim";
+  const birthdayPath = "/api/panel/members/" + MEMBER_ID + "/birthday/redeem";
+  const claim = { milestone: 5, expectedName: "Totok gratis", actor: kasir };
+
+  async function post(kind: "claim" | "birthday", body: Record<string, unknown>) {
+    const { POST } =
+      kind === "claim"
+        ? await import("@/app/api/panel/members/[id]/rewards/claim/route")
+        : await import("@/app/api/panel/members/[id]/birthday/redeem/route");
+    return POST(panelRequest("POST", kind === "claim" ? claimPath : birthdayPath, body), params({ id: MEMBER_ID }));
+  }
+
+  test("passes the service id to the database", async () => {
+    db.rpcs.member_claim_reward_for_service = () => ({ data: { status: "ok", claim_id: CLAIM_ID } });
+    db.rpcs.member_redeem_birthday_for_service = () => ({ data: { status: "ok", redemption_id: "r-1" } });
+
+    expect((await post("claim", { ...claim, serviceId: SERVICE_ID })).status).toBe(200);
+    expect((await post("birthday", { actor: kasir, serviceId: SERVICE_ID, serviceName: "Totok" })).status).toBe(200);
+
+    expect(rpcCalls("member_claim_reward_for_service")[0].args).toMatchObject({ p_service_id: SERVICE_ID, p_service_name: null });
+    expect(rpcCalls("member_redeem_birthday_for_service")[0].args).toEqual({
+      p_member_id: MEMBER_ID,
+      p_service_id: SERVICE_ID,
+      p_service_name: "Totok",
+      p_admin_id: CASHIER_ID,
+    });
+  });
+
+  test("maps an unknown or inactive service and refuses a malformed id", async () => {
+    db.rpcs.member_claim_reward_for_service = () => ({ data: { status: "invalid_service" } });
+    db.rpcs.member_redeem_birthday_for_service = () => ({ data: { status: "invalid_service" } });
+
+    for (const response of [
+      await post("claim", { ...claim, serviceId: SERVICE_ID }),
+      await post("birthday", { actor: kasir, serviceId: SERVICE_ID }),
+    ]) {
+      expect(response.status).toBe(422);
+      expect((await json(response)).code).toBe("invalid_service");
+    }
+    expect((await post("claim", { ...claim, serviceId: "totok" })).status).toBe(400);
+  });
+
+  test("a retry matches the stored claim by service id", async () => {
+    db.rpcs.member_claim_reward_for_service = () => ({ data: { status: "already_claimed" } });
+    db.tables.member_reward_claims = () => ({
+      data: {
+        id: CLAIM_ID,
+        reward_name: "Totok gratis",
+        service_id: SERVICE_ID,
+        service_name: "Totok",
+        claimed_by: CASHIER_ID,
+        claimed_at: new Date(Date.now() - 60_000).toISOString(),
+      },
+    });
+
+    expect((await json(await post("claim", { ...claim, serviceId: SERVICE_ID }))).data).toMatchObject({ replayed: true });
+    expect((await post("claim", { ...claim, serviceId: STAMP_ID })).status).toBe(409);
+  });
+});
+
+describe("minimum member age", () => {
+  const yearsAgo = (years: number) => `${new Date().getUTCFullYear() - years}-01-01`;
+  const body = { name: "Rina", phone: "081234560000", birthDate: yearsAgo(8), waConsent: false, actor: kasir };
+
+  async function register(over: Record<string, unknown> = {}) {
+    const { POST } = await import("@/app/api/panel/members/route");
+    return POST(panelRequest("POST", "/api/panel/members", { ...body, ...over }));
+  }
+  async function edit(over: Record<string, unknown> = {}) {
+    const { PATCH } = await import("@/app/api/panel/members/[id]/route");
+    return PATCH(panelRequest("PATCH", "/api/panel/members/" + MEMBER_ID, { ...body, ...over }), params({ id: MEMBER_ID }));
+  }
+
+  test("refuses a member under 12 by default", async () => {
+    const response = await register();
+    expect(response.status).toBe(400);
+    expect(await json(response)).toEqual({
+      ok: false,
+      code: "invalid_request",
+      message: "Usia member minimal 12 tahun. Cek lagi tanggal lahirnya.",
+      data: { reason: "member_too_young", minAge: 12 },
+    });
+    expect(db.calls.some((call) => (call.args as QueryRecord)?.op === "insert")).toBe(false);
+  });
+
+  test("follows app_settings", async () => {
+    db.tables.app_settings = () => ({ data: { member_min_age_years: 7 } });
+    expect((await register()).status).toBe(200);
+  });
+
+  test("maps the database error on register and edit", async () => {
+    const error = { code: "23514", message: "member_too_young", details: "Minimum age is 15 years." };
+    db.tables.members = () => ({ error });
+    expect((await json(await register({ birthDate: "1990-01-01" }))).data).toEqual({ reason: "member_too_young", minAge: 15 });
+
+    db.tables.members = membersTable();
+    db.rpcs.member_update_profile = () => ({ error: { code: "23514", message: "invalid_birth_date" } });
+    const response = await edit({ birthDate: "1990-01-01" });
+    expect(response.status).toBe(400);
+    expect((await json(response)).data).toMatchObject({ reason: "invalid_birth_date" });
+  });
+
+  test("an edit is checked only when the birth date changes", async () => {
+    db.rpcs.member_update_profile = () => ({ data: { status: "ok", fields: ["name"] } });
+    db.tables.members = () => ({ data: { id: MEMBER_ID, phone: MEMBER_PHONE, birth_date: yearsAgo(8) } });
+
+    expect((await edit()).status).toBe(200);
+    expect((await edit({ birthDate: yearsAgo(9) })).status).toBe(400);
+    expect(rpcCalls("member_update_profile")).toHaveLength(1);
+  });
+});
+
+describe("receipts and levels", () => {
+  test("lists receipts through list_panel_receipts and names the level from member_tiers", async () => {
+    const { GET } = await import("@/app/api/panel/members/[id]/route");
+    db.rpcs.list_panel_receipts = () => ({ data: [] });
+    db.tables.member_tiers = () => ({
+      data: [{ tier: 0, name: "Sahabat", min_stamps: 0, benefit_label: "teh gratis" }],
+    });
+
+    const response = await GET(panelRequest("GET", "/api/panel/members/" + MEMBER_ID), params({ id: MEMBER_ID }));
+    const { member } = (await json(response)).data as { member: Record<string, unknown> };
+
+    expect(rpcCalls("list_panel_receipts")[0].args).toEqual({ p_member_id: MEMBER_ID, p_limit: 100 });
+    expect(member).toMatchObject({ tierName: "Sahabat", benefitLabel: "teh gratis" });
+    expect(member).not.toHaveProperty("tiers");
   });
 });

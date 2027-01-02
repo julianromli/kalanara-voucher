@@ -4,6 +4,8 @@ import { useEffect, useOptimistic, useState, useTransition } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  Archive,
+  ArchiveRestore,
   ArrowUpRight,
   Building2,
   CheckCheck,
@@ -12,6 +14,7 @@ import {
   Hash,
   Loader2,
   Trash2,
+  Undo2,
   Wallet,
 } from "lucide-react";
 import { DashboardHeader } from "@/components/admin/dashboard-header";
@@ -28,10 +31,26 @@ import { useAdminListUrl } from "@/hooks/use-admin-list-url";
 import type { AdminPage } from "@/lib/actions/admin-pagination";
 import { formatCurrency } from "@/lib/constants";
 import {
-  clearAllOrdersHard,
   deleteOrderHard,
+  setOrderArchived,
   updateOrderStatus,
 } from "@/lib/actions/orders";
+import {
+  canMarkOrderPaid,
+  isOrderExpired,
+  isPaidOrder,
+  PAYMENT_STATUS_LABELS,
+} from "@/lib/admin/order-lifecycle";
+import {
+  adminVoucherPath,
+  isBundle,
+  REASON_MAX_LENGTH,
+  sessionProgress,
+} from "@/lib/vouchers/admin";
+import { VOUCHER_STATUS_LABELS, voucherStatus } from "@/lib/vouchers/status";
+import { formatJakartaOrderDateTime } from "@/lib/format-date";
+import { OrderStatusHistory } from "@/components/admin/order-status-history";
+import { Textarea } from "@/components/ui/textarea";
 import { sortOrderItems } from "@/lib/orderItems";
 import {
   Table,
@@ -64,7 +83,6 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { buyerPath, formatBuyerPhone } from "@/lib/admin/buyer-phone";
-import { cn } from "@/lib/utils";
 import type { OrderWithVoucherItems } from "@/lib/database.types";
 import {
   ResendVoucherDialog,
@@ -75,14 +93,12 @@ import type { VoucherDeliveryOverview } from "@/lib/voucher-resend/shared";
 
 interface PurchasesClientProps {
   initialPage: AdminPage<OrderWithVoucherItems>;
-  initialTotalCount: number;
   canUpdatePaymentStatus: boolean;
   canDeletePurchases: boolean;
   canResendVoucher?: boolean;
   focusedOrder?: OrderWithVoucherItems | null;
 }
 
-type DeleteMode = "single" | "all" | null;
 
 type PaymentStatus = OrderWithVoucherItems["payment_status"];
 
@@ -90,8 +106,7 @@ type OrderRow = OrderWithVoucherItems & { isSyncing?: boolean };
 
 type OptimisticOrderUpdate =
   | { type: "status"; id: string; status: PaymentStatus }
-  | { type: "delete"; id: string }
-  | { type: "clear" };
+  | { type: "remove"; id: string };
 
 function applyOptimisticOrderUpdate(
   rows: OrderRow[],
@@ -101,22 +116,18 @@ function applyOptimisticOrderUpdate(
     case "status":
       return rows.map((order) =>
         order.id === update.id
-          ? { ...order, payment_status: update.status, isSyncing: true }
+          ? {
+              ...order,
+              payment_status: update.status,
+              expired_at: update.status === "COMPLETED" ? null : order.expired_at,
+              isSyncing: true,
+            }
           : order,
       );
-    case "delete":
+    case "remove":
       return rows.filter((order) => order.id !== update.id);
-    case "clear":
-      return [];
   }
 }
-
-const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
-  PENDING: "Menunggu",
-  COMPLETED: "Lunas",
-  FAILED: "Gagal",
-  REFUNDED: "Dikembalikan",
-};
 
 function getStatusBadgeVariant(status: OrderWithVoucherItems["payment_status"]) {
   if (status === "COMPLETED") {
@@ -145,25 +156,18 @@ function getStatusBadgeClassName(status: OrderWithVoucherItems["payment_status"]
 function getOrderServiceSummary(order: OrderWithVoucherItems) {
   const orderItems = sortOrderItems(order.order_items);
   if (orderItems.length === 0) {
-    return order.vouchers?.services?.name || "N/A";
+    return "-";
   }
 
-  if (orderItems.length === 1) {
-    return orderItems[0].services?.name || order.vouchers?.services?.name || "N/A";
-  }
-
-  const firstServiceName =
-    orderItems[0].services?.name || order.vouchers?.services?.name || "Voucher";
-  return `${firstServiceName} +${orderItems.length - 1} lainnya`;
+  const firstServiceName = orderItems[0].services?.name || "Voucher";
+  return orderItems.length === 1
+    ? firstServiceName
+    : `${firstServiceName} +${orderItems.length - 1} lainnya`;
 }
 
 function getOrderVoucherSummary(order: OrderWithVoucherItems) {
   const orderItems = sortOrderItems(order.order_items);
-  if (orderItems.length === 0) {
-    return order.vouchers?.code || "Menunggu";
-  }
-
-  const fulfilledCount = orderItems.filter((item) => Boolean(item.voucher_id)).length;
+  const fulfilledCount = orderItems.filter((item) => Boolean(item.vouchers)).length;
   if (orderItems.length === 1) {
     return orderItems[0].vouchers?.code || "Menunggu";
   }
@@ -179,9 +183,21 @@ function getOrderVoucherSummary(order: OrderWithVoucherItems) {
   return `${fulfilledCount}/${orderItems.length} voucher`;
 }
 
+function itemVoucherNote(voucher: OrderWithVoucherItems["order_items"][number]["vouchers"]) {
+  if (!voucher) return null;
+  const status = voucherStatus(voucher);
+  const parts = [
+    status === "ACTIVE" ? null : VOUCHER_STATUS_LABELS[status],
+    isBundle(voucher)
+      ? sessionProgress(voucher.redeemed_session_count, voucher.session_count)
+      : null,
+    voucher.archived_at ? "Diarsipkan" : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 export function PurchasesClient({
   initialPage,
-  initialTotalCount,
   canUpdatePaymentStatus,
   canDeletePurchases,
   canResendVoucher = false,
@@ -209,81 +225,97 @@ export function PurchasesClient({
   } = useAdminListUrl({
     filterParam: "status",
   });
-  const [selectedOrder, setSelectedOrder] = useState<OrderWithVoucherItems | null>(
-    null,
+  const [openedOrder, setSelectedOrder] = useState<OrderWithVoucherItems | null>(
+    focusedOrder,
   );
-  const [deleteMode, setDeleteMode] = useState<DeleteMode>(null);
+  // Open ?order= once per id. A revalidation brings a new object for the same
+  // order and must not reopen a dialog the admin closed.
+  const [focusedId, setFocusedId] = useState(focusedOrder?.id ?? null);
+  if ((focusedOrder?.id ?? null) !== focusedId) {
+    setFocusedId(focusedOrder?.id ?? null);
+    if (focusedOrder) setSelectedOrder(focusedOrder);
+  }
+  // Prefer the fresh server row, so the detail follows a status change.
+  const selectedOrder = openedOrder
+    ? (orders.find((order) => order.id === openedOrder.id) ??
+      (focusedOrder?.id === openedOrder.id ? focusedOrder : openedOrder))
+    : null;
+  const committedStatus = (
+    initialPage.rows.find((order) => order.id === selectedOrder?.id) ?? selectedOrder
+  )?.payment_status;
   const [pendingDeleteOrder, setPendingDeleteOrder] =
     useState<OrderWithVoucherItems | null>(null);
   const [pendingCompleteOrder, setPendingCompleteOrder] =
     useState<OrderWithVoucherItems | null>(null);
+  const [pendingRefundOrder, setPendingRefundOrder] =
+    useState<OrderWithVoucherItems | null>(null);
+  const [refundReason, setRefundReason] = useState("");
   const [delivery, setDelivery] = useState<{
-    orderId: string | null;
-    state: "idle" | "loading" | "ready" | "failed";
+    key: string | null;
+    failed: boolean;
     vouchers: VoucherDeliveryOverview[];
-  }>({ orderId: null, state: "idle", vouchers: [] });
+  }>({ key: null, failed: false, vouchers: [] });
   const [deliveryReload, setDeliveryReload] = useState(0);
   const [resendTarget, setResendTarget] = useState<VoucherDeliveryOverview | null>(null);
   const selectedOrderId = selectedOrder?.id ?? null;
   const selectedOrderPaid = selectedOrder?.payment_status === "COMPLETED";
+
+  const deliveryKey = `${selectedOrderId}:${deliveryReload}`;
 
   useEffect(() => {
     if (!selectedOrderId || !selectedOrderPaid) {
       return;
     }
     let cancelled = false;
-    setDelivery((current) => ({
-      orderId: selectedOrderId,
-      state: "loading",
-      vouchers: current.orderId === selectedOrderId ? current.vouchers : [],
-    }));
     getVoucherDeliveryOverview(selectedOrderId)
       .then((result) => {
         if (cancelled) return;
         setDelivery(
           result.status === "ok"
-            ? { orderId: selectedOrderId, state: "ready", vouchers: result.vouchers }
-            : { orderId: selectedOrderId, state: "failed", vouchers: [] },
+            ? { key: deliveryKey, failed: false, vouchers: result.vouchers }
+            : { key: deliveryKey, failed: true, vouchers: [] },
         );
       })
       .catch(() => {
         if (!cancelled) {
-          setDelivery({ orderId: selectedOrderId, state: "failed", vouchers: [] });
+          setDelivery({ key: deliveryKey, failed: true, vouchers: [] });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [selectedOrderId, selectedOrderPaid, deliveryReload]);
+  }, [selectedOrderId, selectedOrderPaid, deliveryKey]);
 
   const showDelivery = canResendVoucher && selectedOrderPaid;
+  const deliveryLoading = delivery.key !== deliveryKey;
   const deliveryFor = (voucherId: string | null | undefined) =>
-    voucherId && delivery.orderId === selectedOrderId
+    voucherId && !deliveryLoading
       ? delivery.vouchers.find((entry) => entry.voucherId === voucherId) ?? null
       : null;
-  const deliveryLoading =
-    delivery.orderId !== selectedOrderId || delivery.state === "loading" || delivery.state === "idle";
 
-  useEffect(() => {
-    if (focusedOrder) {
-      setSelectedOrder(focusedOrder);
-    }
-  }, [focusedOrder]);
-
-  const isClearingAll = isDeletePending && deleteMode === "all";
-  const deletingOrderId =
-    isDeletePending && deleteMode === "single" ? pendingDeleteOrder?.id : null;
+  const deletingOrderId = isDeletePending ? pendingDeleteOrder?.id : null;
 
   const closeDeleteDialog = () => {
     if (isDeletePending) {
       return;
     }
 
-    setDeleteMode(null);
     setPendingDeleteOrder(null);
   };
 
-  const handleUpdateOrderStatus = (orderId: string, newStatus: PaymentStatus) => {
+  const closeDetailOf = (orderId: string) =>
+    setSelectedOrder((current) => (current?.id === orderId ? null : current));
+
+  const openRefund = (order: OrderWithVoucherItems) => {
+    setRefundReason("");
+    setPendingRefundOrder(order);
+  };
+
+  const handleUpdateOrderStatus = (
+    orderId: string,
+    newStatus: PaymentStatus,
+    reason?: string,
+  ) => {
     if (isUpdatingStatus || isDeletePending) {
       return;
     }
@@ -292,14 +324,43 @@ export function PurchasesClient({
       applyOptimisticUpdate({ type: "status", id: orderId, status: newStatus });
 
       try {
-        const success = await updateOrderStatus(orderId, newStatus);
-        if (!success) {
-          throw new Error("Failed to update status");
+        const result = reason
+          ? await updateOrderStatus(orderId, newStatus, reason)
+          : await updateOrderStatus(orderId, newStatus);
+        if (result.success) {
+          setSelectedOrder((current) =>
+            current?.id === orderId
+              ? { ...current, payment_status: newStatus, expired_at: null }
+              : current,
+          );
         }
-        showToast("Status pembayaran diperbarui.", "success");
+        showToast(
+          result.message,
+          !result.success ? "error" : result.warning ? "info" : "success",
+        );
       } catch (error) {
         console.error("Failed to update order status:", error);
         showToast("Gagal memperbarui status pembayaran.", "error");
+      }
+    });
+  };
+
+  const handleArchiveOrder = (order: OrderWithVoucherItems) => {
+    if (isUpdatingStatus || isDeletePending) {
+      return;
+    }
+    const archived = !order.archived_at;
+
+    startStatusTransition(async () => {
+      applyOptimisticUpdate({ type: "remove", id: order.id });
+
+      try {
+        const result = await setOrderArchived(order.id, archived);
+        if (result.success) closeDetailOf(order.id);
+        showToast(result.message, result.success ? "success" : "error");
+      } catch (error) {
+        console.error("Failed to archive purchase:", error);
+        showToast("Gagal mengubah arsip pembelian.", "error");
       }
     });
   };
@@ -312,7 +373,7 @@ export function PurchasesClient({
     const orderId = pendingDeleteOrder.id;
 
     startDeleteTransition(async () => {
-      applyOptimisticUpdate({ type: "delete", id: orderId });
+      applyOptimisticUpdate({ type: "remove", id: orderId });
 
       try {
         const result = await deleteOrderHard(orderId);
@@ -322,9 +383,8 @@ export function PurchasesClient({
           return;
         }
 
-        setSelectedOrder((current) => (current?.id === orderId ? null : current));
+        closeDetailOf(orderId);
         showToast(result.message, "success");
-        setDeleteMode(null);
         setPendingDeleteOrder(null);
       } catch (error) {
         console.error("Failed to hard delete purchase:", error);
@@ -333,35 +393,9 @@ export function PurchasesClient({
     });
   };
 
-  const handleClearAllOrders = () => {
-    if (isDeletePending) {
-      return;
-    }
-
-    startDeleteTransition(async () => {
-      applyOptimisticUpdate({ type: "clear" });
-
-      try {
-        const result = await clearAllOrdersHard();
-
-        if (!result.success) {
-          showToast(result.message, "error");
-          return;
-        }
-
-        setSelectedOrder(null);
-        showToast(result.message, "success");
-        setDeleteMode(null);
-        setPendingDeleteOrder(null);
-      } catch (error) {
-        console.error("Failed to clear purchases:", error);
-        showToast("Gagal menghapus semua penjualan secara permanen.", "error");
-      }
-    });
-  };
-
-  const isDeleteDialogOpen = deleteMode !== null;
+  const isDeleteDialogOpen = pendingDeleteOrder !== null;
   const isDeleteBusy = isDeletePending;
+  const isBusy = isUpdatingStatus || isDeletePending;
 
   return (
     <>
@@ -390,6 +424,7 @@ export function PurchasesClient({
                 <SelectItem value="COMPLETED">Lunas</SelectItem>
                 <SelectItem value="FAILED">Gagal</SelectItem>
                 <SelectItem value="REFUNDED">Dikembalikan</SelectItem>
+                <SelectItem value="ARCHIVED">Arsip</SelectItem>
               </SelectContent>
             </Select>
           </AdminFilterBar>
@@ -415,6 +450,9 @@ export function PurchasesClient({
                         {formatCurrency(order.total_amount)}
                       </p>
                     </div>
+                    {isOrderExpired(order) ? (
+                      <p className="mt-2 text-xs text-muted-foreground">Kedaluwarsa</p>
+                    ) : null}
                     <Button
                       type="button"
                       variant="outline"
@@ -457,9 +495,8 @@ export function PurchasesClient({
                       const isStatusBusy = Boolean(order.isSyncing);
                       const isRowDeleteBusy = deletingOrderId === order.id;
                       const voucherLabel = getOrderVoucherSummary(order);
-                      const voucherQuery = voucherLabel.startsWith("KSP-")
-                        ? voucherLabel
-                        : "";
+                      const singleVoucher =
+                        order.order_items.length === 1 ? order.order_items[0].vouchers : null;
 
                       return (
                         <TableRow key={order.id} className="border-border/70">
@@ -480,9 +517,9 @@ export function PurchasesClient({
                             </p>
                           </TableCell>
                           <TableCell>
-                            {voucherQuery ? (
+                            {singleVoucher ? (
                               <Link
-                                href={`/admin/vouchers?query=${encodeURIComponent(voucherQuery)}`}
+                                href={adminVoucherPath(singleVoucher)}
                                 className="font-mono text-sm hover:underline"
                               >
                                 {voucherLabel}
@@ -505,6 +542,9 @@ export function PurchasesClient({
                             >
                               {PAYMENT_STATUS_LABELS[order.payment_status]}
                             </Badge>
+                            {isOrderExpired(order) ? (
+                              <p className="mt-1 text-xs text-muted-foreground">Kedaluwarsa</p>
+                            ) : null}
                           </TableCell>
                           <TableCell>
                             {new Date(order.created_at).toLocaleDateString("id-ID")}
@@ -531,8 +571,7 @@ export function PurchasesClient({
                                   <ArrowUpRight />
                                   Detail
                                 </DropdownMenuItem>
-                                {canUpdatePaymentStatus &&
-                                order.payment_status === "PENDING" ? (
+                                {canUpdatePaymentStatus && canMarkOrderPaid(order) ? (
                                   <DropdownMenuItem
                                     onSelect={() => setPendingCompleteOrder(order)}
                                   >
@@ -540,19 +579,35 @@ export function PurchasesClient({
                                     Tandai lunas
                                   </DropdownMenuItem>
                                 ) : null}
+                                {canUpdatePaymentStatus &&
+                                order.payment_status === "COMPLETED" ? (
+                                  <DropdownMenuItem
+                                    variant="destructive"
+                                    onSelect={() => openRefund(order)}
+                                  >
+                                    <Undo2 />
+                                    Tandai refund
+                                  </DropdownMenuItem>
+                                ) : null}
                                 {canDeletePurchases ? (
                                   <>
                                     <DropdownMenuSeparator />
-                                    <DropdownMenuItem
-                                      variant="destructive"
-                                      onSelect={() => {
-                                        setPendingDeleteOrder(order);
-                                        setDeleteMode("single");
-                                      }}
-                                    >
-                                      <Trash2 />
-                                      Hapus
-                                    </DropdownMenuItem>
+                                    {isPaidOrder(order) ? (
+                                      <DropdownMenuItem
+                                        onSelect={() => handleArchiveOrder(order)}
+                                      >
+                                        {order.archived_at ? <ArchiveRestore /> : <Archive />}
+                                        {order.archived_at ? "Keluarkan dari arsip" : "Arsipkan"}
+                                      </DropdownMenuItem>
+                                    ) : (
+                                      <DropdownMenuItem
+                                        variant="destructive"
+                                        onSelect={() => setPendingDeleteOrder(order)}
+                                      >
+                                        <Trash2 />
+                                        Hapus
+                                      </DropdownMenuItem>
+                                    )}
                                   </>
                                 ) : null}
                               </AdminRowOverflowMenu>
@@ -565,31 +620,6 @@ export function PurchasesClient({
                 </TableBody>
               </Table>
             </div>
-            {canDeletePurchases ? (
-              <div className="border-t border-border px-4 py-3">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setPendingDeleteOrder(null);
-                    setDeleteMode("all");
-                  }}
-                  disabled={
-                    initialTotalCount === 0 ||
-                    isDeleteBusy ||
-                    isUpdatingStatus
-                  }
-                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                >
-                  {isClearingAll ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <Trash2 className="size-4" />
-                  )}
-                  Hapus semua penjualan
-                </Button>
-              </div>
-            ) : null}
             <AdminListPagination
               itemLabel="pembelian"
               page={initialPage.page}
@@ -659,9 +689,19 @@ export function PurchasesClient({
                   <div className="flex justify-between gap-3">
                     <span className="text-muted-foreground">Item</span>
                     <span className="font-medium">
-                      {selectedOrder.order_items.length || 1}
+                      {selectedOrder.order_items.length}
                     </span>
                   </div>
+                  {selectedOrder.discount_amount > 0 ? (
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">
+                        Diskon{selectedOrder.discount_code ? ` (${selectedOrder.discount_code})` : ""}
+                      </span>
+                      <span className="font-medium">
+                        -{formatCurrency(selectedOrder.discount_amount)}
+                      </span>
+                    </div>
+                  ) : null}
                   <div className="flex justify-between gap-3">
                     <span className="text-muted-foreground">Jumlah</span>
                     <span className="font-medium">
@@ -676,14 +716,29 @@ export function PurchasesClient({
                   </div>
                   <div className="flex justify-between gap-3">
                     <span className="text-muted-foreground">Status</span>
-                    <Badge
-                      variant={getStatusBadgeVariant(
-                        selectedOrder.payment_status,
-                      )}
-                    >
-                      {PAYMENT_STATUS_LABELS[selectedOrder.payment_status]}
-                    </Badge>
+                    <span className="flex flex-wrap items-center justify-end gap-2">
+                      {isOrderExpired(selectedOrder) ? (
+                        <span className="text-sm text-muted-foreground">Kedaluwarsa</span>
+                      ) : null}
+                      {selectedOrder.archived_at ? (
+                        <span className="text-sm text-muted-foreground">Diarsipkan</span>
+                      ) : null}
+                      <Badge
+                        variant={getStatusBadgeVariant(
+                          selectedOrder.payment_status,
+                        )}
+                      >
+                        {PAYMENT_STATUS_LABELS[selectedOrder.payment_status]}
+                      </Badge>
+                    </span>
                   </div>
+                  {isOrderExpired(selectedOrder) && selectedOrder.expired_at ? (
+                    <p className="text-sm text-muted-foreground">
+                      Pembayaran tidak diterima sampai{" "}
+                      {formatJakartaOrderDateTime(selectedOrder.expired_at)}. Pembelian ini
+                      masih bisa ditandai lunas jika pembayaran sudah masuk.
+                    </p>
+                  ) : null}
                   <div className="flex justify-between gap-3">
                     <span className="text-muted-foreground">Kode voucher</span>
                     <span className="font-mono text-sm">
@@ -715,19 +770,31 @@ export function PurchasesClient({
                             Pengiriman: {item.delivery_method} ke{" "}
                             {item.send_to === "RECIPIENT" ? "penerima" : "pembeli"}
                           </p>
+                          {itemVoucherNote(item.vouchers) ? (
+                            <p className="text-sm text-muted-foreground">
+                              {itemVoucherNote(item.vouchers)}
+                            </p>
+                          ) : null}
                         </div>
                         <div className="text-right">
-                          <p className="font-medium">{formatCurrency(item.unit_price)}</p>
-                          <p className="font-mono text-xs text-muted-foreground">
-                            {item.vouchers?.code || "Menunggu"}
-                          </p>
+                          <p className="font-medium">{formatCurrency(item.final_unit_price)}</p>
+                          {item.vouchers ? (
+                            <Link
+                              href={adminVoucherPath(item.vouchers)}
+                              className="font-mono text-xs text-muted-foreground hover:underline"
+                            >
+                              {item.vouchers.code}
+                            </Link>
+                          ) : (
+                            <p className="font-mono text-xs text-muted-foreground">Menunggu</p>
+                          )}
                         </div>
                       </div>
                       {showDelivery ? (
                         <VoucherDeliveryStatus
-                          overview={deliveryFor(item.voucher_id)}
+                          overview={deliveryFor(item.vouchers?.id)}
                           loading={deliveryLoading}
-                          failed={delivery.state === "failed"}
+                          failed={delivery.failed}
                           onResend={setResendTarget}
                         />
                       ) : null}
@@ -735,19 +802,9 @@ export function PurchasesClient({
                   ))}
 
                   {selectedOrder.order_items.length === 0 ? (
-                    <div>
-                      <p className="text-sm text-muted-foreground">
-                        Pesanan ini memakai format lama dengan satu voucher.
-                      </p>
-                      {showDelivery ? (
-                        <VoucherDeliveryStatus
-                          overview={deliveryFor(selectedOrder.vouchers?.id)}
-                          loading={deliveryLoading}
-                          failed={delivery.state === "failed"}
-                          onResend={setResendTarget}
-                        />
-                      ) : null}
-                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      Pesanan ini tidak punya item voucher.
+                    </p>
                   ) : null}
                 </div>
               </div>
@@ -824,6 +881,11 @@ export function PurchasesClient({
                 </div>
               </details>
 
+              <OrderStatusHistory
+                key={`${selectedOrder.id}:${committedStatus}`}
+                orderId={selectedOrder.id}
+              />
+
               <div className="text-xs text-muted-foreground">
                 <p>
                   Dibuat:{" "}
@@ -831,13 +893,50 @@ export function PurchasesClient({
                 </p>
               </div>
 
-              <DialogFooter>
+              <DialogFooter className="sm:flex-wrap">
                 <Button
                   variant="outline"
                   onClick={() => setSelectedOrder(null)}
                 >
                   Tutup
                 </Button>
+                {canDeletePurchases && isPaidOrder(selectedOrder) ? (
+                  <Button
+                    variant="outline"
+                    disabled={isBusy}
+                    onClick={() => handleArchiveOrder(selectedOrder)}
+                  >
+                    {selectedOrder.archived_at ? "Keluarkan dari arsip" : "Arsipkan"}
+                  </Button>
+                ) : null}
+                {canDeletePurchases && !isPaidOrder(selectedOrder) ? (
+                  <Button
+                    variant="outline"
+                    disabled={isBusy}
+                    className="text-destructive hover:text-destructive"
+                    onClick={() => setPendingDeleteOrder(selectedOrder)}
+                  >
+                    Hapus
+                  </Button>
+                ) : null}
+                {canUpdatePaymentStatus && selectedOrder.payment_status === "COMPLETED" ? (
+                  <Button
+                    variant="outline"
+                    disabled={isBusy}
+                    className="text-destructive hover:text-destructive"
+                    onClick={() => openRefund(selectedOrder)}
+                  >
+                    Tandai refund
+                  </Button>
+                ) : null}
+                {canUpdatePaymentStatus && canMarkOrderPaid(selectedOrder) ? (
+                  <Button
+                    disabled={isBusy}
+                    onClick={() => setPendingCompleteOrder(selectedOrder)}
+                  >
+                    Tandai lunas
+                  </Button>
+                ) : null}
               </DialogFooter>
             </div>
           ) : null}
@@ -869,8 +968,12 @@ export function PurchasesClient({
           <DialogHeader>
             <DialogTitle>Tandai lunas?</DialogTitle>
             <DialogDescription>
-              Status pembayaran {pendingCompleteOrder?.customer_name} menjadi lunas.
-              Lakukan ini hanya jika pembayaran sudah diterima.
+              {pendingCompleteOrder && isOrderExpired(pendingCompleteOrder)
+                ? "Pembelian ini sudah kedaluwarsa. "
+                : ""}
+              Status pembayaran {pendingCompleteOrder?.customer_name} menjadi lunas,
+              lalu voucher diterbitkan dan dikirim. Lakukan ini hanya jika pembayaran
+              sudah diterima.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -892,31 +995,70 @@ export function PurchasesClient({
       </Dialog>
 
       <Dialog
+        open={Boolean(pendingRefundOrder)}
+        onOpenChange={(open) => !open && setPendingRefundOrder(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Tandai refund?</DialogTitle>
+            <DialogDescription>
+              Pembelian {pendingRefundOrder?.customer_name} ditandai dikembalikan.
+              Semua voucher yang belum dipakai akan dibatalkan, termasuk sisa sesi
+              pada paket. Tindakan ini hanya mencatat refund dan tidak mengirim uang
+              ke pembeli. Tindakan ini tidak bisa dibatalkan.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <label htmlFor="refund-reason" className="block text-sm text-muted-foreground">
+              Alasan (opsional)
+            </label>
+            <Textarea
+              id="refund-reason"
+              value={refundReason}
+              maxLength={REASON_MAX_LENGTH}
+              onChange={(event) => setRefundReason(event.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPendingRefundOrder(null)}>
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (!pendingRefundOrder) return;
+                const orderId = pendingRefundOrder.id;
+                setPendingRefundOrder(null);
+                handleUpdateOrderStatus(orderId, "REFUNDED", refundReason.trim() || undefined);
+              }}
+            >
+              Ya, tandai refund
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
         open={isDeleteDialogOpen}
         onOpenChange={(open) => !open && closeDeleteDialog()}
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <div className="flex items-center gap-3">
-              <div className="flex size-10 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive">
                 <AlertTriangle className="size-5" />
               </div>
               <div className="space-y-1 text-left">
-                <DialogTitle>
-                  {deleteMode === "all"
-                    ? "Hapus semua penjualan?"
-                    : "Hapus penjualan permanen?"}
-                </DialogTitle>
+                <DialogTitle>Hapus penjualan permanen?</DialogTitle>
                 <DialogDescription className="text-left">
-                  {deleteMode === "all"
-                    ? "Semua penjualan, voucher terkait, ulasan, dan riwayat webhook akan terhapus. Tindakan ini tidak bisa dibatalkan."
-                    : "Penjualan ini beserta voucher, ulasan, dan riwayat webhook terkait akan terhapus. Tindakan ini tidak bisa dibatalkan."}
+                  Penjualan yang belum dibayar ini beserta item dan riwayat webhook
+                  terkait akan terhapus. Tindakan ini tidak bisa dibatalkan.
                 </DialogDescription>
               </div>
             </div>
           </DialogHeader>
 
-          {deleteMode === "single" && pendingDeleteOrder ? (
+          {pendingDeleteOrder ? (
             <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm">
               <p className="font-medium text-foreground">
                 {pendingDeleteOrder.customer_name}
@@ -933,12 +1075,6 @@ export function PurchasesClient({
             </div>
           ) : null}
 
-          {deleteMode === "all" ? (
-            <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm text-muted-foreground">
-              {initialTotalCount} pembelian akan dihapus permanen.
-            </div>
-          ) : null}
-
           <DialogFooter>
             <Button
               variant="outline"
@@ -949,22 +1085,16 @@ export function PurchasesClient({
             </Button>
             <Button
               variant="destructive"
-              onClick={
-                deleteMode === "all" ? handleClearAllOrders : handleDeleteOrder
-              }
+              onClick={handleDeleteOrder}
               disabled={isDeleteBusy}
-              className={cn(
-                deleteMode === "all" ? "min-w-[170px]" : "min-w-[160px]",
-              )}
+              className="min-w-[160px]"
             >
               {isDeleteBusy ? (
                 <Loader2 className="size-4 animate-spin" />
               ) : (
                 <Trash2 className="size-4" />
               )}
-              {deleteMode === "all"
-                ? "Hapus semua permanen"
-                : "Hapus permanen"}
+              Hapus permanen
             </Button>
           </DialogFooter>
         </DialogContent>

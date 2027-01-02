@@ -12,13 +12,8 @@ import {
 import type {
   OrderItemWithService,
   OrderWithItems,
-  OrderWithVoucher,
 } from "@/lib/database.types";
 import { sortOrderItems } from "@/lib/orderItems";
-import {
-  voucherFaceValue,
-  voucherFaceValueFromOrder,
-} from "@/lib/payment/voucher-face-value";
 import { DeliveryMethod, SendTo } from "@/lib/types";
 import {
   buildScalevPublicOrderUrl,
@@ -66,22 +61,6 @@ export function normalizeScalevStatus(
   if (candidates.some((value) => PENDING_STATUSES.has(value))) return "PENDING";
 
   return "PENDING";
-}
-
-export function mapScalevPaymentMethodToLocal(
-  paymentMethod?: string | null
-): "BANK_TRANSFER" | "E_WALLET" | "CREDIT_CARD" {
-  const method = paymentMethod?.trim().toLowerCase();
-
-  if (!method) return "BANK_TRANSFER";
-
-  if (method === "card") return "CREDIT_CARD";
-
-  if (method === "va" || method.startsWith("va_") || method === "invoice") {
-    return "BANK_TRANSFER";
-  }
-
-  return "E_WALLET";
 }
 
 function asTrimmedString(value: unknown): string | undefined {
@@ -262,88 +241,10 @@ function buildVoucherPayloadFromOrderItem(
     senderMessage: item.sender_message,
     serviceName: item.services?.name || "Layanan Spa",
     serviceDuration: item.services?.duration || 60,
-    amount: voucherFaceValue(item),
+    amount: voucher.amount,
     expiryDate: voucher.expiry_date,
     deliveryMethod: item.delivery_method as DeliveryMethod,
     sendTo: item.send_to as SendTo,
-  };
-}
-
-function buildLegacyVoucherPayload(
-  order: OrderWithVoucher
-): PublicOrderVoucherPayload | undefined {
-  const voucher = order.vouchers;
-  if (!voucher) {
-    return undefined;
-  }
-
-  return {
-    voucherCode: voucher.code,
-    paymentOrderId: order.payment_order_id || "",
-    recipientName: order.recipient_name || "",
-    recipientEmail: order.recipient_email,
-    recipientPhone: order.recipient_phone || "",
-    senderName: order.customer_name,
-    senderMessage: order.sender_message,
-    serviceName: voucher.services?.name || "Layanan Spa",
-    serviceDuration: voucher.services?.duration || 60,
-    amount: voucherFaceValueFromOrder(order),
-    expiryDate: voucher.expiry_date,
-    deliveryMethod: order.delivery_method as DeliveryMethod,
-    sendTo: order.send_to as SendTo,
-  };
-}
-
-export function buildPublicOrderStatus(
-  order: OrderWithVoucher,
-  paymentInstructions?: PublicOrderPaymentInstructions
-): PublicOrderStatusPayload {
-  const voucher = order.vouchers;
-  const status =
-    order.payment_status === "COMPLETED" && voucher
-      ? "completed"
-      : order.payment_status === "FAILED" || order.payment_status === "REFUNDED"
-        ? "failed"
-        : "pending";
-  const legacyVoucher = buildLegacyVoucherPayload(order);
-
-  return {
-    status,
-    orderId: order.payment_order_id || order.id,
-    paymentStatus: order.payment_status,
-    paymentMethod: order.scalev_payment_method || order.payment_type,
-    provider: order.payment_provider,
-    paymentLink: sanitizeOrderPaymentUrl(
-      order.payment_link,
-      order.payment_provider
-    ),
-    paymentInstructions,
-    message:
-      status === "pending"
-        ? "Pembayaran masih diverifikasi."
-        : status === "failed"
-          ? "Pembayaran tidak berhasil diproses."
-          : undefined,
-    voucher: legacyVoucher,
-    vouchers: legacyVoucher ? [legacyVoucher] : [],
-    orderDetails: {
-      customerName: order.customer_name,
-      customerEmail: order.customer_email,
-      customerPhone: order.customer_phone,
-      subtotalAmount: order.subtotal_amount,
-      discountAmount: order.discount_amount,
-      discountCode: order.discount_code,
-      totalAmount: order.total_amount,
-      createdAt: order.created_at,
-      items: [
-        {
-          serviceName: order.vouchers?.services?.name || order.services?.name || "Layanan Spa",
-          quantity: 1,
-          originalPrice: order.subtotal_amount,
-          price: order.total_amount,
-        },
-      ],
-    },
   };
 }
 
@@ -398,7 +299,7 @@ export function buildPublicOrderStatusWithItems(
         serviceName: item.services?.name || "Layanan Spa",
         quantity: 1,
         originalPrice: item.original_unit_price,
-        price: item.unit_price,
+        price: item.final_unit_price,
       })),
     },
   };

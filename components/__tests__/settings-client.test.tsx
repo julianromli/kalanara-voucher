@@ -7,7 +7,9 @@ import { VOUCHER_DEFAULT_EXPIRATION_DAYS_KEY } from "@/lib/payment/voucher-expir
 const {
   refreshMock,
   updateSiteSettingMock,
+  updateAppSettingsMock,
 } = vi.hoisted(() => ({
+  updateAppSettingsMock: vi.fn(),
   refreshMock: vi.fn(),
   updateSiteSettingMock: vi.fn(),
 }));
@@ -18,6 +20,10 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/components/admin/dashboard-header", () => ({
   DashboardHeader: () => <div data-testid="dashboard-header" />,
+}));
+
+vi.mock("@/lib/actions/app-settings", () => ({
+  updateAppSettings: updateAppSettingsMock,
 }));
 
 vi.mock("@/lib/actions/crm", () => ({
@@ -131,5 +137,48 @@ describe("SettingsClient voucher expiration", () => {
 
     fireEvent.click(saveButton);
     expect(updateSiteSettingMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("SettingsClient payment and member rules", () => {
+  const initialAppSettings = { pendingOrderExpiryHours: 48, memberMinAgeYears: 12 };
+  const hours = () => screen.getByLabelText("Batas waktu pembayaran (jam)");
+  const age = () => screen.getByLabelText("Usia minimum member (tahun)");
+  const save = () => screen.getByRole("button", { name: "Simpan pengaturan" });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    updateAppSettingsMock.mockResolvedValue({ success: true, message: "Pengaturan berhasil disimpan." });
+  });
+
+  test("saves both values", async () => {
+    renderSettings({ initialAppSettings });
+    expect(hours()).toHaveValue(48);
+    expect(age()).toHaveValue(12);
+
+    fireEvent.change(hours(), { target: { value: "24" } });
+    fireEvent.change(age(), { target: { value: "0" } });
+    fireEvent.click(save());
+
+    await waitFor(() => {
+      expect(updateAppSettingsMock).toHaveBeenCalledWith({
+        pendingOrderExpiryHours: 24,
+        memberMinAgeYears: 0,
+      });
+    });
+    expect(await screen.findByText("Pengaturan berhasil disimpan.")).toBeInTheDocument();
+  });
+
+  test.each(["", "0", "721", "1.5"])("blocks saving %j hours", (value) => {
+    renderSettings({ initialAppSettings });
+    fireEvent.change(hours(), { target: { value } });
+    expect(save()).toBeDisabled();
+    expect(hours()).toHaveAttribute("aria-invalid", "true");
+  });
+
+  test("shows an alert when the values could not be loaded", () => {
+    renderSettings({ initialAppSettings: null });
+    expect(screen.getByRole("alert")).toHaveTextContent("Gagal memuat pengaturan pembayaran dan member.");
+    expect(screen.queryByRole("button", { name: "Simpan pengaturan" })).not.toBeInTheDocument();
   });
 });

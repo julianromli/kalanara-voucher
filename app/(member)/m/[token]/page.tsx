@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { loadPublicMember } from "@/lib/actions/members";
 import { APP_CONFIG } from "@/lib/constants";
 import { formatMemberDate, firstName } from "@/lib/membership/format";
-import { tierName } from "@/lib/membership/rules";
+import { tierLabel } from "@/lib/membership/rules";
 import { memberCardUrl } from "@/lib/membership/urls";
 
 interface MemberPageProps {
@@ -62,7 +62,7 @@ export default async function MemberCardPage({ params, searchParams }: MemberPag
   const greeting = summary.stampCount === 0
     ? "Selamat datang di member Kalanara"
     : summary.effectiveTier === 3
-      ? "Member Gold Kalanara"
+      ? `Member ${tierLabel(summary.effectiveTier, summary.tiers)} Kalanara`
       : "Kartu member Kalanara kamu";
   const reserveText = summary.birthday.eligible
     ? `Halo Kalanara, saya ${summary.name}. Saya mau reservasi dan pakai diskon ulang tahun.`
@@ -86,6 +86,7 @@ export default async function MemberCardPage({ params, searchParams }: MemberPag
         name={summary.name}
         memberCode={summary.memberCode}
         tier={summary.effectiveTier}
+        tierName={summary.tierName}
         cardUrl={cardUrl}
         welcome={query.baru === "1"}
       />
@@ -119,7 +120,7 @@ export default async function MemberCardPage({ params, searchParams }: MemberPag
             <span className="mt-1 block text-muted-foreground">
               Sampai {formatMemberDate(summary.resetOn)}. Setelah itu stamp mulai dari 0
               {summary.effectiveTier > 0
-                ? `, level turun satu tingkat ke ${tierName(summary.effectiveTier - 1)}`
+                ? `, level turun satu tingkat ke ${tierLabel(summary.effectiveTier - 1, summary.tiers)}`
                 : ""}
               .
             </span>

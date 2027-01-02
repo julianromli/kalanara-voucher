@@ -1,12 +1,12 @@
 import { formatMemberDate, firstName, jakartaDateISO } from "@/lib/membership/format";
 import {
   STAMP_CAP,
-  effectiveTier,
   nextOpenMilestone,
   rewardState,
-  tierBenefitLabel,
-  tierFromStamps,
-  tierName,
+  tierAtStamps,
+  tierLabel,
+  tierStartingAt,
+  type MemberTier,
 } from "@/lib/membership/rules";
 import type { MemberRewardView, MemberSummary } from "@/lib/membership/summary";
 
@@ -28,7 +28,7 @@ export function nextUnclaimedMilestone(
 
 export function progressCopy(summary: MemberSummary): { title: string; detail: string } {
   if (summary.stampCount >= STAMP_CAP) {
-    const nextTier = tierName(Math.max(summary.effectiveTier - 1, 0));
+    const nextTier = tierLabel(Math.max(summary.effectiveTier - 1, 0), summary.tiers);
     return {
       title: "Stamp penuh",
       detail: `Stamp mulai lagi dari 0 tanggal ${formatMemberDate(summary.resetOn)}. Level turun ke ${nextTier}.`,
@@ -56,21 +56,15 @@ export function progressCopy(summary: MemberSummary): { title: string; detail: s
 }
 
 function promotionDetail(summary: MemberSummary, milestone: number): string {
-  const projected = effectiveTier(milestone, summary.baseTier);
-  if (projected <= summary.effectiveTier) return "";
-  if (tierFromStamps(milestone) === 1) return "Sekalian naik ke Bronze di 10 stamp.";
-  if (tierFromStamps(milestone) === 2) return "Sekalian naik ke Silver di 20 stamp.";
-  if (tierFromStamps(milestone) === 3) return `Sekalian naik ke Gold di ${STAMP_CAP} stamp.`;
-  return "";
+  const next = tierAtStamps(milestone, summary.tiers);
+  if (Math.max(next.tier, summary.baseTier) <= summary.effectiveTier || next.tier === 0) return "";
+  return `Sekalian naik ke ${next.name} di ${next.minStamps} stamp.`;
 }
 
 function levelNoteFor(summary: MemberSummary, milestone: number): string {
-  const projected = effectiveTier(milestone, summary.baseTier);
-  if (projected <= summary.effectiveTier) return "";
-  if (milestone === 10) return "naik ke Bronze";
-  if (milestone === 20) return `naik ke Silver (${tierBenefitLabel(2)})`;
-  if (milestone === STAMP_CAP) return `naik ke Gold (${tierBenefitLabel(3)})`;
-  return "";
+  const next = tierStartingAt(milestone, summary.tiers);
+  if (!next || Math.max(next.tier, summary.baseTier) <= summary.effectiveTier) return "";
+  return `naik ke ${next.name}${next.benefitLabel ? ` (${next.benefitLabel})` : ""}`;
 }
 
 export function cashierRewardLabel(
@@ -114,7 +108,7 @@ export function memberRewardCopy(
   const levelNote = levelNoteFor(summary, reward.milestone);
 
   if (state === "claimed") {
-    const currentLevelReward = summary.effectiveTier === tierFromStamps(reward.milestone);
+    const currentLevelReward = summary.effectiveTier === tierAtStamps(reward.milestone, summary.tiers).tier;
     return {
       title,
       detail: currentLevelReward ? "Dipakai · level kamu sekarang" : "Dipakai.",
@@ -158,7 +152,7 @@ export function resetBanner(summary: MemberSummary): string | null {
   const dropped = fromTier - toTier;
   if (dropped <= 0) return `${freshStart}.`;
   const steps = dropped === 1 ? "satu tingkat" : `${dropped} tingkat`;
-  return `${freshStart}, dan level turun ${steps} dari ${tierName(fromTier)} ke ${tierName(toTier)}.`;
+  return `${freshStart}, dan level turun ${steps} dari ${tierLabel(fromTier, summary.tiers)} ke ${tierLabel(toTier, summary.tiers)}.`;
 }
 
 export interface StampChange {
@@ -171,11 +165,15 @@ export interface StampChange {
  * Banner text for the stamp that was just added. Returns null when the stamp
  * opened nothing and changed no level, so the previous banner clears.
  */
-export function stampBanner(change: StampChange, memberName: string): string | null {
+export function stampBanner(
+  change: StampChange,
+  memberName: string,
+  tiers?: readonly MemberTier[],
+): string | null {
   const name = firstName(memberName);
   const after = change.tierAfter;
   const tierUp = after != null && change.tierBefore != null && after > change.tierBefore;
-  const newTier = tierUp ? tierName(after) : null;
+  const newTier = tierUp ? tierLabel(after, tiers) : null;
   if (change.openedReward && newTier) {
     return `${change.openedReward} kebuka, dan ${name} naik ke ${newTier}. Klaim di daftar reward, sekarang atau di kunjungan berikutnya. Stamp nggak berkurang.`;
   }

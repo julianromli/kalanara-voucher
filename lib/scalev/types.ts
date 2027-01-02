@@ -153,44 +153,6 @@ export interface DiscountCodePreviewResponse {
   error?: string;
 }
 
-export interface ScalevPendingOrderData {
-  service_id?: string | null;
-  customer_email: string;
-  customer_name: string;
-  customer_phone: string;
-  recipient_name?: string | null;
-  recipient_email?: string | null;
-  recipient_phone?: string | null;
-  sender_message?: string | null;
-  delivery_method?: DeliveryMethod | null;
-  send_to?: SendTo | null;
-  subtotal_amount: number;
-  discount_code_id?: string | null;
-  discount_code?: string | null;
-  discount_type_snapshot?: CheckoutDiscountType | null;
-  discount_value_snapshot?: number | null;
-  discount_amount?: number;
-  total_amount: number;
-  payment_method?: ScalevPaymentMethod;
-  sub_payment_method?: ScalevVABankCode;
-}
-
-export interface ScalevPendingOrderItemData {
-  order_id: string;
-  service_id: string;
-  original_unit_price: number;
-  discount_amount: number;
-  final_unit_price: number;
-  unit_price: number;
-  recipient_name: string;
-  recipient_email?: string | null;
-  recipient_phone?: string | null;
-  sender_message?: string | null;
-  delivery_method: DeliveryMethod;
-  send_to: SendTo;
-  sort_order: number;
-}
-
 export interface ScalevPaymentOption {
   code: ScalevPaymentMethod;
   label: string;

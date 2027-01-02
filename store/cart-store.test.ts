@@ -1,3 +1,4 @@
+import type { Service } from "@/lib/types";
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { CartItem } from "@/store/cart-store";
@@ -91,5 +92,56 @@ describe("cart hydration", () => {
     fresh.useCartStore.getState().removeItem("missing");
 
     expect(fresh.useCartStore.getState().items.map((item) => item.id)).toEqual(["saved-1"]);
+  });
+});
+
+describe("cart prices", () => {
+  const promo = (endsAt: string): Service => ({
+    id: "s1",
+    name: "Me Time",
+    description: "",
+    duration: 90,
+    price: 180000,
+    basePrice: 200000,
+    category: { id: "c", slug: "c", name: "C", isActive: true },
+    image: "",
+    promotion: { id: "p", name: "Promo", endsAt },
+    sessionCount: 2,
+  });
+  const future = new Date(Date.now() + 3_600_000).toISOString();
+  const past = new Date(Date.now() - 1000).toISOString();
+
+  beforeEach(() => {
+    localStorage.clear(); // pragma: allowlist secret
+    useCartStore.setState({ items: [], pendingCheckout: null });
+  });
+
+  test("keeps the promotion end and regular price", () => {
+    const item = useCartStore.getState().addItem(promo(future));
+    expect(item.service).toMatchObject({ price: 180000, basePrice: 200000, promotionEndsAt: future });
+  });
+
+  test("restores the regular price after the promotion ends", async () => {
+    const saved = { ...createCartItem("c1", "s1") };
+    saved.service = { ...saved.service, price: 180000, basePrice: 200000, promotionEndsAt: past };
+    localStorage.setItem("kalanara-cart", JSON.stringify({ state: { items: [saved], pendingCheckout: null }, version: 0 })); // pragma: allowlist secret
+    await useCartStore.persist.rehydrate();
+    const [item] = useCartStore.getState().items;
+    expect(item.service.price).toBe(200000);
+    expect(item.service).not.toHaveProperty("promotionEndsAt");
+  });
+
+  test("refreshes saved prices from the catalog", () => {
+    useCartStore.setState({ items: [createCartItem("c1", "s1"), createCartItem("c2", "s2")] });
+    useCartStore.getState().addItem(promo(future));
+    expect(useCartStore.getState().items[0].service.price).toBe(180000);
+
+    useCartStore.getState().syncPrices([{ id: "s1", price: 200000 }]);
+    const items = useCartStore.getState().items;
+    expect(items.map((i) => i.service.price)).toEqual([200000, 100000, 200000]);
+    expect(items[0].service).not.toHaveProperty("basePrice");
+
+    useCartStore.getState().syncPrices([{ id: "s1", price: 200000 }]);
+    expect(useCartStore.getState().items).toBe(items);
   });
 });

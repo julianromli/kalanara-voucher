@@ -219,4 +219,39 @@ describe("ServicesSection", () => {
     expect(screen.getByText(/Hemat Rp\s?23\.000/)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Paket bundle" })).toBeNull();
   });
+
+  it("renders catalog prices, promotion labels and bundle contents", () => {
+    renderServices([
+      {
+        ...mockServices[0],
+        kind: "single",
+        price: 120000,
+        compareAtPrice: 150000,
+        location: "Lantai 2",
+        promotion: { id: "p", name: "Flash Sale 1.1", endsAt: "2099-01-01T00:00:00Z" },
+      },
+      {
+        ...mockServices[0],
+        id: "bundle",
+        name: "Trio",
+        kind: "bundle",
+        price: 300000,
+        compareAtPrice: 400000,
+        sessionCount: 3,
+        components: [{ name: "Me Time", quantity: 3, duration: 90 }],
+        description: "3x Me Time",
+      },
+    ]);
+
+    expect(screen.getByText("Flash Sale 1.1")).toBeInTheDocument();
+    expect(screen.getByText("Lantai 2")).toBeInTheDocument();
+    expect(screen.getByText(/Hemat Rp\s?30\.000/)).toBeInTheDocument();
+    expect(screen.getAllByTestId("promo-countdown-card")).toHaveLength(1);
+
+    const region = screen.getByRole("region", { name: "Paket bundle" });
+    expect(region.textContent).toContain("3 sesi");
+    expect(region.textContent).toContain("(25%)");
+    expect(screen.getAllByText("3x Me Time")).toHaveLength(1);
+    expect(screen.getByText("90 menit")).toBeInTheDocument();
+  });
 });

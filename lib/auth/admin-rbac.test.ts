@@ -48,3 +48,13 @@ describe("voucher resend access", () => {
     },
   );
 });
+
+describe("promotions admin access", () => {
+  test("requires the services permission", () => {
+    expect(getRequiredPermissionForAdminRoute("/admin/promotions")).toBe(
+      AdminPermission.SERVICES_MANAGE,
+    );
+    expect(canAccessAdminRoute("MANAGER", "/admin/promotions")).toBe(true);
+    expect(canAccessAdminRoute("STAFF", "/admin/promotions")).toBe(false);
+  });
+});

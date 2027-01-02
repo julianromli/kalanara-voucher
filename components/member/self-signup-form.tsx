@@ -11,6 +11,11 @@ import { formatLocalISODate, parseLocalISODate } from "@/lib/local-date";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { selfSignup } from "@/lib/actions/members";
+import {
+  DEFAULT_MEMBER_MIN_AGE,
+  isBelowMinAge,
+  minAgeMessage,
+} from "@/lib/membership/birth-date";
 import { jakartaDateISO, maskMemberPhone } from "@/lib/membership/format";
 import { normalizeMemberPhone } from "@/lib/membership/phone";
 import { MemberShell } from "@/components/member/member-shell";
@@ -36,19 +41,21 @@ interface SignupValues {
   website: string;
 }
 
-function validateBirthDate(value: string): true | string {
+function validateBirthDate(value: string, minAge: number): true | string {
   const today = jakartaDateISO();
   const valid =
     /^\d{4}-\d{2}-\d{2}$/.test(value) && value <= today && Number(value.slice(0, 4)) >= 1900;
-  return valid || "Pilih tanggal lahir kamu.";
+  if (!valid) return "Pilih tanggal lahir kamu.";
+  return !isBelowMinAge(value, minAge, today) || minAgeMessage(minAge);
 }
 
 interface SelfSignupFormProps {
   qrToken: string;
+  minAge?: number;
 }
 
 /** Signup for an active QR. The page renders the invalid/error QR screens. */
-export function SelfSignupForm({ qrToken }: SelfSignupFormProps) {
+export function SelfSignupForm({ qrToken, minAge = DEFAULT_MEMBER_MIN_AGE }: SelfSignupFormProps) {
   const router = useRouter();
   const {
     register,
@@ -144,6 +151,10 @@ export function SelfSignupForm({ qrToken }: SelfSignupFormProps) {
       setQrRevoked(true);
       return;
     }
+    if (result.status === "member_too_young" || result.status === "invalid_birth_date") {
+      setError("birthDate", { message: result.message });
+      return;
+    }
     if (result.status === "invalid") {
       // Show field errors when the client rules catch it; else a general hint.
       if (await trigger()) setError("root", { message: "Cek nama, nomor, dan tanggal lahir." });
@@ -208,7 +219,7 @@ export function SelfSignupForm({ qrToken }: SelfSignupFormProps) {
           <Controller
             control={control}
             name="birthDate"
-            rules={{ validate: validateBirthDate }}
+            rules={{ validate: (value) => validateBirthDate(value, minAge) }}
             render={({ field }) => (
               <DatePicker
                 id="signup-birth"
@@ -230,7 +241,9 @@ export function SelfSignupForm({ qrToken }: SelfSignupFormProps) {
           {errors.birthDate ? (
             <p id="signup-birth-hint" className="text-sm text-destructive">{errors.birthDate.message}</p>
           ) : (
-            <p id="signup-birth-hint" className="text-sm text-muted-foreground">Buat diskon ulang tahun 25%.</p>
+            <p id="signup-birth-hint" className="text-sm text-muted-foreground">
+              Buat diskon ulang tahun 25%.{minAge > 0 ? ` Usia minimal ${minAge} tahun.` : ""}
+            </p>
           )}
         </div>
         <label className="mt-4 flex min-h-11 cursor-pointer items-start gap-3 border-t pt-4 text-sm">

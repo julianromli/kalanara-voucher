@@ -25,6 +25,7 @@ import {
   recipientEmailRules,
   recipientNameRules,
   recipientPhoneRules,
+  senderMessageRules,
 } from "@/lib/checkout/form-rules";
 import type { ScalevCheckoutConfig } from "@/lib/scalev/types";
 import { PromoCountdown } from "@/components/promo-countdown";
@@ -210,7 +211,8 @@ export function CheckoutPageClient({
               recipientNameRules(sendTo)
             )}
             recipientNameError={errors.recipientName}
-            senderMessageRegistration={register("senderMessage")}
+            senderMessageRegistration={register("senderMessage", senderMessageRules)}
+            senderMessageError={errors.senderMessage}
             recipientPhoneRegistration={register(
               "recipientPhone",
               recipientPhoneRules(showRecipientPhone)

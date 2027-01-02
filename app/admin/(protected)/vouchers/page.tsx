@@ -4,6 +4,7 @@ import {
   getVouchersPage,
 } from "@/lib/actions/vouchers";
 import { requireAdminRouteAccess } from "@/lib/auth/admin-rbac-server";
+import { VOUCHER_ADMIN_FILTERS } from "@/lib/vouchers/admin";
 import { VouchersClient } from "@/components/admin/vouchers-client";
 
 interface AdminVouchersPageProps {
@@ -13,8 +14,6 @@ interface AdminVouchersPageProps {
     status?: string | string[];
   }>;
 }
-
-const VOUCHER_FILTERS = ["ALL", "ACTIVE", "REDEEMED", "EXPIRED"] as const;
 
 export default async function AdminVouchersPage({
   searchParams,
@@ -27,7 +26,7 @@ export default async function AdminVouchersPage({
       query: raw.query,
       filter: raw.status,
     },
-    VOUCHER_FILTERS,
+    VOUCHER_ADMIN_FILTERS,
   );
   const [vouchersPage, voucherSummary] = await Promise.all([
     getVouchersPage(params),

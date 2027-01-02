@@ -16,4 +16,9 @@ describe("buyer phone", () => {
     expect(formatBuyerPhone("081234567890")).toBe("+62 812 3456 7890");
     expect(buyerPath("081234567890")).toBe("/admin/buyers/6281234567890");
   });
+
+  test("uses the customer key for 0062 and 620 numbers", () => {
+    expect(buyerPath("0062 812 3456 7890")).toBe("/admin/buyers/6281234567890");
+    expect(buyerPath("62081234567890")).toBe("/admin/buyers/6281234567890");
+  });
 });

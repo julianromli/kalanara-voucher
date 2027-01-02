@@ -2,58 +2,33 @@ import { describe, expect, test } from "vitest";
 import {
   birthdayOccurrence,
   birthdayWindow,
-  effectiveTier,
   followupStage,
   nextResetDate,
   rewardState,
-  rollCycle,
-  tierFromStamps,
+  tierAtStamps,
+  tierLabel,
 } from "@/lib/membership/rules";
 
 describe("membership rules", () => {
-  test("maps stamp counts to tiers", () => {
-    expect(tierFromStamps(9)).toBe(0);
-    expect(tierFromStamps(10)).toBe(1);
-    expect(tierFromStamps(19)).toBe(1);
-    expect(tierFromStamps(20)).toBe(2);
-    expect(tierFromStamps(29)).toBe(2);
-    expect(tierFromStamps(30)).toBe(3);
+  test("maps stamp counts to the built-in tiers", () => {
+    expect(tierAtStamps(-1).tier).toBe(0);
+    expect(tierAtStamps(9).tier).toBe(0);
+    expect(tierAtStamps(10).tier).toBe(1);
+    expect(tierAtStamps(19).tier).toBe(1);
+    expect(tierAtStamps(20).tier).toBe(2);
+    expect(tierAtStamps(29).tier).toBe(2);
+    expect(tierAtStamps(30).tier).toBe(3);
   });
 
-  test("keeps the higher of the stamp tier and the carried tier", () => {
-    expect(effectiveTier(0, 2)).toBe(2);
-    expect(effectiveTier(12, 0)).toBe(1);
-    expect(effectiveTier(30, 1)).toBe(3);
-  });
-
-  test("rolls one cycle and drops one tier", () => {
-    const rolled = rollCycle({
-      cycleStart: "2025-06-01",
-      baseTier: 0,
-      today: "2026-06-01",
-      stampsByCycle: { "2025-06-01": 30 },
-    });
-
-    expect(rolled.cycleStart).toBe("2026-06-01");
-    expect(rolled.stampCount).toBe(0);
-    expect(rolled.baseTier).toBe(2);
-    expect(rolled.tierBefore).toBe(3);
-    expect(rolled.rolledCycles).toBe(1);
-    expect(nextResetDate(rolled.cycleStart)).toBe("2027-06-01");
-  });
-
-  test("drops one more tier for each missed cycle", () => {
-    const rolled = rollCycle({
-      cycleStart: "2024-01-03",
-      baseTier: 0,
-      today: "2026-01-03",
-      stampsByCycle: { "2024-01-03": 30 },
-    });
-
-    expect(rolled.rolledCycles).toBe(2);
-    expect(rolled.baseTier).toBe(1);
-    expect(rolled.stampCount).toBe(0);
-    expect(rolled.tierBefore).toBe(3);
+  test("uses stored tiers and falls back when there are none", () => {
+    const tiers = [
+      { tier: 0, name: "Member", minStamps: 0, benefitLabel: null },
+      { tier: 1, name: "Perunggu", minStamps: 8, benefitLabel: null },
+    ];
+    expect(tierAtStamps(8, tiers).name).toBe("Perunggu");
+    expect(tierLabel(1, tiers)).toBe("Perunggu");
+    expect(tierLabel(1, [])).toBe("Bronze");
+    expect(tierLabel(9)).toBe("Gold");
   });
 
   test("moves 29 Feb forward to 28 Feb", () => {

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createRateLimiter, getClientIp } from "@/lib/rate-limit";
 import { keyGrantsAdmin, loadPanelKeys, sha256Hex, verifyPanelSignature, type PanelKey } from "@/lib/panel/auth";
 import { panelErrorBody, PANEL_ERRORS, type PanelErrorCode } from "@/lib/panel/errors";
+import { getAdminClient } from "@/lib/supabase/admin";
 
 // Wrapper for every /api/panel/* route handler: streamed body cap, signature
 // check, rate limit, Idempotency-Key replay (with an in-flight reservation so
@@ -34,7 +35,7 @@ interface CachedResponse extends StoredResponse {
 const idempotencyCache = new Map<string, CachedResponse>();
 const inFlight = new Map<string, { requestHash: string; response: Promise<StoredResponse> }>();
 
-/** The cashier named in a write body. Logged only; it grants nothing. */
+/** The cashier named in a write body. Recorded as the author; it grants nothing. */
 export interface PanelActor {
   name: string;
   role: string;
@@ -46,8 +47,10 @@ export interface PanelContext {
   isAdmin: boolean;
   /** The cashier from the signed body. Set on writes; null on reads. */
   actor: PanelActor | null;
-  /** PANEL_ACTOR_ID: the uuid written to the *_by columns. Set on writes. */
+  /** The actors.id of this cashier, written to the *_by columns. Set on writes. */
   actorId: string;
+  /** PANEL_ACTOR_ID: the shared id the previous deployment wrote. Set on writes. */
+  panelId?: string;
   body: unknown;
   params: Record<string, string>;
 }
@@ -59,7 +62,14 @@ export interface PanelAudit {
 
 export type PanelOutcome =
   | { ok: true; data: unknown; audit?: PanelAudit }
-  | { ok: false; code: PanelErrorCode; data?: unknown; audit?: PanelAudit; replayable?: boolean };
+  | {
+      ok: false;
+      code: PanelErrorCode;
+      data?: unknown;
+      audit?: PanelAudit;
+      replayable?: boolean;
+      message?: string;
+    };
 
 export function panelOk(data: unknown, audit?: PanelAudit): PanelOutcome {
   return { ok: true, data, audit };
@@ -68,15 +78,23 @@ export function panelOk(data: unknown, audit?: PanelAudit): PanelOutcome {
 /**
  * A failed outcome. Pass { replayable: false } for a failure the caller is
  * expected to resend with the same Idempotency-Key (a resumable partial
- * failure); it is then not stored for replay.
+ * failure); it is then not stored for replay. `message` replaces the default
+ * text of the code and must be text written for the cashier.
  */
 export function panelFail(
   code: PanelErrorCode,
   data?: unknown,
   audit?: PanelAudit,
-  options?: { replayable?: boolean }
+  options?: { replayable?: boolean; message?: string }
 ): PanelOutcome {
-  return { ok: false, code, data, audit, ...(options?.replayable === false ? { replayable: false } : {}) };
+  return {
+    ok: false,
+    code,
+    data,
+    audit,
+    ...(options?.replayable === false ? { replayable: false } : {}),
+    ...(options?.message ? { message: options.message } : {}),
+  };
 }
 
 /** Thrown by handlers for a failed database call; becomes a generic 500. */
@@ -102,6 +120,39 @@ const actorSchema = z.object({
 
 const idempotencyKeySchema = z.string().regex(/^[A-Za-z0-9_.:-]{1,120}$/);
 const actorIdSchema = z.guid();
+
+const ACTOR_CACHE_MAX_ENTRIES = 500;
+// One entry per cashier. The id never changes, so only the last role seen is
+// kept: a new role goes back to the database, which stores it.
+const actorCache = new Map<string, { role: string; id: string }>();
+
+function actorCacheKey(panelId: string, actor: PanelActor) {
+  return `${panelId}:${actor.name.toLowerCase()}`;
+}
+
+async function resolveActorId(panelId: string, actor: PanelActor): Promise<string | null> {
+  const cacheKey = actorCacheKey(panelId, actor);
+  const cached = actorCache.get(cacheKey);
+  if (cached && cached.role === actor.role) return cached.id;
+  try {
+    const { data, error } = await getAdminClient().rpc("ensure_panel_actor", {
+      p_panel_id: panelId,
+      p_name: actor.name,
+      p_role: actor.role,
+    });
+    const id = actorIdSchema.safeParse(data);
+    if (error || !id.success) {
+      console.error("[Panel API] ensure_panel_actor failed", error?.code ?? "no id");
+      return null;
+    }
+    if (actorCache.size >= ACTOR_CACHE_MAX_ENTRIES) actorCache.clear();
+    actorCache.set(cacheKey, { role: actor.role, id: id.data });
+    return id.data;
+  } catch (error) {
+    console.error("[Panel API] ensure_panel_actor failed", error instanceof Error ? error.name : "unknown");
+    return null;
+  }
+}
 
 const JSON_HEADERS = { "Content-Type": "application/json", "Cache-Control": "no-store" };
 
@@ -221,6 +272,7 @@ export function panelRoute(
     // From here on the request is authenticated: every answer is audited.
     let actor: PanelActor | null = null;
     let actorId = "";
+    let panelId = "";
     const refuse = (code: PanelErrorCode) => {
       writeAudit({ action: config.action, key, actor, actorId: actorId || null, result: code });
       return fail(code);
@@ -241,7 +293,13 @@ export function panelRoute(
       const params = routeContext ? await routeContext.params : {};
       let outcome: PanelOutcome;
       try {
-        outcome = await handler({ key, isAdmin: keyGrantsAdmin(key), actor, actorId, body, params });
+        const resolved = actor ? await resolveActorId(panelId, actor) : "";
+        if (resolved === null) {
+          outcome = panelFail("service_unavailable");
+        } else {
+          actorId = resolved;
+          outcome = await handler({ key, isAdmin: keyGrantsAdmin(key), actor, actorId, panelId, body, params });
+        }
       } catch (error) {
         console.error(
           "[Panel API] handler failed",
@@ -269,7 +327,9 @@ export function panelRoute(
       });
 
       const status = outcome.ok ? 200 : PANEL_ERRORS[outcome.code].status;
-      const responseBody = outcome.ok ? { ok: true, data: outcome.data } : panelErrorBody(outcome.code, outcome.data);
+      const responseBody = outcome.ok
+        ? { ok: true, data: outcome.data }
+        : { ...panelErrorBody(outcome.code, outcome.data), ...(outcome.message ? { message: outcome.message } : {}) };
       return {
         status,
         body: JSON.stringify(responseBody),
@@ -284,7 +344,8 @@ export function panelRoute(
       console.error("[Panel API] PANEL_ACTOR_ID is missing or not a uuid");
       return refuse("service_unavailable");
     }
-    actorId = configuredActorId.data;
+    panelId = configuredActorId.data;
+    actorId = panelId;
 
     const idempotencyKey = idempotencyKeySchema.safeParse(request.headers.get("idempotency-key") ?? "");
     if (!idempotencyKey.success) return refuse("idempotency_key_required");
@@ -294,6 +355,7 @@ export function panelRoute(
     );
     if (!parsedActor.success) return refuse("invalid_request");
     actor = parsedActor.data;
+    actorId = actorCache.get(actorCacheKey(panelId, actor))?.id ?? panelId;
 
     const cacheKey = `${key.id}:${idempotencyKey.data}`;
     const requestHash = sha256Hex(`${request.method}\n${path}\n${rawBody}`);

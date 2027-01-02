@@ -45,8 +45,9 @@ function limitedQuery(data: unknown[]) {
   const limit = vi.fn().mockResolvedValue({ data, error: null });
   const secondOrder = vi.fn(() => ({ limit }));
   const firstOrder = vi.fn(() => ({ order: secondOrder }));
-  const select = vi.fn(() => ({ order: firstOrder }));
-  return { select, firstOrder, secondOrder, limit };
+  const is = vi.fn(() => ({ order: firstOrder }));
+  const select = vi.fn(() => ({ order: firstOrder, is }));
+  return { select, is, firstOrder, secondOrder, limit };
 }
 
 describe("getDashboardStats", () => {
@@ -81,7 +82,8 @@ describe("getDashboardStats", () => {
         customer_name: "Ayu",
         total_amount: 450000,
         created_at: "2026-04-07T10:00:00.000Z",
-        vouchers: { services: { name: "Balinese Massage" } },
+        first_service_name: "Balinese Massage",
+        item_count: 3,
       },
     ]);
     const reviews = limitedQuery([
@@ -97,7 +99,7 @@ describe("getDashboardStats", () => {
       .mockResolvedValue({ data: null, count: 9, error: null });
 
     fromMock.mockImplementation((table: string) => {
-      if (table === "orders") return { select: orders.select };
+      if (table === "order_overview") return { select: orders.select };
       if (table === "reviews") return { select: reviews.select };
       if (table === "services") return { select: servicesSelect };
       throw new Error(`Unexpected broad dashboard table read: ${table}`);
@@ -128,7 +130,12 @@ describe("getDashboardStats", () => {
       avgRating: 4.3,
     });
     expect(stats.revenueData).toHaveLength(7);
+    expect(orders.is).toHaveBeenCalledWith("archived_at", null);
     expect(stats.recentOrders).toHaveLength(1);
+    expect(stats.recentOrders[0]).toMatchObject({
+      serviceName: "Balinese Massage +2 lainnya",
+      totalAmount: 450000,
+    });
     expect(stats.recentReviews).toHaveLength(1);
   });
 
@@ -141,11 +148,12 @@ describe("getDashboardStats", () => {
         id: "order-1",
         customer_name: "Ayu",
         created_at: "2026-04-07T10:00:00.000Z",
-        vouchers: { services: { name: "Balinese Massage" } },
+        first_service_name: "Balinese Massage",
+        item_count: 3,
       },
     ]);
     fromMock.mockImplementation((table: string) => {
-      if (table === "orders") return { select: orders.select };
+      if (table === "order_overview") return { select: orders.select };
       throw new Error(`Restricted branch queried ${table}`);
     });
 
@@ -165,6 +173,8 @@ describe("getDashboardStats", () => {
       recentReviews: [],
     });
     expect(orders.limit).toHaveBeenCalledWith(5);
+    expect(orders.is).toHaveBeenCalledWith("archived_at", null);
+    expect(orders.select).toHaveBeenCalledWith(expect.not.stringContaining("total_amount"));
     expect(stats.recentOrders[0].totalAmount).toBeNull();
   });
 });

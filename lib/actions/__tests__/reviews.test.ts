@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { createFakeDb } from "@/lib/admin/__tests__/fake-db";
 
 const revalidateTagMock = vi.fn();
 const revalidatePathMock = vi.fn();
-const createClientMock = vi.fn();
 const getAdminClientMock = vi.fn();
 const requireAdminPermissionMock = vi.fn();
 const logAdminAuditMock = vi.fn();
@@ -10,10 +10,6 @@ const logAdminAuditMock = vi.fn();
 vi.mock("next/cache", () => ({
   revalidateTag: revalidateTagMock,
   revalidatePath: revalidatePathMock,
-}));
-
-vi.mock("@/lib/supabase/server", () => ({
-  createClient: createClientMock,
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -35,51 +31,59 @@ describe("review actions", () => {
     });
   });
 
-  test("creates public reviews with the regular server client and revalidates only on success", async () => {
-    const voucherSingleMock = vi.fn().mockResolvedValue({
-      data: {
-        id: "voucher-1",
-        code: "KSP-2026-ABCDEFGH",
-        recipient_name: "Ayu",
-        expiry_date: "2026-12-31T00:00:00.000Z",
-        is_redeemed: false,
-        amount: 450000,
-        services: {
-          name: "Balinese Massage",
-          duration: 90,
-          image_url: null,
-        },
-      },
-      error: null,
-    });
-    const voucherEqMock = vi.fn(() => ({ single: voucherSingleMock }));
-    const voucherSelectMock = vi.fn(() => ({ eq: voucherEqMock }));
-    const adminFromMock = vi.fn(() => ({ select: voucherSelectMock }));
+  const review = { rating: 5, comment: "Mantap", customer_name: "Ayu" };
 
-    const insertMock = vi.fn().mockResolvedValue({ error: null });
-    const serverFromMock = vi.fn(() => ({ insert: insertMock }));
-
-    getAdminClientMock.mockReturnValue({ from: adminFromMock });
-    createClientMock.mockResolvedValue({ from: serverFromMock });
-
+  test("submits public reviews through the RPC and revalidates on success", async () => {
+    const db = createFakeDb({ "rpc:submit_voucher_review": { data: { status: "ok" } } });
+    getAdminClientMock.mockReturnValue(db);
     const { createPublicReview } = await import("@/lib/actions/reviews");
 
-    const result = await createPublicReview("ksp-2026-abcdefgh", {
-      rating: 5,
-      comment: "Mantap",
-      customer_name: "Ayu",
-    });
-
-    expect(result).toEqual({ success: true });
-    expect(voucherEqMock).toHaveBeenCalledWith("code", "KSP-2026-ABCDEFGH");
-    expect(serverFromMock).toHaveBeenCalledWith("reviews");
-    expect(insertMock).toHaveBeenCalledWith({
-      voucher_id: "voucher-1",
-      rating: 5,
-      comment: "Mantap",
-      customer_name: "Ayu",
+    await expect(createPublicReview("ksp-2026-abcdefgh", review)).resolves.toEqual({ success: true });
+    expect(db.rpc).toHaveBeenCalledWith("submit_voucher_review", {
+      p_code: "KSP-2026-ABCDEFGH",
+      p_rating: 5,
+      p_comment: "Mantap",
+      p_customer_name: "Ayu",
     });
     expect(revalidateTagMock).toHaveBeenCalledWith("dashboard-stats", "max");
+  });
+
+  test.each([
+    ["not_found", "Voucher tidak ditemukan."],
+    ["not_redeemed", "Ulasan baru bisa ditulis setelah voucher dipakai."],
+    ["already_reviewed", "Voucher ini sudah pernah diberi ulasan. Terima kasih!"],
+    ["invalid", expect.stringContaining("Periksa lagi isian Anda")],
+  ])("explains %s in Indonesian", async (status, error) => {
+    getAdminClientMock.mockReturnValue(createFakeDb({ "rpc:submit_voucher_review": { data: { status } } }));
+    const { createPublicReview } = await import("@/lib/actions/reviews");
+
+    await expect(createPublicReview("KSP-2026-ABCDEFGH", review)).resolves.toEqual({ success: false, error });
+    expect(revalidateTagMock).not.toHaveBeenCalled();
+  });
+
+  test("rejects a malformed rating before the database", async () => {
+    const { createPublicReview } = await import("@/lib/actions/reviews");
+    await expect(createPublicReview("KSP-2026-ABCDEFGH", { ...review, rating: 2.5 })).resolves.toMatchObject({ success: false });
+    expect(getAdminClientMock).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [0, null, "not_redeemed"],
+    [1, null, "open"],
+    [1, { id: "review-1" }, "already_reviewed"],
+  ])("preview with %i redeemed sessions and review %o is %s", async (redeemed, existing, eligibility) => {
+    getAdminClientMock.mockReturnValue(
+      createFakeDb({
+        voucher_overview: { data: { id: "v1", service_name: "Nama Saat Beli", image_url: null, redeemed_session_count: redeemed } },
+        reviews: { data: existing },
+      }),
+    );
+    const { getPublicReviewVoucherByCode } = await import("@/lib/actions/reviews");
+
+    await expect(getPublicReviewVoucherByCode("ksp-2026-abcdefgh")).resolves.toMatchObject({
+      service: { name: "Nama Saat Beli" },
+      eligibility,
+    });
   });
 
   test("does not expose unrestricted review creation as a Server Action", async () => {
@@ -109,43 +113,11 @@ describe("review actions", () => {
   );
 
   test("does not revalidate dashboard stats when public review creation fails", async () => {
-    const voucherSingleMock = vi.fn().mockResolvedValue({
-      data: {
-        id: "voucher-1",
-        code: "KSP-2026-ABCDEFGH",
-        recipient_name: "Ayu",
-        expiry_date: "2026-12-31T00:00:00.000Z",
-        is_redeemed: false,
-        amount: 450000,
-        services: {
-          name: "Balinese Massage",
-          duration: 90,
-          image_url: null,
-        },
-      },
-      error: null,
-    });
-    const voucherEqMock = vi.fn(() => ({ single: voucherSingleMock }));
-    const voucherSelectMock = vi.fn(() => ({ eq: voucherEqMock }));
-
-    getAdminClientMock.mockReturnValue({
-      from: vi.fn(() => ({ select: voucherSelectMock })),
-    });
-    createClientMock.mockResolvedValue({
-      from: vi.fn(() => ({
-        insert: vi.fn().mockResolvedValue({ error: { message: "blocked" } }),
-      })),
-    });
-
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    getAdminClientMock.mockReturnValue(createFakeDb({ "rpc:submit_voucher_review": { error: { message: "blocked" } } }));
     const { createPublicReview } = await import("@/lib/actions/reviews");
 
-    const result = await createPublicReview("KSP-2026-ABCDEFGH", {
-      rating: 4,
-      comment: null,
-      customer_name: "Ayu",
-    });
-
-    expect(result).toEqual({
+    await expect(createPublicReview("KSP-2026-ABCDEFGH", review)).resolves.toEqual({
       success: false,
       error: "Gagal mengirim review. Silakan coba lagi.",
     });

@@ -1,4 +1,10 @@
-import { normalizeIndonesianPhone } from "@/lib/phone";
+import {
+  CHECKOUT_MAX_ITEMS,
+  CHECKOUT_MESSAGE_MAX_LENGTH,
+  CHECKOUT_NAME_MAX_LENGTH,
+  exceedsLength,
+} from "@/lib/checkout/limits";
+import { parsePhone } from "@/lib/phone";
 import {
   isScalevPaymentMethod,
   isScalevVABankCode,
@@ -78,22 +84,29 @@ function normalizeLineItem(
     return null;
   }
 
+  // An invalid phone is dropped. When delivery needs it,
+  // hasRequiredDeliveryTarget then rejects the checkout.
   return {
     ...customer,
     serviceId,
     recipientName,
     recipientEmail,
-    recipientPhone: getOptionalString(data.recipientPhone),
+    recipientPhone: parsePhone(getOptionalString(data.recipientPhone)) ?? undefined,
     senderMessage: getOptionalString(data.senderMessage),
     deliveryMethod,
     sendTo,
   };
 }
 
-function hasInvalidRecipientEmail(value: unknown): boolean {
+function hasInvalidRecipientDetails(value: unknown): boolean {
   if (typeof value !== "object" || value === null) return false;
-  const recipientEmail = getOptionalString((value as Record<string, unknown>).recipientEmail);
-  return Boolean(recipientEmail) && !isValidEmailAddress(recipientEmail!);
+  const data = value as Record<string, unknown>;
+  const recipientEmail = getOptionalString(data.recipientEmail);
+  return (
+    (Boolean(recipientEmail) && !isValidEmailAddress(recipientEmail!)) ||
+    exceedsLength(getOptionalString(data.recipientName) ?? "", CHECKOUT_NAME_MAX_LENGTH) ||
+    exceedsLength(getOptionalString(data.senderMessage) ?? "", CHECKOUT_MESSAGE_MAX_LENGTH)
+  );
 }
 
 function hasRequiredDeliveryTarget(lineItem: ValidatedCheckoutLineItem) {
@@ -122,10 +135,11 @@ export function validateCheckoutRequest(
   const data = body as Record<string, unknown>;
   const customerName = getOptionalString(data.customerName);
   const customerEmail = getOptionalString(data.customerEmail);
-  const customerPhone = getOptionalString(data.customerPhone);
+  const customerPhone = parsePhone(getOptionalString(data.customerPhone));
   const paymentMethodValue = getOptionalString(data.paymentMethod);
   if (
     !customerName ||
+    exceedsLength(customerName, CHECKOUT_NAME_MAX_LENGTH) ||
     !customerEmail ||
     !isValidEmailAddress(customerEmail) ||
     !customerPhone ||
@@ -139,11 +153,15 @@ export function validateCheckoutRequest(
   const customer = {
     customerName,
     customerEmail,
-    customerPhone: normalizeIndonesianPhone(customerPhone),
+    customerPhone,
   };
-  // A bad recipient email rejects the whole checkout, never just its item.
+  // A bad recipient email, or a name or message that is too long, rejects
+  // the whole checkout, never just its item.
   const rawLineItems = Array.isArray(data.lineItems) ? data.lineItems : [data];
-  if (rawLineItems.some(hasInvalidRecipientEmail)) {
+  if (
+    rawLineItems.length > CHECKOUT_MAX_ITEMS ||
+    rawLineItems.some(hasInvalidRecipientDetails)
+  ) {
     return null;
   }
   const lineItems = Array.isArray(data.lineItems)
@@ -176,12 +194,7 @@ export function validateCheckoutRequest(
 
   return {
     ...customer,
-    lineItems: normalizedLineItems.map((item) => ({
-      ...item,
-      recipientPhone: item.recipientPhone
-        ? normalizeIndonesianPhone(item.recipientPhone)
-        : undefined,
-    })),
+    lineItems: normalizedLineItems,
     discountCode: getOptionalString(data.discountCode),
     paymentMethod,
     subPaymentMethod:

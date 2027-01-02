@@ -2,6 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import { normalizeMemberPhone } from "@/lib/membership/phone";
+import { loadMemberTiers, type BirthDateRejection } from "@/lib/membership/settings-data";
 import { parseMemberSummary, type MemberSummary } from "@/lib/membership/summary";
 import { tryAppBaseUrl } from "@/lib/membership/urls";
 import { getAdminClient } from "@/lib/supabase/admin";
@@ -10,6 +11,7 @@ import {
   PANEL_IDEMPOTENCY_TTL_MS,
   panelFail,
   throwDbError,
+  type PanelAudit,
   type PanelContext,
   type PanelOutcome,
 } from "@/lib/panel/route";
@@ -20,6 +22,8 @@ export const panelIdSchema = z.guid();
 
 export const panelNameSchema = z.string().trim().min(1).max(40);
 export const panelServiceNameSchema = z.string().trim().min(1).max(80);
+/** Optional service id. null counts as absent. */
+export const panelOptionalServiceIdSchema = panelIdSchema.nullish();
 export const panelReasonSchema = z.string().trim().min(1).max(200);
 
 /** Receipt (nota) ids from the panel: one receipt, one key. */
@@ -35,9 +39,12 @@ export function toPanelMember(summary: MemberSummary): PanelMember {
 }
 
 export async function loadPanelMember(memberId: string): Promise<PanelMember | null> {
-  const { data, error } = await getAdminClient().rpc("get_member_summary", { p_member_id: memberId });
+  const [{ data, error }, tiers] = await Promise.all([
+    getAdminClient().rpc("get_member_summary", { p_member_id: memberId }),
+    loadMemberTiers(),
+  ]);
   if (error) throwDbError(error);
-  const summary = parseMemberSummary(data);
+  const summary = parseMemberSummary(data, tiers);
   return summary ? toPanelMember(summary) : null;
 }
 
@@ -80,7 +87,17 @@ export async function guardMemberWrite(
   return { phone: data.phone };
 }
 
-/** Profile-audit author: the fixed panel uuid plus the cashier's name and role. */
+/** A refused birth date. The reason travels in data, under the shared invalid_request code. */
+export function birthDateFailure(rejection: BirthDateRejection, audit?: PanelAudit): PanelOutcome {
+  return panelFail(
+    "invalid_request",
+    { reason: rejection.status, minAge: rejection.minAge },
+    audit,
+    { message: rejection.message }
+  );
+}
+
+/** Profile-audit author: the cashier's actor id plus the cashier's name and role. */
 export function panelAuthor(context: PanelContext) {
   return {
     p_changed_by: context.actorId,
@@ -116,19 +133,26 @@ export function claimList(value: unknown) {
 }
 
 /**
- * True when a claim or redemption row was written by the panel within the
- * replay window. The replay cache lives in one server instance, so a retry
+ * True when a claim or redemption row was written by this cashier within the
+ * replay window. A row under the shared PANEL_ACTOR_ID also counts: the
+ * previous deployment wrote it. The replay cache lives in one server instance, so a retry
  * that reaches another instance (or comes after a restart) sees the unique
  * rule instead of its first answer. A matching recent panel row is that first
  * answer, so the route returns it as success with replayed: true.
  */
 export function isRecentPanelWrite(
   context: PanelContext,
-  row: { by: string | null; at: string | null; serviceName: string | null },
-  serviceName: string | undefined
+  row: { by: string | null; at: string | null; serviceName: string | null; serviceId?: string | null },
+  service: { serviceId?: string | null; serviceName?: string }
 ): boolean {
-  if (row.by !== context.actorId || !row.at) return false;
+  if (!row.by || (row.by !== context.actorId && row.by !== context.panelId) || !row.at) return false;
   const age = Date.now() - Date.parse(row.at);
   if (!Number.isFinite(age) || age < 0 || age > PANEL_IDEMPOTENCY_TTL_MS) return false;
-  return (row.serviceName ?? "") === (serviceName?.trim() ?? "");
+  const name = service.serviceName?.trim() ?? "";
+  if (service.serviceId) {
+    if ((row.serviceId ?? "").toLowerCase() !== service.serviceId.toLowerCase()) return false;
+    // Without a name in the request, the database stored the catalog name.
+    if (!name) return true;
+  }
+  return (row.serviceName ?? "") === name;
 }

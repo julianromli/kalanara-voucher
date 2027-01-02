@@ -1,10 +1,12 @@
 import "server-only";
 
 import { getAdminClient } from "@/lib/supabase/admin";
-import type { OrderWithItems } from "@/lib/database.types";
-
-const ORDER_ITEMS_SELECT =
-  "*, services(*), vouchers:vouchers!orders_voucher_id_fkey(*, services(*)), order_items(*, services(*), vouchers:vouchers!order_items_voucher_id_fkey(*))";
+import {
+  ORDER_SELECT,
+  shapeOrder,
+  type RawOrder,
+  type ShapedOrder,
+} from "@/lib/payment/order-shape";
 
 /**
  * Compatibility read for server-to-server voucher delivery routes.
@@ -13,10 +15,10 @@ const ORDER_ITEMS_SELECT =
 export async function getPublicOrderDetailsWithItems(
   paymentOrderId: string,
   publicAccessToken: string
-): Promise<OrderWithItems | null> {
+): Promise<ShapedOrder | null> {
   const { data, error } = await getAdminClient()
     .from("orders")
-    .select(ORDER_ITEMS_SELECT)
+    .select(ORDER_SELECT)
     .eq("payment_order_id", paymentOrderId)
     .eq("public_access_token", publicAccessToken)
     .order("sort_order", { ascending: true, referencedTable: "order_items" })
@@ -29,5 +31,5 @@ export async function getPublicOrderDetailsWithItems(
     });
   }
 
-  return data as OrderWithItems | null;
+  return data ? shapeOrder(data as unknown as RawOrder) : null;
 }

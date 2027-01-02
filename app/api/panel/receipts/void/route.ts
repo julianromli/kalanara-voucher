@@ -25,8 +25,8 @@ export const POST = panelRoute({ action: "panel.receipt_void", write: true }, as
   if (!input) return panelFail("invalid_request");
 
   const { data: receipt, error } = await getAdminClient()
-    .from("panel_stamp_receipts")
-    .select("receipt_key, member_id, stamp_ids")
+    .from("member_visits")
+    .select("member_id, member_stamps(id, visit_position)")
     .eq("receipt_key", input.receiptKey)
     .maybeSingle();
   if (error) throwDbError(error);
@@ -36,7 +36,8 @@ export const POST = panelRoute({ action: "panel.receipt_void", write: true }, as
   if ("failure" in guard) return guard.failure;
 
   const stamps: Extract<StampVoidResult, { done: true }>[] = [];
-  for (const stampId of [...receipt.stamp_ids].reverse()) {
+  const newestFirst = [...(receipt.member_stamps ?? [])].sort((a, b) => b.visit_position - a.visit_position);
+  for (const { id: stampId } of newestFirst) {
     const result = await voidPanelStamp(context, stampId, {
       reason: input.reason ?? null,
       confirmClaimed: input.confirmClaimed === true,

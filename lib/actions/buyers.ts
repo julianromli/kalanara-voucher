@@ -8,21 +8,11 @@ import {
   type AdminListParams,
   type AdminPage,
 } from "@/lib/actions/admin-pagination";
-import {
-  attachMemberLinks,
-  type BuyerMemberLink,
-  type MemberMatchRecord,
-} from "@/lib/admin/buyer-member-match";
-import { normalizeBuyerPhone } from "@/lib/admin/buyer-phone";
-import { normalizeMemberPhone } from "@/lib/membership/phone";
-import { jakartaDateISO } from "@/lib/membership/format";
-import { groupStampsByMember, type MemberStampRow } from "@/lib/membership/stamp-groups";
+import type { BuyerMemberLink } from "@/lib/admin/buyer-member-match";
+import { ADMIN_ORDER_SELECT, shapeOrder, type RawOrder } from "@/lib/payment/order-shape";
+import { customerPhoneKey } from "@/lib/phone";
 import { getAdminClient } from "@/lib/supabase/admin";
-import { fetchAllRows } from "@/lib/supabase/fetch-all-rows";
 import type { OrderWithVoucherItems } from "@/lib/database.types";
-
-const BUYER_ORDER_SELECT =
-  "id, customer_email, customer_name, customer_phone, payment_status, payment_provider, total_amount, created_at, payment_order_id, vouchers:vouchers!orders_voucher_id_fkey(id, code, services(name, duration)), order_items(id, voucher_id, recipient_name, delivery_method, send_to, sort_order, created_at, unit_price, services(name), vouchers:vouchers!order_items_voucher_id_fkey(code))";
 
 export interface AdminBuyer {
   phone: string;
@@ -58,48 +48,43 @@ function toAdminBuyer(row: BuyerRpcRow): AdminBuyer {
   };
 }
 
-function memberPhoneCandidates(phone: string): string[] {
-  return [normalizeMemberPhone(phone), normalizeBuyerPhone(phone)].filter(
-    (value): value is string => Boolean(value),
-  );
-}
-
-// Loads only the members stored under these phones, and only their stamps.
-async function loadMemberMatchRecords(phones: string[]): Promise<MemberMatchRecord[]> {
-  if (phones.length === 0) return [];
+/** Membership per customers.phone. Buyers and members meet at customers.id. */
+async function loadMemberLinks(phones: string[]): Promise<Map<string, BuyerMemberLink>> {
+  const links = new Map<string, BuyerMemberLink>();
+  if (phones.length === 0) return links;
 
   const supabase = getAdminClient();
-  const { data: members, error } = await supabase
-    .from("members")
-    .select("id, phone, member_code, cycle_start, base_tier")
+  const { data: customers, error } = await supabase
+    .from("customers")
+    .select("id, phone")
     .in("phone", phones);
   if (error) {
-    console.error("Error finding members for buyers:", error);
+    console.error("Error finding customers for buyers:", error);
     throw error;
   }
-  if (!members?.length) return [];
+  if (!customers?.length) return links;
 
-  const ids = members.map((member) => member.id);
-  const stampsResult = await fetchAllRows<MemberStampRow & { id: string }>(() =>
-    supabase
-      .from("member_stamps")
-      .select("id, member_id, cycle_start, visit_date, created_at, voided_at")
-      .in("member_id", ids),
-  );
-  if (stampsResult.error) {
-    console.error("Error finding member stamps for buyers:", stampsResult.error);
-    throw stampsResult.error;
+  const phoneByCustomer = new Map(customers.map((customer) => [customer.id, customer.phone]));
+  const { data: members, error: memberError } = await supabase
+    .from("member_status")
+    .select("member_id, customer_id, member_code, effective_tier")
+    .in("customer_id", [...phoneByCustomer.keys()])
+    .order("member_id", { ascending: true });
+  if (memberError) {
+    console.error("Error finding members for buyers:", memberError);
+    throw memberError;
   }
 
-  const stampsByMember = groupStampsByMember(stampsResult.data);
-  return members.map((member) => ({
-    id: member.id,
-    phone: member.phone,
-    memberCode: member.member_code,
-    cycleStart: member.cycle_start,
-    baseTier: member.base_tier,
-    stamps: stampsByMember.get(member.id) ?? [],
-  }));
+  for (const member of members ?? []) {
+    const phone = phoneByCustomer.get(member.customer_id);
+    if (!phone || links.has(phone)) continue;
+    links.set(phone, {
+      id: member.member_id,
+      memberCode: member.member_code,
+      effectiveTier: member.effective_tier,
+    });
+  }
+  return links;
 }
 
 export async function getBuyersPage(
@@ -118,10 +103,11 @@ export async function getBuyersPage(
   const buyers = ((data as BuyerRpcRow[] | null) ?? []).map(toAdminBuyer);
   const from = (params.page - 1) * ADMIN_PAGE_SIZE;
   const pageBuyers = buyers.slice(from, from + ADMIN_PAGE_SIZE);
-  const members = await loadMemberMatchRecords([
-    ...new Set(pageBuyers.flatMap((buyer) => memberPhoneCandidates(buyer.phone))),
-  ]);
-  const linked = attachMemberLinks(pageBuyers, members, jakartaDateISO());
+  const links = await loadMemberLinks(pageBuyers.map((buyer) => buyer.phone));
+  const linked = pageBuyers.map((buyer) => ({
+    ...buyer,
+    member: links.get(buyer.phone) ?? null,
+  }));
   return buildAdminPage(linked, params.page, buyers.length);
 }
 
@@ -129,51 +115,32 @@ export async function findMemberLinkByPhone(
   phone: string,
 ): Promise<BuyerMemberLink | null> {
   await requireAdminPermission(AdminPermission.ORDERS_VIEW);
-  const phones = [...new Set(memberPhoneCandidates(phone))];
-  if (phones.length === 0) return null;
+  const key = customerPhoneKey(phone);
+  if (!key) return null;
 
-  const members = await loadMemberMatchRecords(phones);
-  if (members.length === 0) return null;
-
-  const [linked] = attachMemberLinks([{ phone: phones[0] }], members, jakartaDateISO());
-  return linked?.member ?? null;
+  const links = await loadMemberLinks([key]);
+  return links.get(key) ?? null;
 }
 
 export async function getBuyerOrders(
   phone: string,
 ): Promise<OrderWithVoucherItems[]> {
   await requireAdminPermission(AdminPermission.ORDERS_VIEW);
-  const normalized = normalizeBuyerPhone(phone);
-  if (!normalized) {
+  const key = customerPhoneKey(phone);
+  if (!key) {
     return [];
   }
 
-  const supabase = getAdminClient();
-  const { data: orderRows, error } = await supabase.rpc("list_admin_buyer_orders", {
-    buyer_phone: normalized,
-  });
+  const { data, error } = await getAdminClient()
+    .rpc("list_admin_buyer_orders", { buyer_phone: key })
+    .select(ADMIN_ORDER_SELECT)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false });
 
   if (error) {
     console.error("Error fetching buyer orders:", error);
     throw error;
   }
 
-  const ids = (orderRows ?? []).map((order) => order.id);
-  if (ids.length === 0) {
-    return [];
-  }
-
-  const { data, error: detailError } = await supabase
-    .from("orders")
-    .select(BUYER_ORDER_SELECT)
-    .in("id", ids);
-
-  if (detailError) {
-    console.error("Error fetching buyer order details:", detailError);
-    throw detailError;
-  }
-
-  return ((data as unknown as OrderWithVoucherItems[] | null) ?? []).sort(
-    (left, right) => right.created_at.localeCompare(left.created_at),
-  );
+  return ((data as unknown as RawOrder[] | null) ?? []).map(shapeOrder);
 }

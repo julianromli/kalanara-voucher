@@ -9,16 +9,13 @@ import {
   isSupportedCheckoutTotal,
 } from "@/lib/discounts/checkout-limits";
 import {
-  createPendingDiscountRedemption,
-  markDiscountRedemptionSucceeded,
-  markDiscountRedemptionVoid,
   validateDiscountForCheckout,
   type DiscountQuote,
 } from "@/lib/discounts/service";
 import {
-  createPendingOrderForCheckout,
-  createPendingOrderItemsForOrder,
+  createCheckoutOrder,
   markOrderFailedFromGateway,
+  type CreateCheckoutOrderResult,
 } from "@/lib/payment/order-writes";
 import { createOrderStatusSession } from "@/lib/payment/order-status-sessions";
 import { getOrderForStatusById } from "@/lib/payment/order-status-reads";
@@ -74,7 +71,6 @@ interface CheckoutAttemptContext {
     id: string;
     payment_order_id: string | null;
   } | null;
-  discountReserved: boolean;
   completed: boolean;
   markOrderFailed: boolean;
   failureDetails: OrderFailureDetails;
@@ -97,6 +93,9 @@ export const DISPOSABLE_EMAIL_MESSAGE =
 
 export const UNDELIVERABLE_EMAIL_MESSAGE =
   "Domain email ini tidak bisa menerima email. Cek lagi alamatnya.";
+
+export const PRICE_CHANGED_MESSAGE =
+  "Harga layanan baru saja berubah. Muat ulang halaman untuk melihat harga terbaru, lalu coba lagi.";
 
 /** Buyer and recipient addresses, each once. */
 function checkoutEmails(checkout: ValidatedCheckoutRequest): string[] {
@@ -180,31 +179,9 @@ async function compensateFailedAttempt(
     return;
   }
 
+  // Failing the order also releases its discount (database trigger).
   if (context.markOrderFailed) {
     await markFailedOrder(context.order.id, context.failureDetails);
-  }
-
-  if (!context.discountReserved) {
-    return;
-  }
-
-  try {
-    const redemptionVoided = await markDiscountRedemptionVoid(context.order.id);
-    if (!redemptionVoided) {
-      console.error(
-        "[Scalev] Failed to void pending discount redemption during cleanup",
-        {
-          orderId: context.order.id,
-          paymentOrderId: context.order.payment_order_id,
-        }
-      );
-    }
-  } catch (error) {
-    console.error("[Scalev] Discount cleanup failed", {
-      orderId: context.order.id,
-      paymentOrderId: context.order.payment_order_id,
-      error,
-    });
   }
 }
 
@@ -221,6 +198,27 @@ async function loadInitialStatusForResponse(
       error,
     });
     return undefined;
+  }
+}
+
+function checkoutOrderFailure(
+  result: Exclude<CreateCheckoutOrderResult, { status: "ok" }>
+): CheckoutFailure {
+  switch (result.status) {
+    case "price_changed":
+      return failure(PRICE_CHANGED_MESSAGE, "LOCAL_ORDER_FAILED", 409); // pragma: allowlist secret
+    case "service_unavailable":
+      return failure("Layanan tidak tersedia.", "SERVICE_UNAVAILABLE", 404);
+    case "discount_rejected":
+      return failure(result.message, "DISCOUNT_CODE_INVALID", 400);
+    case "invalid":
+      return failure("Data checkout tidak valid.", "INVALID_CHECKOUT_DATA", 400);
+    case "error":
+      return failure(
+        "Pesanan belum bisa dibuat. Silakan coba lagi.",
+        "LOCAL_ORDER_FAILED", // pragma: allowlist secret
+        500
+      );
   }
 }
 
@@ -250,81 +248,24 @@ async function runCheckoutAttempt(input: {
   };
   const context: CheckoutAttemptContext = {
     order: null,
-    discountReserved: false,
     completed: false,
     markOrderFailed: false,
     failureDetails: baseFailureDetails,
   };
 
   try {
-    const firstLine = checkout.lineItems[0];
-    const isSingleLine = checkout.lineItems.length === 1;
-    const order = await createPendingOrderForCheckout({
-      service_id: isSingleLine ? services[0].id : null,
-      customer_email: checkout.customerEmail,
-      customer_name: checkout.customerName,
-      customer_phone: checkout.customerPhone,
-      recipient_name: isSingleLine ? firstLine.recipientName : null,
-      recipient_email: isSingleLine ? firstLine.recipientEmail || null : null,
-      recipient_phone: isSingleLine ? firstLine.recipientPhone || null : null,
-      sender_message: isSingleLine ? firstLine.senderMessage || null : null,
-      delivery_method: isSingleLine ? firstLine.deliveryMethod : null,
-      send_to: isSingleLine ? firstLine.sendTo : null,
-      subtotal_amount: subtotalAmount,
-      discount_code_id: discountQuote?.discountCodeId ?? null,
-      discount_code: discountQuote?.code ?? null,
-      discount_type_snapshot: discountQuote?.discountType ?? null,
-      discount_value_snapshot: discountQuote?.discountValue ?? null,
-      discount_amount: discountQuote?.discountAmount ?? 0,
-      total_amount: totalAmount,
-      payment_method: checkout.paymentMethod,
-      sub_payment_method: checkout.subPaymentMethod,
-    });
-
-    context.order = order;
-    if (!order?.payment_order_id) {
-      console.error("[Scalev] Local order insert returned no order");
-      context.markOrderFailed = Boolean(order?.id);
-      return failure(
-        "Pesanan belum bisa dibuat. Silakan coba lagi.",
-        "LOCAL_ORDER_FAILED",
-        500
-      );
-    }
-
-    if (discountQuote) {
-      try {
-        const redemption = await createPendingDiscountRedemption({
-          discountCodeId: discountQuote.discountCodeId,
-          orderId: order.id,
-          customerEmail: checkout.customerEmail,
-          customerPhone: checkout.customerPhone,
-          subtotalAmount: discountQuote.subtotalAmount,
-          discountAmount: discountQuote.discountAmount,
-          totalAmount: discountQuote.totalAmount,
-        });
-        if (!redemption.success) {
-          context.markOrderFailed = true;
-          return failure(
-            redemption.message,
-            "DISCOUNT_CODE_INVALID",
-            400
-          );
-        }
-        context.discountReserved = true;
-      } catch (error) {
-        console.error("[Scalev] Failed to reserve discount redemption:", error);
-        context.markOrderFailed = true;
-        return failure(
-          "Pesanan belum bisa dibuat. Silakan coba lagi.",
-          "LOCAL_ORDER_FAILED",
-          500
-        );
-      }
-    }
-
-    const orderItems = await createPendingOrderItemsForOrder(
-      order.id,
+    const created = await createCheckoutOrder(
+      {
+        customer_email: checkout.customerEmail,
+        customer_name: checkout.customerName,
+        customer_phone: checkout.customerPhone,
+        subtotal_amount: subtotalAmount,
+        discount_code_id: discountQuote?.discountCodeId ?? null,
+        discount_amount: discountQuote?.discountAmount ?? 0,
+        payment_method: checkout.paymentMethod,
+        sub_payment_method: checkout.subPaymentMethod,
+        store_id: storeUniqueId,
+      },
       checkout.lineItems.map((item, index) => ({
         service_id: services[index].id,
         recipient_name: item.recipientName,
@@ -333,17 +274,14 @@ async function runCheckoutAttempt(input: {
         sender_message: item.senderMessage || null,
         delivery_method: item.deliveryMethod,
         send_to: item.sendTo,
-        sort_order: index,
       }))
     );
-    if (!orderItems || orderItems.length !== checkout.lineItems.length) {
-      context.markOrderFailed = true;
-      return failure(
-        "Pesanan belum bisa dibuat. Silakan coba lagi.",
-        "LOCAL_ORDER_FAILED",
-        500
-      );
+    if (created.status !== "ok") {
+      return checkoutOrderFailure(created);
     }
+
+    const { order } = created;
+    context.order = order;
 
     if (isComplimentaryCheckoutTotal(totalAmount)) {
       return await completeComplimentaryCheckout(context, order.id);
@@ -538,13 +476,6 @@ async function completeComplimentaryCheckout(
   }
 
   context.completed = true;
-  const redemptionMarked = await markDiscountRedemptionSucceeded(orderId);
-  if (!redemptionMarked) {
-    console.error("[Checkout] Failed to mark complimentary discount redemption", {
-      orderId,
-    });
-  }
-
   try {
     const latestOrder = await getOrderForStatusById(orderId);
     if (latestOrder) {

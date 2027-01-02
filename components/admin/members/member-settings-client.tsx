@@ -9,10 +9,12 @@ import {
 } from "@/components/admin/members/reward-settings-form";
 import { SignupQrPanel } from "@/components/admin/members/signup-qr-panel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { MemberTier } from "@/lib/membership/rules";
 
 interface MemberSettingsClientProps {
   rewards: RewardDraft[];
   rewardLoadError: boolean;
+  tiers?: MemberTier[];
   signupQr: {
     url: string;
     createdAt: string;
@@ -24,6 +26,7 @@ interface MemberSettingsClientProps {
 export function MemberSettingsClient({
   rewards,
   rewardLoadError,
+  tiers,
   signupQr,
 }: MemberSettingsClientProps) {
   return (
@@ -47,6 +50,7 @@ export function MemberSettingsClient({
               key={rewardLoadError ? "error" : "ok"}
               initialRows={rewards}
               loadError={rewardLoadError}
+              tiers={tiers}
             />
           </TabsContent>
           <TabsContent value="qr" forceMount className="data-[state=inactive]:hidden">

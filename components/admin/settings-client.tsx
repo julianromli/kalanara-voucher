@@ -5,6 +5,8 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { TicketIcon } from "@hugeicons/core-free-icons";
 import { DashboardHeader } from "@/components/admin/dashboard-header";
 import { AdminPageBody, AdminPageIntro } from "@/components/admin/admin-page";
+import { AppSettingsCard } from "@/components/admin/app-settings-card";
+import type { AppSettings } from "@/lib/admin/app-settings";
 import { useToast } from "@/context/ToastContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,6 +29,8 @@ import {
 interface SettingsClientProps {
   initialVoucherExpiration: number;
   voucherExpirationLoadError?: boolean;
+  /** Null when loading failed. Left out, the card is not shown. */
+  initialAppSettings?: AppSettings | null;
 }
 
 const LOAD_ERROR_MESSAGE =
@@ -35,6 +39,7 @@ const LOAD_ERROR_MESSAGE =
 export function SettingsClient({
   initialVoucherExpiration,
   voucherExpirationLoadError = false,
+  initialAppSettings,
 }: SettingsClientProps) {
   const { showToast } = useToast();
   // Seeded once; updateSiteSetting revalidates /admin/settings on save.
@@ -66,7 +71,7 @@ export function SettingsClient({
       <DashboardHeader title="Pengaturan" showActions={false} />
       <AdminPageBody>
         <div className="mx-auto w-full max-w-4xl space-y-6">
-          <AdminPageIntro description="Atur nilai bawaan untuk voucher baru." />
+          <AdminPageIntro description="Atur nilai bawaan untuk voucher, pembayaran, dan member." />
 
           {voucherExpirationLoadError ? (
             <p className="text-sm text-destructive" role="alert">
@@ -123,6 +128,10 @@ export function SettingsClient({
               </Button>
             </CardContent>
           </Card>
+
+          {initialAppSettings !== undefined ? (
+            <AppSettingsCard initialSettings={initialAppSettings} />
+          ) : null}
         </div>
       </AdminPageBody>
     </>

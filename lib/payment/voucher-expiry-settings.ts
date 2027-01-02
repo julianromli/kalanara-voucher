@@ -3,16 +3,15 @@ import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
 import {
   DEFAULT_VOUCHER_EXPIRATION_DAYS,
-  VOUCHER_DEFAULT_EXPIRATION_DAYS_KEY,
   parseVoucherExpirationDays,
 } from "@/lib/payment/voucher-expiry";
 
 export async function getVoucherDefaultExpirationDays(): Promise<number> {
   const supabase = getAdminClient();
   const { data, error } = await supabase
-    .from("site_settings")
-    .select("value")
-    .eq("key", VOUCHER_DEFAULT_EXPIRATION_DAYS_KEY)
+    .from("app_settings")
+    .select("voucher_validity_days")
+    .eq("id", true)
     .maybeSingle();
 
   if (error) {
@@ -20,5 +19,5 @@ export async function getVoucherDefaultExpirationDays(): Promise<number> {
     return DEFAULT_VOUCHER_EXPIRATION_DAYS;
   }
 
-  return parseVoucherExpirationDays(data?.value);
+  return parseVoucherExpirationDays(data?.voucher_validity_days);
 }

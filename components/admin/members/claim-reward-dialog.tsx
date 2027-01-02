@@ -84,7 +84,7 @@ function ClaimRewardForm({
   setPending,
   onClose,
 }: ClaimRewardFormProps) {
-  const [serviceName, setServiceName] = useState(services[0]?.name ?? "");
+  const [serviceId, setServiceId] = useState(services[0]?.id ?? "");
   const [error, setError] = useState<string | null>(null);
   const [expectedName, setExpectedName] = useState(rewardName);
   const [changedName, setChangedName] = useState<string | null>(null);
@@ -117,8 +117,8 @@ function ClaimRewardForm({
               Treatment yang dipakai
             </label>
             <Select
-              value={serviceName || undefined}
-              onValueChange={setServiceName}
+              value={serviceId || undefined}
+              onValueChange={setServiceId}
             >
               <SelectTrigger
                 id="claim-service"
@@ -130,7 +130,7 @@ function ClaimRewardForm({
                 {services.map((service) => (
                   <SelectItem
                     key={service.id}
-                    value={service.name}
+                    value={service.id}
                     className="min-h-11 items-start whitespace-normal py-2 text-left text-base leading-snug [&>span:last-child]:block [&>span:last-child]:whitespace-normal [&>span:last-child]:break-words"
                   >
                     {service.name}
@@ -148,14 +148,14 @@ function ClaimRewardForm({
           <AlertDialogCancel disabled={pending}>Batal</AlertDialogCancel>
           <Button
             type="button"
-            disabled={pending || !serviceName}
+            disabled={pending || !serviceId}
             onClick={() => {
               setPending(true);
               setError(null);
               void claimReward({
                 memberId,
                 milestone,
-                serviceName,
+                serviceId,
                 expectedName,
               }).then((result) => {
                 setPending(false);
@@ -177,7 +177,9 @@ function ClaimRewardForm({
                       ? "Reward ini belum diatur. Tutup dialog ini, lalu cek daftar reward."
                       : result.status === "not_reached"
                         ? "Stamp-nya belum sampai milestone ini."
-                        : "Klaim belum tersimpan. Koneksi putus.",
+                        : result.status === "invalid_service"
+                          ? "Treatment ini udah nggak aktif. Muat ulang halaman, lalu pilih yang lain."
+                          : "Klaim belum tersimpan. Koneksi putus.",
                 );
               }).catch(() => {
                 setPending(false);

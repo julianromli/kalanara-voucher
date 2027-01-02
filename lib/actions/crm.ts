@@ -8,12 +8,13 @@ import {
   LANDING_CMS_CACHE_TAG,
 } from "@/lib/cache-tags";
 import { createClient } from "@/lib/supabase/server";
-import type {
-  SiteSetting,
-  Testimonial,
-  TestimonialInsert,
-  TestimonialUpdate,
-} from "@/lib/database.types";
+import {
+  TESTIMONIAL_SELECT,
+  type TestimonialCreateInput,
+  type TestimonialRecord,
+  type TestimonialUpdateInput,
+} from "@/lib/catalog/testimonials";
+import type { SiteSetting, TestimonialInsert } from "@/lib/database.types";
 import {
   LANDING_COPY_SETTING_DESCRIPTIONS,
   LANDING_COPY_SETTING_KEY,
@@ -85,11 +86,13 @@ function normalizeSiteSettingKey(key: string): SiteSettingKey | null {
 }
 
 function normalizeTestimonialInput(
-  data: TestimonialInsert | TestimonialUpdate
-): TestimonialUpdate {
-  const normalized: TestimonialUpdate = {
+  data: TestimonialCreateInput | TestimonialUpdateInput
+): TestimonialUpdateInput {
+  const normalized: TestimonialUpdateInput & { initials?: unknown } = {
     ...data,
   };
+  // Older clients may still send initials; the database derives them.
+  delete normalized.initials;
 
   if (typeof data.for_text === "string") {
     normalized.for_text = data.for_text.trim();
@@ -97,10 +100,6 @@ function normalizeTestimonialInput(
 
   if (typeof data.quote === "string") {
     normalized.quote = data.quote.trim();
-  }
-
-  if (typeof data.initials === "string") {
-    normalized.initials = data.initials.trim().toUpperCase().slice(0, 2);
   }
 
   if (typeof data.name === "string") {
@@ -120,11 +119,10 @@ function normalizeTestimonialInput(
   return normalized;
 }
 
-function assertCreatePayload(data: TestimonialUpdate): asserts data is TestimonialInsert {
+function assertCreatePayload(data: TestimonialUpdateInput): asserts data is TestimonialCreateInput {
   if (
     !data.for_text ||
     !data.quote ||
-    !data.initials ||
     !data.name ||
     !data.location
   ) {
@@ -166,6 +164,8 @@ export async function updateSiteSetting(
     throw new Error("Site setting value cannot be blank.");
   }
 
+  // The site_settings_sync_validity trigger copies this value to
+  // app_settings.voucher_validity_days, which the database enforces.
   if (normalizedKey === VOUCHER_DEFAULT_EXPIRATION_DAYS_KEY) {
     normalizedValue = String(
       normalizeVoucherExpirationDaysInput(normalizedValue)
@@ -209,6 +209,11 @@ export async function deleteSiteSetting(key: string): Promise<boolean> {
 
   if (!normalizedKey) {
     throw new Error("Unsupported site setting key.");
+  }
+
+  // Deleting the key would not reset app_settings, so the two would disagree.
+  if (normalizedKey === VOUCHER_DEFAULT_EXPIRATION_DAYS_KEY) {
+    throw new Error("Voucher expiration setting cannot be deleted.");
   }
 
   const supabase = await createClient();
@@ -283,13 +288,13 @@ export async function updateLandingCopySection(
   return parseLandingCopySection(section, data.value);
 }
 
-export async function getAllTestimonials(): Promise<Testimonial[]> {
+export async function getAllTestimonials(): Promise<TestimonialRecord[]> {
   await requireAdminPermission(AdminPermission.CRM_MANAGE);
   const supabase = await createClient();
 
   const { data, error } = await supabase
     .from("testimonials")
-    .select("*")
+    .select(TESTIMONIAL_SELECT)
     .order("sort_order", { ascending: true })
     .order("created_at", { ascending: false });
 
@@ -301,8 +306,8 @@ export async function getAllTestimonials(): Promise<Testimonial[]> {
 }
 
 export async function createTestimonial(
-  data: TestimonialInsert
-): Promise<Testimonial> {
+  data: TestimonialCreateInput
+): Promise<TestimonialRecord> {
   await requireAdminPermission(AdminPermission.CRM_MANAGE);
   const supabase = await createClient();
   const normalizedData = normalizeTestimonialInput(data);
@@ -311,8 +316,9 @@ export async function createTestimonial(
 
   const { data: created, error } = await supabase
     .from("testimonials")
-    .insert(normalizedData)
-    .select("*")
+    // The generated type still requires initials; a trigger fills them.
+    .insert(normalizedData as TestimonialInsert)
+    .select(TESTIMONIAL_SELECT)
     .single();
 
   if (error) {
@@ -325,8 +331,8 @@ export async function createTestimonial(
 
 export async function updateTestimonial(
   id: string,
-  data: TestimonialUpdate
-): Promise<Testimonial> {
+  data: TestimonialUpdateInput
+): Promise<TestimonialRecord> {
   await requireAdminPermission(AdminPermission.CRM_MANAGE);
   const supabase = await createClient();
   const normalizedData = normalizeTestimonialInput(data);
@@ -338,7 +344,7 @@ export async function updateTestimonial(
       updated_at: new Date().toISOString(),
     })
     .eq("id", id)
-    .select("*")
+    .select(TESTIMONIAL_SELECT)
     .single();
 
   if (error) {

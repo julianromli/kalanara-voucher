@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { progressCopy } from "@/lib/membership/copy";
+import { memberRewardCopy, progressCopy, resetBanner, stampBanner } from "@/lib/membership/copy";
+import { levelChangeNote } from "@/lib/membership/stamp-corrections";
 import type { MemberSummary } from "@/lib/membership/summary";
 
 function summary(overrides: Partial<MemberSummary>): MemberSummary {
@@ -59,5 +60,35 @@ describe("progressCopy after a void", () => {
         : reward,
     );
     expect(progressCopy({ ...base, rewards }).title).toBe("6 stamp lagi buat Totok gratis");
+  });
+});
+
+describe("levels from member_tiers", () => {
+  const tiers = [
+    { tier: 0, name: "Member", minStamps: 0, benefitLabel: null },
+    { tier: 1, name: "Perunggu", minStamps: 10, benefitLabel: "teh gratis" },
+    { tier: 2, name: "Perak", minStamps: 20, benefitLabel: null },
+  ];
+
+  test("copy uses the stored names and benefits", () => {
+    const member = summary({ stampCount: 8, tiers });
+    expect(progressCopy(member).detail).toBe("Sekalian naik ke Perunggu di 10 stamp.");
+    expect(memberRewardCopy(member, member.rewards[1]).detail).toBe(
+      "Kebuka di 10 stamp · naik ke Perunggu (teh gratis).",
+    );
+    expect(progressCopy(summary({ stampCount: 30, effectiveTier: 2, tiers })).detail).toContain("Perunggu");
+    expect(resetBanner(summary({ rolledCycles: 1, tierBefore: 2, effectiveTier: 1, tiers }))).toContain(
+      "dari Perak ke Perunggu",
+    );
+    expect(stampBanner({ openedReward: null, tierBefore: 0, tierAfter: 1 }, "Rina", tiers)).toBe(
+      "Rina naik ke Perunggu.",
+    );
+    expect(levelChangeNote(2, 1, tiers)).toBe("Level sekarang turun ke Perunggu.");
+  });
+
+  test("copy keeps the built-in names without tiers", () => {
+    const member = summary({ stampCount: 8 });
+    expect(progressCopy(member).detail).toBe("Sekalian naik ke Bronze di 10 stamp.");
+    expect(memberRewardCopy(member, member.rewards[1]).detail).toBe("Kebuka di 10 stamp · naik ke Bronze.");
   });
 });

@@ -8,6 +8,7 @@ import {
   Clock01Icon,
   Tick02Icon,
   CancelCircleIcon,
+  Cancel01Icon,
   StarIcon,
 } from "@hugeicons/core-free-icons";
 
@@ -15,6 +16,7 @@ interface VoucherStats {
   active: number;
   redeemed: number;
   expired: number;
+  voided?: number;
 }
 
 interface Review {
@@ -76,6 +78,17 @@ export function VoucherSummary({
               {stats.expired}
             </span>
           </div>
+          {stats.voided ? (
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-2 text-sm text-muted-foreground">
+                <HugeiconsIcon icon={Cancel01Icon} className="size-4" />
+                Dibatalkan
+              </span>
+              <span className="font-semibold text-foreground tabular-nums">
+                {stats.voided}
+              </span>
+            </div>
+          ) : null}
         </div>
       </div>
 

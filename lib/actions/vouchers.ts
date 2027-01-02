@@ -6,6 +6,7 @@ import { AdminPermission } from "@/lib/auth/admin-rbac";
 import {
   logAdminAudit,
   requireAdminPermission,
+  type AdminAccess,
 } from "@/lib/auth/admin-rbac-server";
 import {
   escapePostgrestLike,
@@ -14,52 +15,41 @@ import {
   type AdminListParams,
   type AdminPage,
 } from "@/lib/actions/admin-pagination";
+import {
+  isRecordId,
+  parseReason,
+  REASON_TOO_LONG_MESSAGE,
+} from "@/lib/admin/action-input";
+import type { Database } from "@/lib/database.types";
 import { getAdminClient } from "@/lib/supabase/admin";
+import {
+  VOUCHER_ADMIN_FILTERS,
+  type AdminActionResult,
+  type VoucherAdminDetail,
+  type VoucherAdminListRow,
+  type VoucherAdminSummary,
+} from "@/lib/vouchers/admin";
+import { isVoucherStatus, rpcResult, voucherStatus } from "@/lib/vouchers/status";
 
 const VOUCHER_ADMIN_LIST_SELECT =
-  "id, code, recipient_name, recipient_email, expiry_date, is_redeemed, amount, services(name, duration)";
-const VOUCHER_ADMIN_FILTERS = [
-  "ALL",
-  "ACTIVE",
-  "REDEEMED",
-  "EXPIRED",
-] as const;
+  "id, code, recipient_name, recipient_email, expiry_date, is_redeemed, status, list_amount, paid_amount, service_name, service_duration, session_count, redeemed_session_count, voided_at, void_reason, archived_at, order_id";
 
-export interface VoucherAdminSummary {
-  active: number;
-  redeemed: number;
-  expired: number;
-}
+type OverviewRow = Pick<
+  Database["public"]["Views"]["voucher_overview"]["Row"],
+  Exclude<keyof VoucherAdminListRow, "amount" | "status"> | "list_amount" | "status"
+>;
 
-export interface VoucherAdminListRow {
-  id: string;
-  code: string;
-  recipient_name: string;
-  recipient_email: string;
-  expiry_date: string;
-  is_redeemed: boolean;
-  amount: number;
-  services: {
-    name: string;
-    duration: number;
-  } | null;
-}
+const FAILURE_MESSAGES: Record<string, string> = {
+  not_found: "Voucher tidak ditemukan.",
+  session_not_found: "Sesi ini tidak ada di voucher tersebut.",
+  already_redeemed: "Voucher sudah pernah ditukarkan.",
+  expired: "Voucher sudah kedaluwarsa.",
+  voided: "Voucher sudah dibatalkan.",
+  invalid: "Perpanjangan harus antara 1 dan 365 hari.",
+  still_active: "Voucher yang masih aktif tidak bisa diarsipkan.",
+};
 
-export interface DestructiveVoucherActionResult {
-  success: boolean;
-  message: string;
-  detachedOrderCount: number;
-  deletedReviewCount: number;
-  deletedVoucherCount: number;
-}
-
-interface HardDeleteVoucherRpcRow {
-  success: boolean;
-  message: string;
-  detached_order_count: number;
-  deleted_review_count: number;
-  deleted_voucher_count: number;
-}
+const INVALID_ID: AdminActionResult = { success: false, message: "ID voucher tidak valid." };
 
 function revalidateVoucherAdminData() {
   revalidateTag(DASHBOARD_STATS_CACHE_TAG, "max");
@@ -69,56 +59,51 @@ function revalidateVoucherAdminData() {
   revalidatePath("/review/[id]", "page");
 }
 
-function createDeleteFailureResult(
-  message: string,
-): DestructiveVoucherActionResult {
+function toListRow({ list_amount, status, ...row }: OverviewRow): VoucherAdminListRow {
   return {
-    success: false,
-    message,
-    detachedOrderCount: 0,
-    deletedReviewCount: 0,
-    deletedVoucherCount: 0,
+    ...row,
+    amount: list_amount,
+    status: isVoucherStatus(status) ? status : voucherStatus(row),
   };
 }
 
-function normalizeHardDeleteResult(
-  payload: HardDeleteVoucherRpcRow | null | undefined,
-): DestructiveVoucherActionResult {
-  if (!payload) {
-    return createDeleteFailureResult(
-      "Penghapusan voucher permanen tidak mengembalikan hasil.",
-    );
-  }
+type RpcBody = ReturnType<typeof rpcResult>;
 
-  return {
-    success: payload.success,
-    message: payload.message,
-    detachedOrderCount: payload.detached_order_count,
-    deletedReviewCount: payload.deleted_review_count,
-    deletedVoucherCount: payload.deleted_voucher_count,
-  };
-}
-
-async function hardDeleteVoucherTransactional(
-  voucherId: string,
-): Promise<DestructiveVoucherActionResult> {
-  const { data, error } = await getAdminClient().rpc("hard_delete_voucher", {
-    target_voucher_id: voucherId,
-  });
-
+/** Runs one lifecycle RPC and turns its status into a result for staff. */
+async function runVoucherRpc(
+  access: AdminAccess,
+  call: PromiseLike<{ data: unknown; error: unknown }>,
+  options: {
+    action: string;
+    target: string | ((body: RpcBody) => string);
+    details?: (body: RpcBody) => Record<string, unknown>;
+    success: (body: RpcBody) => string;
+    failure: string;
+    failures?: Record<string, string>;
+  },
+): Promise<AdminActionResult> {
+  const { data, error } = await call;
   if (error) {
-    console.error("Error hard deleting voucher transactionally:", error);
-    throw error;
+    console.error(`Error in ${options.action}:`, error);
+    return { success: false, message: options.failure };
   }
 
-  const payload = Array.isArray(data) ? (data[0] ?? null) : null;
-  const result = normalizeHardDeleteResult(payload);
-
-  if (result.success) {
-    revalidateVoucherAdminData();
+  const body = rpcResult(data);
+  if (body.status !== "ok") {
+    return {
+      success: false,
+      message:
+        options.failures?.[body.status] ?? FAILURE_MESSAGES[body.status] ?? options.failure,
+    };
   }
 
-  return result;
+  logAdminAudit(access, {
+    action: options.action,
+    target: typeof options.target === "string" ? options.target : options.target(body),
+    ...(options.details ? { details: options.details(body) } : {}),
+  });
+  revalidateVoucherAdminData();
+  return { success: true, message: options.success(body) };
 }
 
 export async function getVouchersPage(
@@ -134,46 +119,28 @@ export async function getVouchersPage(
     },
     VOUCHER_ADMIN_FILTERS,
   );
-  const now = new Date().toISOString();
-  const supabase = getAdminClient();
-  let request = supabase
-    .from("vouchers")
+  let request = getAdminClient()
+    .from("voucher_overview")
     .select(VOUCHER_ADMIN_LIST_SELECT, { count: "exact" })
     .order("created_at", { ascending: false })
     .order("id", { ascending: false });
 
-  if (normalized.filter === "ACTIVE") {
-    request = request.eq("is_redeemed", false).gt("expiry_date", now);
-  } else if (normalized.filter === "REDEEMED") {
-    request = request.eq("is_redeemed", true);
-  } else if (normalized.filter === "EXPIRED") {
-    request = request.eq("is_redeemed", false).lte("expiry_date", now);
+  if (normalized.filter === "ARCHIVED") {
+    request = request.not("archived_at", "is", null);
+  } else {
+    request = request.is("archived_at", null);
+    if (normalized.filter !== "ALL") {
+      request = request.eq("status", normalized.filter);
+    }
   }
 
   if (normalized.query) {
     const pattern = `"%${escapePostgrestLike(normalized.query)}%"`;
-    const serviceNamePattern = `%${normalized.query.replace(/[\\%_]/g, "\\$&")}%`;
-    const { data: matchingServices, error: serviceSearchError } = await supabase
-      .from("services")
-      .select("id")
-      .ilike("name", serviceNamePattern);
-
-    if (serviceSearchError) {
-      throw serviceSearchError;
-    }
-
-    const serviceIds = (matchingServices ?? [])
-      .map((service) => service.id)
-      .filter((id): id is string => Boolean(id));
-    const filters = [
-      `code.ilike.${pattern}`,
-      `recipient_name.ilike.${pattern}`,
-      `recipient_email.ilike.${pattern}`,
-    ];
-    if (serviceIds.length > 0) {
-      filters.push(`service_id.in.(${serviceIds.join(",")})`);
-    }
-    request = request.or(filters.join(","));
+    request = request.or(
+      ["code", "recipient_name", "recipient_email", "service_name"]
+        .map((column) => `${column}.ilike.${pattern}`)
+        .join(","),
+    );
   }
 
   try {
@@ -182,7 +149,7 @@ export async function getVouchersPage(
       fetchRange: async (from, to) => {
         const result = await request.range(from, to);
         return {
-          data: (result.data as VoucherAdminListRow[] | null) ?? null,
+          data: result.data?.map(toListRow) ?? null,
           count: result.count,
           error: result.error,
         };
@@ -197,171 +164,179 @@ export async function getVouchersPage(
 export async function getVoucherAdminSummary(): Promise<VoucherAdminSummary> {
   await requireAdminPermission(AdminPermission.VOUCHERS_MANAGE);
 
-  const supabase = getAdminClient();
-  const now = new Date().toISOString();
-  const [activeResult, redeemedResult, expiredResult] = await Promise.all([
-    supabase
-      .from("vouchers")
-      .select("id", { count: "exact", head: true })
-      .eq("is_redeemed", false)
-      .gt("expiry_date", now),
-    supabase
-      .from("vouchers")
-      .select("id", { count: "exact", head: true })
-      .eq("is_redeemed", true),
-    supabase
-      .from("vouchers")
-      .select("id", { count: "exact", head: true })
-      .eq("is_redeemed", false)
-      .lte("expiry_date", now),
-  ]);
-
-  for (const result of [activeResult, redeemedResult, expiredResult]) {
-    if (result.error) {
-      console.error("Error counting voucher admin summary:", result.error);
-      throw result.error;
-    }
+  const { data, error } = await getAdminClient().rpc("get_voucher_status_counts");
+  if (error) {
+    console.error("Error counting voucher admin summary:", error);
+    throw error;
   }
 
+  const counts = data?.[0];
   return {
-    active: activeResult.count ?? 0,
-    redeemed: redeemedResult.count ?? 0,
-    expired: expiredResult.count ?? 0,
+    active: Number(counts?.active ?? 0),
+    redeemed: Number(counts?.redeemed ?? 0),
+    expired: Number(counts?.expired ?? 0),
+    voided: Number(counts?.voided ?? 0),
+    archived: Number(counts?.archived ?? 0),
   };
 }
 
+/** Sessions and history of one voucher, newest event first. */
+export async function getVoucherDetail(id: string): Promise<VoucherAdminDetail> {
+  await requireAdminPermission(AdminPermission.VOUCHERS_MANAGE);
+  if (!isRecordId(id)) {
+    return { sessions: [], history: [] };
+  }
+
+  const supabase = getAdminClient();
+  const [sessionsResult, historyResult] = await Promise.all([
+    supabase
+      .from("voucher_sessions")
+      .select(
+        "id, position, treatment_name, duration, redeemed_at, actor:actors!voucher_sessions_redeemed_by_fkey(display_name)",
+      )
+      .eq("voucher_id", id)
+      .order("position", { ascending: true }),
+    supabase
+      .from("voucher_history")
+      .select(
+        "id, event_type, occurred_at, source, actor_name, reason, receipt_key, old_expiry_date, new_expiry_date, session_position, treatment_name",
+      )
+      .eq("voucher_id", id)
+      .order("seq", { ascending: false }),
+  ]);
+
+  const error = sessionsResult.error ?? historyResult.error;
+  if (error) {
+    console.error("Error fetching voucher detail:", error);
+    throw error;
+  }
+
+  return {
+    sessions: (sessionsResult.data ?? []).map((session) => ({
+      id: session.id,
+      position: session.position,
+      name: session.treatment_name,
+      duration: session.duration,
+      redeemedAt: session.redeemed_at,
+      redeemedBy: session.actor?.display_name ?? null,
+    })),
+    history: (historyResult.data ?? []).map((event) => ({
+      id: event.id,
+      eventType: event.event_type,
+      occurredAt: event.occurred_at,
+      source: event.source,
+      actorName: event.actor_name,
+      reason: event.reason,
+      receiptKey: event.receipt_key,
+      oldExpiryDate: event.old_expiry_date,
+      newExpiryDate: event.new_expiry_date,
+      sessionPosition: event.session_position,
+      sessionName: event.treatment_name,
+    })),
+  };
+}
+
+/** Redeems one session: the chosen one, or the next unused one. */
 export async function redeemVoucher(
   code: string,
-): Promise<{ success: boolean; message: string }> {
+  sessionId?: string,
+): Promise<AdminActionResult> {
   const access = await requireAdminPermission(AdminPermission.VOUCHERS_MANAGE);
-
-  const supabase = getAdminClient();
-
-  // First, get the voucher
-  const { data: voucher, error: fetchError } = await supabase
-    .from("vouchers")
-    .select("*")
-    .eq("code", code.toUpperCase())
-    .single();
-
-  if (fetchError || !voucher) {
-    return { success: false, message: "Voucher tidak ditemukan." };
+  if (typeof code !== "string" || !code.trim()) {
+    return { success: false, message: FAILURE_MESSAGES.not_found };
+  }
+  if (sessionId !== undefined && !isRecordId(sessionId)) {
+    return { success: false, message: FAILURE_MESSAGES.session_not_found };
   }
 
-  if (voucher.is_redeemed) {
-    return { success: false, message: "Voucher sudah pernah ditukarkan." };
-  }
-
-  const now = new Date();
-  const expiryDate = new Date(voucher.expiry_date);
-
-  if (expiryDate < now) {
-    return { success: false, message: "Voucher sudah kedaluwarsa." };
-  }
-
-  // Redeem the voucher
-  const { error: updateError } = await supabase
-    .from("vouchers")
-    .update({
-      is_redeemed: true,
-      redeemed_at: now.toISOString(),
-    })
-    .eq("id", voucher.id);
-
-  if (updateError) {
-    console.error("Error redeeming voucher:", updateError);
-    return { success: false, message: "Gagal menukarkan voucher." };
-  }
-
-  logAdminAudit(access, {
-    action: "voucher.redeem",
-    target: voucher.id,
-    details: { code: voucher.code },
-  });
-
-  revalidateVoucherAdminData();
-  return { success: true, message: `Voucher ${code} redeemed successfully!` };
+  return runVoucherRpc(
+    access,
+    getAdminClient().rpc("redeem_voucher", {
+      p_code: code.trim().toUpperCase(),
+      p_actor_id: access.userId,
+      p_source: "admin",
+      p_session_id: sessionId ?? null,
+    }),
+    {
+      action: "voucher.redeem",
+      target: (body) => String(body.voucher_id),
+      details: (body) => ({ code: body.code, sessionId: body.session_id }),
+      success: (body) =>
+        Number(body.session_count) > 1
+          ? `Sesi ${body.treatment_name} berhasil ditukarkan. Sisa ${body.remaining_sessions} dari ${body.session_count} sesi.`
+          : `Voucher ${body.code} berhasil ditukarkan.`,
+      failure: "Gagal menukarkan voucher.",
+      failures: sessionId ? { already_redeemed: "Sesi ini sudah pernah ditukarkan." } : undefined,
+    },
+  );
 }
 
-export async function extendVoucher(
-  id: string,
-  days: number,
-): Promise<boolean> {
+export async function extendVoucher(id: string, days: number): Promise<AdminActionResult> {
   const access = await requireAdminPermission(AdminPermission.VOUCHERS_MANAGE);
+  if (!isRecordId(id)) return INVALID_ID;
+  if (!Number.isInteger(days)) {
+    return { success: false, message: FAILURE_MESSAGES.invalid };
+  }
 
-  const supabase = getAdminClient();
-
-  const { data: voucher, error: fetchError } = await supabase
-    .from("vouchers")
-    .select("expiry_date")
-    .eq("id", id)
-    .single();
-
-  if (fetchError || !voucher) return false;
-
-  const currentExpiry = new Date(voucher.expiry_date);
-  currentExpiry.setDate(currentExpiry.getDate() + days);
-
-  const { error } = await supabase
-    .from("vouchers")
-    .update({ expiry_date: currentExpiry.toISOString() })
-    .eq("id", id);
-
-  if (!error) {
-    logAdminAudit(access, {
+  return runVoucherRpc(
+    access,
+    getAdminClient().rpc("extend_voucher", {
+      p_voucher_id: id,
+      p_days: days,
+      p_actor_id: access.userId,
+    }),
+    {
       action: "voucher.extend",
       target: id,
-      details: { days },
-    });
-    revalidateVoucherAdminData();
-  }
-  return !error;
+      details: () => ({ days }),
+      success: () => `Voucher diperpanjang ${days} hari.`,
+      failure: "Gagal memperpanjang voucher.",
+    },
+  );
 }
 
-export async function voidVoucher(id: string): Promise<boolean> {
+export async function voidVoucher(id: string, reason?: string): Promise<AdminActionResult> {
   const access = await requireAdminPermission(AdminPermission.VOUCHERS_MANAGE);
+  if (!isRecordId(id)) return INVALID_ID;
+  const parsed = parseReason(reason);
+  if (!parsed.ok) return { success: false, message: REASON_TOO_LONG_MESSAGE };
 
-  const supabase = getAdminClient();
-
-  // Set expiry to past date to void it
-  const { error } = await supabase
-    .from("vouchers")
-    .update({ expiry_date: new Date("2000-01-01").toISOString() })
-    .eq("id", id);
-
-  if (!error) {
-    logAdminAudit(access, {
+  return runVoucherRpc(
+    access,
+    getAdminClient().rpc("void_voucher", {
+      p_voucher_id: id,
+      p_actor_id: access.userId,
+      p_reason: parsed.reason,
+    }),
+    {
       action: "voucher.void",
       target: id,
-    });
-    revalidateVoucherAdminData();
-  }
-  return !error;
+      success: () => "Voucher berhasil dibatalkan.",
+      failure: "Gagal membatalkan voucher.",
+    },
+  );
 }
 
-export async function deleteVoucher(
+export async function setVoucherArchived(
   id: string,
-): Promise<DestructiveVoucherActionResult> {
+  archived: boolean,
+): Promise<AdminActionResult> {
   const access = await requireAdminPermission(AdminPermission.VOUCHERS_MANAGE);
+  if (!isRecordId(id) || typeof archived !== "boolean") return INVALID_ID;
 
-  const normalizedId = id.trim();
-  if (!normalizedId) {
-    return createDeleteFailureResult("ID voucher tidak valid.");
-  }
-
-  const result = await hardDeleteVoucherTransactional(normalizedId);
-
-  if (result.success) {
-    logAdminAudit(access, {
-      action: "voucher.hard_delete",
-      target: normalizedId,
-      details: {
-        detachedOrderCount: result.detachedOrderCount,
-        deletedReviewCount: result.deletedReviewCount,
-        deletedVoucherCount: result.deletedVoucherCount,
-      },
-    });
-  }
-
-  return result;
+  return runVoucherRpc(
+    access,
+    getAdminClient().rpc("set_voucher_archived", {
+      p_voucher_id: id,
+      p_archived: archived,
+      p_actor_id: access.userId,
+    }),
+    {
+      action: archived ? "voucher.archive" : "voucher.unarchive",
+      target: id,
+      success: () =>
+        archived ? "Voucher berhasil diarsipkan." : "Voucher dikeluarkan dari arsip.",
+      failure: archived ? "Gagal mengarsipkan voucher." : "Gagal mengeluarkan voucher dari arsip.",
+    },
+  );
 }

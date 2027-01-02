@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_VOUCHER_EXPIRATION_DAYS,
-  VOUCHER_DEFAULT_EXPIRATION_DAYS_KEY,
 } from "@/lib/payment/voucher-expiry";
 
 const { getAdminClientMock } = vi.hoisted(() => ({
@@ -14,9 +13,9 @@ vi.mock("@/lib/supabase/admin", () => ({
 
 import { getVoucherDefaultExpirationDays } from "@/lib/payment/voucher-expiry-settings";
 
-function mockSettingValue(value: string | null, error: unknown = null) {
+function mockSettingValue(value: number | null, error: unknown = null) {
   const maybeSingleMock = vi.fn().mockResolvedValue({
-    data: value == null ? null : { value },
+    data: value == null ? null : { voucher_validity_days: value },
     error,
   });
   const eqMock = vi.fn(() => ({ maybeSingle: maybeSingleMock }));
@@ -31,17 +30,14 @@ describe("getVoucherDefaultExpirationDays", () => {
     vi.clearAllMocks();
   });
 
-  it("reads the live site setting without caching", async () => {
-    const { fromMock, selectMock, eqMock } = mockSettingValue("45");
+  it("reads the live app setting without caching", async () => {
+    const { fromMock, selectMock, eqMock } = mockSettingValue(45);
 
     await expect(getVoucherDefaultExpirationDays()).resolves.toBe(45);
 
-    expect(fromMock).toHaveBeenCalledWith("site_settings");
-    expect(selectMock).toHaveBeenCalledWith("value");
-    expect(eqMock).toHaveBeenCalledWith(
-      "key",
-      VOUCHER_DEFAULT_EXPIRATION_DAYS_KEY
-    );
+    expect(fromMock).toHaveBeenCalledWith("app_settings");
+    expect(selectMock).toHaveBeenCalledWith("voucher_validity_days");
+    expect(eqMock).toHaveBeenCalledWith("id", true);
   });
 
   it("falls back to 90 days when the setting is missing", async () => {
@@ -53,7 +49,7 @@ describe("getVoucherDefaultExpirationDays", () => {
   });
 
   it("falls back to 90 days when the stored value is invalid", async () => {
-    mockSettingValue("not-a-number");
+    mockSettingValue(999);
 
     await expect(getVoucherDefaultExpirationDays()).resolves.toBe(90);
   });

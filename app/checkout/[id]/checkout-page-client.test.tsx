@@ -54,6 +54,32 @@ describe("CheckoutPageClient", () => {
     back.mockReset();
   });
 
+  function fillBuyer() {
+    fireEvent.change(screen.getByPlaceholderText("Nama kamu"), { target: { value: "Faiz" } });
+    fireEvent.change(screen.getByPlaceholderText("nama@email.com"), { target: { value: "faiz@example.com" } });
+    fireEvent.change(screen.getByPlaceholderText("+62 812 3456 7890"), { target: { value: "0812 7777 1111" } });
+  }
+
+  test("blocks an invalid phone, an overlong name and an overlong hidden message", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    renderCheckout();
+    fillBuyer();
+    fireEvent.change(screen.getByPlaceholderText("+62 812 3456 7890"), { target: { value: "0812" } });
+    fireEvent.change(screen.getByPlaceholderText("Nama penerima voucher"), { target: { value: "a".repeat(121) } });
+    fireEvent.click(screen.getByRole("button", { name: "Tambah ucapan" }));
+    fireEvent.change(screen.getByLabelText("Pesan untuk penerima"), { target: { value: "a".repeat(1001) } });
+    fireEvent.click(screen.getByRole("button", { name: "Tutup ucapan" }));
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Lanjut ke Pembayaran" })[0]);
+
+    expect(await screen.findByText("Pesan maksimal 1000 karakter")).toBeInTheDocument();
+    expect(screen.getByLabelText("Pesan untuk penerima")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Nama maksimal 120 karakter")).toBeInTheDocument();
+    expect(screen.getByText("Gunakan format 08xxxxxxxx atau +62xxxxxxxx")).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   test("renders preloaded payment options without a mount-time request", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

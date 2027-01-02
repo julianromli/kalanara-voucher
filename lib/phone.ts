@@ -21,3 +21,32 @@ export function normalizeIndonesianPhone(phone: string): string {
 
   return digits;
 }
+
+/**
+ * Same rule as public.is_valid_phone: 62 plus 8-13 digits for Indonesia,
+ * 8-15 digits (E.164) for other countries. Expects normalized digits.
+ */
+export function isValidPhone(phone: string | null | undefined): boolean {
+  if (!phone) return false;
+  return phone.startsWith("62")
+    ? /^62[0-9]{8,13}$/.test(phone)
+    : /^[1-9][0-9]{7,14}$/.test(phone);
+}
+
+/** The normalized digits of a typed phone number, or null when invalid. */
+export function parsePhone(phone: string | null | undefined): string | null {
+  const normalized = normalizeIndonesianPhone(phone ?? "");
+  return isValidPhone(normalized) ? normalized : null;
+}
+
+/**
+ * The key stored in customers.phone. Same rule as public.customer_phone_key:
+ * normalizeIndonesianPhone plus the 0062… and 620… forms.
+ */
+export function customerPhoneKey(phone: string | null | undefined): string {
+  let digits = (phone ?? "").replace(/\D/g, "");
+  if (digits.startsWith("00")) digits = digits.slice(2);
+  return digits.startsWith("620")
+    ? `62${digits.slice(3)}`
+    : normalizeIndonesianPhone(digits);
+}

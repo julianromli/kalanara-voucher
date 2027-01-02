@@ -30,7 +30,7 @@ const HELP_SECTIONS: HelpSection[] = [
       {
         question: "Apa beda Super Admin, Manager, dan Staff?",
         answer:
-          "Super Admin bisa membuka semua menu, termasuk Pengguna, Pengaturan, menghapus penjualan, serta menambah layanan dan gambar layanan. Manager mengelola penjualan, voucher, layanan, kode promo, ulasan, CRM, dan member. Staff melihat dashboard operasional dan penjualan, mengirim ulang voucher, mengelola voucher, dan melayani member. Menu yang tidak sesuai peran tidak tampil di sidebar.",
+          "Super Admin bisa membuka semua menu, termasuk Pengguna, Pengaturan, mengarsipkan dan menghapus penjualan, serta menambah layanan dan gambar layanan. Manager mengelola penjualan, voucher, layanan, kode promo, ulasan, CRM, dan member. Staff melihat dashboard operasional dan penjualan, mengirim ulang voucher, mengelola voucher, dan melayani member. Menu yang tidak sesuai peran tidak tampil di sidebar.",
       },
       {
         question: "Bagaimana menambah admin baru?",
@@ -47,7 +47,12 @@ const HELP_SECTIONS: HelpSection[] = [
       {
         question: "Bagaimana menukarkan voucher tamu?",
         answer:
-          "Gunakan tombol Scan QR di kanan atas untuk memindai kode di voucher tamu, atau cari kodenya di halaman Voucher lalu pilih Tukarkan dari menu aksi. Voucher yang sudah ditukar atau kedaluwarsa tidak bisa ditukarkan lagi.",
+          "Gunakan tombol Scan QR di kanan atas untuk memindai kode di voucher tamu, atau cari kodenya di halaman Voucher lalu pilih Tukarkan dari menu aksi. Voucher yang sudah ditukar, kedaluwarsa, atau dibatalkan tidak bisa ditukarkan lagi.",
+      },
+      {
+        question: "Bagaimana menukarkan voucher paket?",
+        answer:
+          "Voucher paket berisi beberapa sesi, misalnya 1/3 sesi. Pilih Tukarkan, lalu pilih sesi yang dipakai tamu. Sesi lain tetap bisa dipakai nanti. Buka Detail untuk melihat semua sesi dan riwayat voucher.",
       },
       {
         question: "Bisakah masa berlaku voucher diperpanjang?",
@@ -55,9 +60,9 @@ const HELP_SECTIONS: HelpSection[] = [
           "Bisa. Pada voucher aktif pilih Perpanjang, lalu tambah 7 sampai 90 hari. Masa berlaku bawaan untuk voucher baru diatur Super Admin di Pengaturan.",
       },
       {
-        question: "Apa beda Batalkan dan Hapus?",
+        question: "Apa beda Batalkan dan Arsipkan?",
         answer:
-          "Batalkan membuat voucher langsung kedaluwarsa sehingga tidak bisa dipakai, tetapi datanya tetap ada. Hapus menghapus voucher dan ulasan terkait secara permanen; pembeliannya tetap tercatat tanpa detail voucher.",
+          "Batalkan membuat voucher tidak berlaku dan tidak bisa dipakai lagi. Alasannya boleh diisi. Arsipkan menyembunyikan voucher yang sudah selesai dari daftar dan hitungan dasbor. Voucher tidak bisa dihapus permanen. Voucher arsip ada di filter Arsip dan bisa dikeluarkan lagi.",
       },
     ],
   },
@@ -69,7 +74,17 @@ const HELP_SECTIONS: HelpSection[] = [
       {
         question: "Kapan memakai Tandai lunas?",
         answer:
-          "Status pembayaran diperbarui otomatis oleh payment gateway. Pakai Tandai lunas pada penjualan berstatus Menunggu hanya jika pembayaran sudah benar-benar diterima.",
+          "Status pembayaran diperbarui otomatis oleh payment gateway. Pakai Tandai lunas pada penjualan berstatus Menunggu atau Kedaluwarsa hanya jika pembayaran sudah benar-benar diterima. Voucher lalu diterbitkan dan dikirim.",
+      },
+      {
+        question: "Apa yang terjadi saat Tandai refund?",
+        answer:
+          "Penjualan dicatat sebagai Dikembalikan dan voucher yang belum dipakai otomatis dibatalkan. Uang tidak dikirim dari sini, jadi kembalikan dana lewat jalur pembayaran. Riwayat setiap perubahan status ada di Detail penjualan.",
+      },
+      {
+        question: "Bisakah penjualan dihapus?",
+        answer:
+          "Hanya penjualan yang belum dibayar yang bisa dihapus Super Admin. Penjualan lunas atau dikembalikan hanya bisa diarsipkan, lalu dilihat lagi lewat filter Arsip.",
       },
       {
         question: "Tamu belum menerima vouchernya. Apa yang harus dilakukan?",

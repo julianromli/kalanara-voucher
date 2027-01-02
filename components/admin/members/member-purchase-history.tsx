@@ -13,13 +13,9 @@ interface MemberPurchaseHistoryProps {
 }
 
 function voucherCodes(order: OrderWithVoucherItems) {
-  const codes = sortOrderItems(order.order_items)
+  return sortOrderItems(order.order_items)
     .map((item) => item.vouchers?.code)
     .filter((code): code is string => Boolean(code));
-  if (codes.length === 0 && order.vouchers?.code) {
-    return [order.vouchers.code];
-  }
-  return codes;
 }
 
 export function MemberPurchaseHistory({ phone }: MemberPurchaseHistoryProps) {

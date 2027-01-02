@@ -8,10 +8,6 @@ import {
   createScalevWebhookEvent,
   updateScalevWebhookEvent,
 } from "@/lib/scalev/webhook-events";
-import {
-  markDiscountRedemptionSucceeded,
-  markDiscountRedemptionVoid,
-} from "@/lib/discounts/service";
 import { createVoucherOnPaymentSuccess } from "@/lib/payment/voucher-service";
 import { sanitizeScalevPublicUrl } from "@/lib/scalev/urls";
 import { getScalevConfig } from "@/lib/scalev/config";
@@ -336,16 +332,6 @@ export async function POST(request: NextRequest) {
   }
 
   if (transition.currentStatus === "FAILED") {
-    const redemptionVoided = await markDiscountRedemptionVoid(order.id);
-    if (!redemptionVoided) {
-      await finish("failed", "Failed to void discount redemption");
-
-      return NextResponse.json(
-        { status: "ok", message: "Failed to void discount redemption" },
-        { status: 200 }
-      );
-    }
-
     await finish("processed", "Failure status recorded");
 
     return NextResponse.json({ status: "ok", message: "Failure status recorded" });
@@ -365,17 +351,6 @@ export async function POST(request: NextRequest) {
       reason: "completed_order_reload_failed",
     });
     return retryLater("Completed order could not be reloaded");
-  }
-
-  const redemptionSucceeded = await markDiscountRedemptionSucceeded(order.id);
-  if (!redemptionSucceeded) {
-    await finish("failed", "Failed to synchronize discount redemption");
-
-    reportPaymentAlert("paid_without_voucher", {
-      orderId: order.id,
-      reason: "discount_redemption_sync_failed",
-    });
-    return retryLater("Failed to synchronize discount redemption");
   }
 
   // The sale is final here, whatever happens to voucher issuance below. Sent
@@ -399,8 +374,8 @@ export async function POST(request: NextRequest) {
   await finish(processingStatus, processingMessage);
 
   if (processingStatus === "failed") {
-    // Voucher issuance is idempotent (source_order_id / source_order_item_id
-    // links), so asking Scalev to retry can never double-issue.
+    // Voucher issuance and delivery are idempotent, so asking Scalev to
+    // retry can never double-issue.
     reportPaymentAlert("paid_without_voucher", {
       orderId: order.id,
       reason: "voucher_issuance_failed",

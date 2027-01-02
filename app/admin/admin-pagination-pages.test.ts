@@ -3,14 +3,12 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const {
   getOrdersPageMock,
-  getOrdersTotalCountMock,
   getVouchersPageMock,
   getVoucherAdminSummaryMock,
   getAdminReviewsPageMock,
   requireAdminRouteAccessMock,
 } = vi.hoisted(() => ({
   getOrdersPageMock: vi.fn(),
-  getOrdersTotalCountMock: vi.fn(),
   getVouchersPageMock: vi.fn(),
   getVoucherAdminSummaryMock: vi.fn(),
   getAdminReviewsPageMock: vi.fn(),
@@ -28,7 +26,6 @@ vi.mock("@/components/admin/reviews-client", () => ({
 }));
 vi.mock("@/lib/actions/orders", () => ({
   getOrdersPage: getOrdersPageMock,
-  getOrdersTotalCount: getOrdersTotalCountMock,
 }));
 vi.mock("@/lib/actions/vouchers", () => ({
   getVouchersPage: getVouchersPageMock,
@@ -54,7 +51,6 @@ describe("paginated admin page wiring", () => {
     vi.clearAllMocks();
     requireAdminRouteAccessMock.mockResolvedValue({ role: "SUPER_ADMIN" });
     getOrdersPageMock.mockResolvedValue(emptyPage);
-    getOrdersTotalCountMock.mockResolvedValue(41);
     getVouchersPageMock.mockResolvedValue(emptyPage);
     getVoucherAdminSummaryMock.mockResolvedValue({
       active: 3,
@@ -64,7 +60,7 @@ describe("paginated admin page wiring", () => {
     getAdminReviewsPageMock.mockResolvedValue(emptyPage);
   });
 
-  test("passes the purchases action results to the client, including the unfiltered total", async () => {
+  test("passes the purchases action results to the client", async () => {
     const { default: AdminPurchasesPage } = await import(
       "@/app/admin/(protected)/purchases/page"
     );
@@ -85,36 +81,31 @@ describe("paginated admin page wiring", () => {
     });
     expect(result.props).toMatchObject({
       initialPage: emptyPage,
-      initialTotalCount: 41,
+      canDeletePurchases: true,
     });
     expect(result.props).not.toHaveProperty("initialQuery");
     expect(result.props).not.toHaveProperty("initialFilter");
   });
 
-  test("reuses the page total for an unfiltered purchases list", async () => {
-    getOrdersPageMock.mockResolvedValue({ ...emptyPage, totalCount: 7 });
-    const { default: AdminPurchasesPage } = await import(
-      "@/app/admin/(protected)/purchases/page"
-    );
-    const result = (await AdminPurchasesPage({
-      searchParams: Promise.resolve({}),
-    })) as ReactElement<Record<string, unknown>>;
-
-    expect(getOrdersTotalCountMock).not.toHaveBeenCalled();
-    expect(result.props).toMatchObject({ initialTotalCount: 7 });
-  });
-
-  test("skips the unfiltered purchases count for admins who cannot delete", async () => {
+  test.each(["ARCHIVED", "PENDING"])("accepts the %s purchases filter", async (status) => {
     requireAdminRouteAccessMock.mockResolvedValue({ role: "MANAGER" });
     const { default: AdminPurchasesPage } = await import(
       "@/app/admin/(protected)/purchases/page"
     );
     const result = (await AdminPurchasesPage({
-      searchParams: Promise.resolve({ status: "PENDING" }),
+      searchParams: Promise.resolve({ status }),
     })) as ReactElement<Record<string, unknown>>;
 
-    expect(getOrdersTotalCountMock).not.toHaveBeenCalled();
+    expect(getOrdersPageMock).toHaveBeenCalledWith({ page: 1, query: "", filter: status });
     expect(result.props).toMatchObject({ canDeletePurchases: false });
+  });
+
+  test.each(["VOIDED", "ARCHIVED"])("accepts the %s voucher filter", async (status) => {
+    const { default: AdminVouchersPage } = await import(
+      "@/app/admin/(protected)/vouchers/page"
+    );
+    await AdminVouchersPage({ searchParams: Promise.resolve({ status }) });
+    expect(getVouchersPageMock).toHaveBeenCalledWith({ page: 1, query: "", filter: status });
   });
 
   test("passes voucher page and global summary action results to the client", async () => {

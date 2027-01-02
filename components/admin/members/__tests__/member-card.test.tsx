@@ -125,4 +125,22 @@ describe("MemberCard edit and audit", () => {
     );
     expect(screen.queryByRole("link", { name: /Buka WhatsApp/ })).not.toBeInTheDocument();
   });
+
+  test("shows the level name and benefit from the database", () => {
+    render(
+      <MemberCard
+        summary={{ ...summary(), effectiveTier: 2, tierName: "Perak", benefitLabel: "diskon 7%" }}
+        canManageSettings={false}
+        {...actions}
+      />,
+    );
+    expect(screen.getByText("Perak")).toBeInTheDocument();
+    expect(screen.getByText("diskon 7%")).toBeInTheDocument();
+  });
+
+  test("falls back to the built-in level names", () => {
+    render(<MemberCard summary={{ ...summary(), effectiveTier: 3 }} canManageSettings={false} {...actions} />);
+    expect(screen.getByText("Gold")).toBeInTheDocument();
+    expect(screen.getByText("diskon 10%*")).toBeInTheDocument();
+  });
 });

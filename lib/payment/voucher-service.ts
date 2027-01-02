@@ -6,15 +6,7 @@
 import "server-only";
 
 import { getOrderItemsByOrderId } from "@/lib/payment/order-reads";
-import {
-  updateOrderVoucherId,
-} from "@/lib/payment/order-writes";
-import {
-  createVoucherExpiryLoader,
-  createVoucherForPaidOrder,
-  createVoucherForPaidOrderItem,
-  type VoucherExpiryLoader,
-} from "@/lib/payment/voucher-writes";
+import { issueOrderVouchers } from "@/lib/payment/voucher-writes";
 import {
   claimVoucherDeliveries,
   listVoucherDeliveryChannels,
@@ -39,112 +31,8 @@ export interface VoucherCreationResult {
   error?: string;
 }
 
-interface EffectiveDeliveryTarget {
-  email: string | null;
-  phone: string | null;
-}
-
-function getEffectiveDeliveryTarget(
-  order: OrderWithService,
-  item?: OrderItemWithService
-): EffectiveDeliveryTarget {
-  const sendTo = item?.send_to ?? order.send_to;
-  if (sendTo === "RECIPIENT") {
-    return {
-      email: item?.recipient_email ?? order.recipient_email,
-      phone: item?.recipient_phone ?? order.recipient_phone,
-    };
-  }
-
-  return {
-    email: order.customer_email,
-    phone: order.customer_phone,
-  };
-}
-
-function validateVoucherSource(
-  order: OrderWithService,
-  item?: OrderItemWithService
-): string | null {
-  const effectiveTarget = getEffectiveDeliveryTarget(order, item);
-  const serviceId = item?.service_id ?? order.service_id;
-  const recipientName = item?.recipient_name ?? order.recipient_name;
-  const deliveryMethod = item?.delivery_method ?? order.delivery_method;
-
-  if (!serviceId) return "Order missing service_id";
-  if (!recipientName) return "Order missing recipient_name";
-  if ((deliveryMethod === "EMAIL" || deliveryMethod === "BOTH") && !effectiveTarget.email) {
-    return "Order missing effective email contact";
-  }
-  if ((deliveryMethod === "WHATSAPP" || deliveryMethod === "BOTH") && !effectiveTarget.phone) {
-    return "Order missing effective WhatsApp contact";
-  }
-
-  return null;
-}
-
-async function createVoucherForOrderItem(
-  order: OrderWithService,
-  item: OrderItemWithService,
-  loadExpiryDate: VoucherExpiryLoader
-): Promise<Voucher | null> {
-  if (item.voucher_id && item.vouchers) {
-    return item.vouchers;
-  }
-
-  const validationError = validateVoucherSource(order, item);
-  if (validationError) {
-    throw new Error(validationError);
-  }
-
-  const voucher = await createVoucherForPaidOrderItem(order, item, loadExpiryDate);
-  if (!voucher) {
-    throw new Error("Failed to create voucher in database");
-  }
-  return voucher;
-}
-
-interface SingleVoucherCreation {
-  result: VoucherCreationResult;
-  voucher: Voucher | null;
-}
-
-async function createSingleVoucher(
-  order: OrderWithService
-): Promise<SingleVoucherCreation> {
-  const validationError = validateVoucherSource(order);
-  if (validationError) {
-    return {
-      result: { success: false, error: validationError },
-      voucher: null,
-    };
-  }
-
-  const voucher = await createVoucherForPaidOrder(order);
-  if (!voucher) {
-    return {
-      result: {
-        success: false,
-        error: "Failed to create voucher in database",
-      },
-      voucher: null,
-    };
-  }
-
-  return {
-    result: {
-      success: true,
-      voucherId: voucher.id,
-      voucherCode: voucher.code,
-      voucherCount: 1,
-      ...(order.voucher_id ? { error: "Voucher already created" } : {}),
-    },
-    voucher,
-  };
-}
-
 function getDeliveryChannels(
-  deliveryMethod: OrderWithService["delivery_method"]
+  deliveryMethod: OrderItemWithService["delivery_method"]
 ): VoucherDeliveryChannel[] {
   if (deliveryMethod === "BOTH") {
     return ["EMAIL", "WHATSAPP"];
@@ -172,11 +60,10 @@ function wantsBuyerCopy(
   order: OrderWithService,
   voucher: Voucher,
   channels: VoucherDeliveryChannel[],
-  item?: OrderItemWithService
+  item: OrderItemWithService
 ): boolean {
-  const sendTo = item?.send_to ?? order.send_to;
   return (
-    sendTo === "RECIPIENT" &&
+    item.send_to === "RECIPIENT" &&
     channels.includes("EMAIL") &&
     placedAfterBuyerCopyCutoff(order) &&
     Boolean(order.customer_email?.trim()) &&
@@ -188,11 +75,13 @@ function wantsBuyerCopy(
 async function deliverVoucher(
   order: OrderWithService,
   voucher: Voucher,
-  item?: OrderItemWithService
+  item: OrderItemWithService
 ): Promise<void> {
-  const channels = getDeliveryChannels(
-    item?.delivery_method ?? order.delivery_method
-  );
+  if (voucher.voided_at) {
+    return;
+  }
+
+  const channels = getDeliveryChannels(item.delivery_method);
   if (wantsBuyerCopy(order, voucher, channels, item)) {
     // Only a new delivery gets a copy, or a copy that already has a row to
     // retry. Replayed webhooks for orders emailed before this change must
@@ -206,10 +95,8 @@ async function deliverVoucher(
       channels.push("EMAIL_BUYER_COPY");
     }
   }
-  const itemId = item?.id;
+  const itemId = item.id;
   const claimed = await claimVoucherDeliveries({
-    orderId: order.id,
-    orderItemId: itemId ?? null,
     voucherId: voucher.id,
     channels,
   });
@@ -287,42 +174,40 @@ async function deliverVoucher(
   );
 }
 
+/**
+ * Delivers the vouchers of a paid order. The database issues them when the
+ * order completes; calling this again only retries unfinished deliveries.
+ */
 export async function createVoucherOnPaymentSuccess(
   order: OrderWithService
 ): Promise<VoucherCreationResult> {
   try {
-    const orderItems = await getOrderItemsByOrderId(order.id);
-    if (orderItems.length > 0) {
-      const loadExpiryDate = createVoucherExpiryLoader();
-      const createdVouchers = await Promise.all(
-        orderItems.map((item) => createVoucherForOrderItem(order, item, loadExpiryDate))
-      );
-      const firstVoucher = createdVouchers.find(Boolean);
-
-      if (firstVoucher && !order.voucher_id) {
-        await updateOrderVoucherId(order.id, firstVoucher.id);
-      }
-
-      await Promise.all(
-        orderItems.map((item, index) =>
-          deliverVoucher(order, createdVouchers[index]!, item)
-        )
-      );
-
-      return {
-        success: true,
-        voucherId: firstVoucher?.id,
-        voucherCode: firstVoucher?.code,
-        voucherCount: createdVouchers.filter(Boolean).length,
-      };
+    const [issued, orderItems] = await Promise.all([
+      issueOrderVouchers(order.id),
+      getOrderItemsByOrderId(order.id),
+    ]);
+    if (issued.length === 0) {
+      return { success: false, error: "Order has no vouchers to deliver" };
     }
 
-    const singleCreation = await createSingleVoucher(order);
-    if (singleCreation.result.success && singleCreation.voucher) {
-      await deliverVoucher(order, singleCreation.voucher);
-    }
+    const itemsById = new Map(orderItems.map((item) => [item.id, item]));
 
-    return singleCreation.result;
+    await Promise.all(
+      issued.map((voucher) => {
+        const item = itemsById.get(voucher.source_order_item_id ?? "");
+        if (!item) {
+          throw new Error("Voucher has no matching order item");
+        }
+        return deliverVoucher(order, voucher, item);
+      })
+    );
+
+    return {
+      success: true,
+      voucherId: issued[0].id,
+      voucherCode: issued[0].code,
+      voucherCount: issued.length,
+    };
   } catch (error) {
     console.error("[VoucherService] Error creating voucher:", error);
     return {

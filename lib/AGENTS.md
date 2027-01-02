@@ -23,8 +23,9 @@ lib/
 │   └── checkout-config.ts # Checkout payment options ("use cache", minutes)
 ├── payment/           # Payment processing (server-only modules)
 │   ├── order-reads.ts         # Webhook order lookup, order items
+│   ├── order-shape.ts         # Canonical order selects and mapping
 │   ├── voucher-reads.ts       # Public voucher reads (PDF route, public lookup)
-│   ├── voucher-writes.ts      # Voucher issuance (idempotent per order / item)
+│   ├── voucher-writes.ts      # Voucher issuance through issue_order_vouchers()
 │   ├── voucher-service.ts     # Create & deliver vouchers on payment success
 │   └── public-voucher-delivery.ts # Send voucher email / build wa.me link in-process
 ├── email/             # Voucher email rendering and sending (Resend)
@@ -181,4 +182,6 @@ rg -n "export function" lib/utils/
   ```
 - Test files with mock data must also be updated when column names change
 - Migrations stored in `lib/supabase/migrations/` - run manually via Supabase SQL Editor
+- Read `docs/database-design.md` before changing the schema. Do not use columns marked `DEPRECATED`.
+- Read orders through `lib/payment/order-shape.ts`. Change payment and voucher state only through the database functions.
 - Data-only CMS updates cannot purge Next.js `LANDING_CMS_CACHE_TAG`. After a footer seed rewrite, redeploy or save Footer in `/admin/crm` so `updateLandingCopySection()` calls `updateTag()`.

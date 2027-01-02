@@ -1,28 +1,24 @@
 import "server-only";
 
 import { getAdminClient } from "@/lib/supabase/admin";
-import { sortOrderItems } from "@/lib/orderItems";
-import type {
-  OrderWithItems,
-  OrderWithService,
-  OrderWithVoucher,
-} from "@/lib/database.types";
-
-const ORDER_VOUCHER_SELECT =
-  "*, services(*), vouchers:vouchers!orders_voucher_id_fkey(*, services(*))";
-const ORDER_ITEMS_SELECT =
-  "*, services(*), vouchers:vouchers!orders_voucher_id_fkey(*, services(*)), order_items(*, services(*), vouchers:vouchers!order_items_voucher_id_fkey(*))";
+import {
+  ORDER_SELECT,
+  shapeOrder,
+  type RawOrder,
+  type ShapedOrder,
+} from "@/lib/payment/order-shape";
 
 function throwOrderStatusReadError(cause: unknown): never {
   throw new Error("Failed to fetch order status.", { cause });
 }
 
+/** The order with its payment, discount, items and issued vouchers. */
 export async function getOrderForStatusById(
   orderId: string
-): Promise<OrderWithService | null> {
+): Promise<ShapedOrder | null> {
   const { data, error } = await getAdminClient()
     .from("orders")
-    .select("*, services(*)")
+    .select(ORDER_SELECT)
     .eq("id", orderId)
     .maybeSingle();
 
@@ -30,31 +26,15 @@ export async function getOrderForStatusById(
     throwOrderStatusReadError(error);
   }
 
-  return data as OrderWithService | null;
-}
-
-export async function getOrderStatusDetailsById(
-  orderId: string
-): Promise<OrderWithVoucher | null> {
-  const { data, error } = await getAdminClient()
-    .from("orders")
-    .select(ORDER_VOUCHER_SELECT)
-    .eq("id", orderId)
-    .maybeSingle();
-
-  if (error) {
-    throwOrderStatusReadError(error);
-  }
-
-  return data as OrderWithVoucher | null;
+  return data ? shapeOrder(data as unknown as RawOrder) : null;
 }
 
 export async function getOrderStatusDetailsWithItemsById(
   orderId: string
-): Promise<OrderWithItems | null> {
+): Promise<ShapedOrder | null> {
   const { data, error } = await getAdminClient()
     .from("orders")
-    .select(ORDER_ITEMS_SELECT)
+    .select(ORDER_SELECT)
     .eq("id", orderId)
     .order("sort_order", { ascending: true, referencedTable: "order_items" })
     .order("created_at", { ascending: true, referencedTable: "order_items" })
@@ -64,13 +44,5 @@ export async function getOrderStatusDetailsWithItemsById(
     throwOrderStatusReadError(error);
   }
 
-  if (!data) {
-    return null;
-  }
-
-  const order = data as OrderWithItems;
-  return {
-    ...order,
-    order_items: sortOrderItems(order.order_items),
-  };
+  return data ? shapeOrder(data as unknown as RawOrder) : null;
 }

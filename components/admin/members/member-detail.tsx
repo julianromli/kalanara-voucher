@@ -227,7 +227,7 @@ export function MemberDetail({
       setJustAdded(false);
     }, JUST_ADDED_MS);
     // The banner shows only what this stamp changed; a plain stamp clears it.
-    setBanner(stampBanner(result, summary.name));
+    setBanner(stampBanner(result, summary.name, summary.tiers));
     showToast(`Stamp ke-${result.count} tercatat`, "success", {
       duration: JUST_ADDED_MS,
       actionLabel: "Batalkan",
@@ -237,13 +237,17 @@ export function MemberDetail({
   }
 
   function redeemBirthdayDiscount() {
-    const serviceName = services.find((service) => service.id === serviceId)?.name;
-    if (!serviceName) return;
+    if (!services.some((service) => service.id === serviceId)) return;
     const ticket = summaryGate.begin();
-    void redeemBirthday({ memberId, serviceName })
+    void redeemBirthday({ memberId, serviceId })
       .then((result) => {
         if (result.status !== "ok") {
-          showToast("Diskon ultah belum tercatat.", "error");
+          showToast(
+            result.status === "invalid_service"
+              ? "Treatment ini udah nggak aktif. Muat ulang halaman, lalu pilih yang lain."
+              : "Diskon ultah belum tercatat.",
+            "error",
+          );
           return;
         }
         showToast("Diskon ultah dipakai", "success");
@@ -388,7 +392,9 @@ export function MemberDetail({
         </p>
         <p className="mt-1 text-sm font-medium">{progress.title}</p>
         {progress.detail ? <p className="text-sm text-muted-foreground">{progress.detail}</p> : null}
-        <StampTrack count={summary.stampCount} names={summary.rewards.map((reward) => reward.name)} />
+        <StampTrack
+          tiers={summary.tiers}
+          count={summary.stampCount} names={summary.rewards.map((reward) => reward.name)} />
       </div>
       <AddStampBar
         services={services}

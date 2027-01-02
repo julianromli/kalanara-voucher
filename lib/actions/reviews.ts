@@ -14,9 +14,9 @@ import {
   type AdminListParams,
   type AdminPage,
 } from "@/lib/actions/admin-pagination";
-import { createClient } from "@/lib/supabase/server";
 import { getAdminClient } from "@/lib/supabase/admin";
-import type { ReviewInsert } from "@/lib/database.types";
+import { REVIEW_FAILURE_MESSAGES, type ReviewEligibility } from "@/lib/vouchers/review";
+import { rpcResult } from "@/lib/vouchers/status";
 import { resolveServiceImageUrl } from "@/lib/utils/serviceImages";
 
 const REVIEW_ADMIN_LIST_SELECT =
@@ -30,41 +30,15 @@ export interface ReviewAdminListRow {
   customer_name: string;
 }
 
-interface PublicReviewVoucherRow {
-  id: string;
-  services: {
-    name: string;
-    image_url: string | null;
-  } | null;
-}
-
 interface PublicReviewVoucherPreview {
   service: {
     name: string;
     image: string;
   };
+  eligibility: ReviewEligibility;
 }
 
-async function getPublicReviewVoucherRecordByCode(
-  code: string
-): Promise<PublicReviewVoucherRow | null> {
-  const supabase = getAdminClient();
-  const { data, error } = await supabase
-    .from("vouchers")
-    .select("id, services(name, image_url)")
-    .eq("code", code.toUpperCase())
-    .single();
-
-  if (error || !data || !data.services) {
-    if (error && !("code" in error && error.code === "PGRST116")) {
-      console.error("Error fetching public review voucher:", error);
-    }
-
-    return null;
-  }
-
-  return data as PublicReviewVoucherRow;
-}
+const REVIEW_FAILED = "Gagal mengirim review. Silakan coba lagi.";
 
 export async function getAdminReviewsPage(
   params: AdminListParams,
@@ -118,46 +92,82 @@ export async function getAdminReviewsPage(
 export async function getPublicReviewVoucherByCode(
   code: string
 ): Promise<PublicReviewVoucherPreview | null> {
-  const voucher = await getPublicReviewVoucherRecordByCode(code);
+  if (typeof code !== "string" || !code.trim()) {
+    return null;
+  }
+
+  const supabase = getAdminClient();
+  const { data: voucher, error } = await supabase
+    .from("voucher_overview")
+    .select("id, service_name, image_url, redeemed_session_count")
+    .eq("code", code.trim().toUpperCase())
+    .maybeSingle();
+
+  if (error) {
+    console.error("Error fetching public review voucher:", error);
+    return null;
+  }
   if (!voucher) {
     return null;
   }
 
-  const service = voucher.services;
-  if (!service) {
+  const { data: review, error: reviewError } = await supabase
+    .from("reviews")
+    .select("id")
+    .eq("voucher_id", voucher.id)
+    .maybeSingle();
+  if (reviewError) {
+    console.error("Error checking for an existing review:", reviewError);
     return null;
   }
 
   return {
     service: {
-      name: service.name,
-      image: resolveServiceImageUrl(service.image_url),
+      name: voucher.service_name,
+      image: resolveServiceImageUrl(voucher.image_url),
     },
+    eligibility: review
+      ? "already_reviewed"
+      : voucher.redeemed_session_count > 0
+        ? "open"
+        : "not_redeemed",
   };
 }
 
 export async function createPublicReview(
   voucherCode: string,
-  review: Omit<ReviewInsert, "voucher_id">
+  review: { rating: number; comment?: string | null; customer_name: string }
 ): Promise<{ success: boolean; error?: string }> {
-  const voucher = await getPublicReviewVoucherRecordByCode(voucherCode);
-  if (!voucher) {
-    return { success: false, error: "Voucher tidak ditemukan." };
+  if (typeof voucherCode !== "string" || !voucherCode.trim()) {
+    return { success: false, error: REVIEW_FAILURE_MESSAGES.not_found };
+  }
+  const comment = review?.comment ?? null;
+  if (
+    !Number.isInteger(review?.rating) ||
+    typeof review.customer_name !== "string" ||
+    (comment !== null && typeof comment !== "string")
+  ) {
+    return { success: false, error: REVIEW_FAILURE_MESSAGES.invalid };
   }
 
-  const supabase = await createClient();
-  const { error } = await supabase.from("reviews").insert({
-    voucher_id: voucher.id,
-    rating: review.rating,
-    comment: review.comment ?? null,
-    customer_name: review.customer_name,
+  const { data, error } = await getAdminClient().rpc("submit_voucher_review", {
+    p_code: voucherCode.trim().toUpperCase(),
+    p_rating: review.rating,
+    p_comment: comment,
+    p_customer_name: review.customer_name,
   });
 
   if (error) {
     console.error("Error creating public review:", error);
-    return { success: false, error: "Gagal mengirim review. Silakan coba lagi." };
+    return { success: false, error: REVIEW_FAILED };
   }
 
+  const { status } = rpcResult(data);
+  if (status !== "ok") {
+    return { success: false, error: REVIEW_FAILURE_MESSAGES[status] ?? REVIEW_FAILED };
+  }
+
+  // The review page is not revalidated: it shows its own thank-you screen.
   revalidateTag(DASHBOARD_STATS_CACHE_TAG, "max");
   return { success: true };
 }

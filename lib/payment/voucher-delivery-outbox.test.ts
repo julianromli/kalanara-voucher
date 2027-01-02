@@ -36,8 +36,6 @@ describe("voucher delivery outbox persistence", () => {
 
     await expect(
       claimVoucherDeliveries({
-        orderId: "order-1",
-        orderItemId: "item-1",
         voucherId: "voucher-1",
         channels: ["EMAIL", "WHATSAPP"],
       })
@@ -50,8 +48,8 @@ describe("voucher delivery outbox persistence", () => {
       },
     ]);
     expect(rpcMock).toHaveBeenCalledWith("claim_voucher_deliveries", {
-      p_order_id: "order-1",
-      p_order_item_id: "item-1",
+      p_order_id: null,
+      p_order_item_id: null,
       p_voucher_id: "voucher-1",
       p_channels: ["EMAIL", "WHATSAPP"],
     });
@@ -67,8 +65,6 @@ describe("voucher delivery outbox persistence", () => {
     });
     await expect(
       claimVoucherDeliveries({
-        orderId: "order-1",
-        orderItemId: null,
         voucherId: "voucher-1",
         channels: ["EMAIL"],
       })
@@ -80,8 +76,6 @@ describe("voucher delivery outbox persistence", () => {
     });
     await expect(
       claimVoucherDeliveries({
-        orderId: "order-1",
-        orderItemId: null,
         voucherId: "voucher-1",
         channels: ["EMAIL"],
       })

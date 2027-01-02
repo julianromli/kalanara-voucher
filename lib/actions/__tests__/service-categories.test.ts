@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
-  createClientMock,
   getAdminClientMock,
   requireAdminPermissionMock,
   logAdminAuditMock,
@@ -21,7 +20,6 @@ const {
   servicesSelectMock,
   servicesEqMock,
 } = vi.hoisted(() => ({
-  createClientMock: vi.fn(),
   getAdminClientMock: vi.fn(),
   requireAdminPermissionMock: vi.fn(),
   logAdminAuditMock: vi.fn(),
@@ -50,10 +48,6 @@ vi.mock("next/cache", () => ({
 vi.mock("@/lib/auth/admin-rbac-server", () => ({
   requireAdminPermission: requireAdminPermissionMock,
   logAdminAudit: logAdminAuditMock,
-}));
-
-vi.mock("@/lib/supabase/server", () => ({
-  createClient: createClientMock,
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -103,14 +97,6 @@ function createCategorySelectChain() {
   ilikeMock.mockReturnValue(query);
 
   return query;
-}
-
-function createServerClient() {
-  return {
-    from: vi.fn(() => ({
-      select: selectMock,
-    })),
-  };
 }
 
 function createAdminClient() {
@@ -172,7 +158,6 @@ beforeEach(() => {
     eq: servicesEqMock,
   });
 
-  createClientMock.mockResolvedValue(createServerClient());
   getAdminClientMock.mockReturnValue(createAdminClient());
   requireAdminPermissionMock.mockResolvedValue({
     userId: "admin-1",
@@ -185,6 +170,7 @@ describe("service category actions", () => {
   it("returns all categories for admin management without active filtering", async () => {
     await getAllServiceCategories();
 
+    expect(getAdminClientMock).toHaveBeenCalled();
     expect(eqMock).not.toHaveBeenCalledWith("is_active", true);
     expect(orderMock).toHaveBeenCalledWith("sort_order", { ascending: true });
   });

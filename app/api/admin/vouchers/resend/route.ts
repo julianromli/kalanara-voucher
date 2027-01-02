@@ -14,6 +14,7 @@ const HTTP_STATUS: Record<string, number> = {
   not_paid: 409,
   redeemed: 409,
   expired: 409,
+  voided: 409,
   cooldown: 429,
   rate_limited: 429,
   pdf_error: 500,

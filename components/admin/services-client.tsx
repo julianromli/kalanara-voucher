@@ -75,8 +75,20 @@ import {
   updateServiceCategory,
   deleteServiceCategory,
 } from "@/lib/actions/service-categories";
-import type { Database, ServiceInsert, ServiceUpdate } from "@/lib/database.types";
-import type { ServiceWithCategory } from "@/lib/actions/services";
+import type { Database } from "@/lib/database.types";
+import type { ServiceActionResult, ServiceWithCategory } from "@/lib/actions/services";
+import Link from "next/link";
+import {
+  BundleEditor,
+  fromBundleDrafts,
+  toBundleDrafts,
+  type BundleRowDraft,
+} from "@/components/admin/catalog/bundle-editor";
+import { EffectivePrice } from "@/components/admin/catalog/effective-price";
+import { LocationField } from "@/components/admin/catalog/location-field";
+import { compareAtPrice, legacyCategoryFor, totalSessions } from "@/lib/catalog/pricing";
+import type { ServiceInput, ServiceLocation } from "@/lib/catalog/types";
+import { CATALOG_ERRORS, CATALOG_LIMITS, validateServiceInput } from "@/lib/catalog/validation";
 import { cn } from "@/lib/utils";
 import {
   getAllowedServiceImageTypes,
@@ -91,17 +103,25 @@ type UploadStatus = "idle" | "uploading" | "error";
 interface ServiceFormData {
   name: string;
   description: string;
-  duration: number;
-  price: number;
+  duration: string;
+  base_price: string;
+  list_price: string;
   category_id: string;
+  location_id: string;
+  isBundle: boolean;
+  bundleRows: BundleRowDraft[];
 }
 
 const DEFAULT_FORM: ServiceFormData = {
   name: "",
   description: "",
-  duration: 60,
-  price: 500000,
+  duration: "60",
+  base_price: "500000",
+  list_price: "",
   category_id: "",
+  location_id: "",
+  isBundle: false,
+  bundleRows: [],
 };
 
 const MAX_IMAGE_SIZE_MB = Math.floor(getMaxServiceImageSizeBytes() / (1024 * 1024));
@@ -109,6 +129,7 @@ const MAX_IMAGE_SIZE_MB = Math.floor(getMaxServiceImageSizeBytes() / (1024 * 102
 interface ServicesClientProps {
   initialServices: ServiceWithCategory[];
   initialCategories: ServiceCategoryRow[];
+  initialLocations?: ServiceLocation[];
 }
 
 type ServiceRow = ServiceWithCategory & { isSyncing?: boolean };
@@ -124,18 +145,7 @@ function upsertOptimisticService(
     : [...rows, syncing];
 }
 
-function getLegacyCategoryForSlug(slug?: string | null): "MASSAGE" | "FACIAL" | "BODY_TREATMENT" | "PACKAGE" | null {
-  if (!slug) return null;
-  switch (slug) {
-    case "massage": return "MASSAGE";
-    case "facial": return "FACIAL";
-    case "body-treatment": return "BODY_TREATMENT";
-    case "package": return "PACKAGE";
-    default: return null;
-  }
-}
-
-export function ServicesClient({ initialServices, initialCategories }: ServicesClientProps) {
+export function ServicesClient({ initialServices, initialCategories, initialLocations = [] }: ServicesClientProps) {
   const { user } = useAuth();
   const { showToast } = useToast();
   
@@ -145,6 +155,7 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
   const serviceDescriptionId = useId();
   const serviceDurationId = useId();
   const servicePriceId = useId();
+  const serviceListPriceId = useId();
   const serviceCategoryId = useId();
   const serviceImageId = useId();
   const uploadErrorId = useId();
@@ -157,6 +168,7 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
     ServiceWithCategory
   >(initialServices, upsertOptimisticService);
   const [categories, setCategories] = useState<ServiceCategoryRow[]>(initialCategories);
+  const [locations, setLocations] = useState<ServiceLocation[]>(initialLocations);
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
 
@@ -165,6 +177,7 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
   const [isEditing, setIsEditing] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formData, setFormData] = useState<ServiceFormData>(DEFAULT_FORM);
+  const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, startSaveTransition] = useTransition();
   
   // Category form state
@@ -220,12 +233,7 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
     const matchesSearch =
       service.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       service.description?.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesCategory =
-      categoryFilter === "ALL" 
-        ? true 
-        : categoryFilter === "LEGACY" 
-          ? !service.category_id 
-          : service.category_id === categoryFilter;
+    const matchesCategory = categoryFilter === "ALL" || service.category_id === categoryFilter;
     return matchesSearch && matchesCategory;
   });
 
@@ -236,6 +244,7 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
     }
 
     setFormData(DEFAULT_FORM);
+    setFormError(null);
     resetImageState();
     setIsEditing(false);
     setEditingId(null);
@@ -246,10 +255,15 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
     setFormData({
       name: service.name,
       description: service.description || "",
-      duration: service.duration,
-      price: service.price,
+      duration: String(service.duration),
+      base_price: String(service.base_price),
+      list_price: service.list_price ? String(service.list_price) : "",
       category_id: service.category_id || "",
+      location_id: service.location_id || "",
+      isBundle: service.kind === "bundle",
+      bundleRows: toBundleDrafts(service.components),
     });
+    setFormError(null);
     resetImageState(service.image_url || "");
     setIsEditing(true);
     setEditingId(service.id);
@@ -334,9 +348,64 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
     }
   };
 
+  const toInput = (imageUrl?: string | null): ServiceInput => ({
+    name: formData.name,
+    description: formData.description || null,
+    duration: Number(formData.duration),
+    base_price: Number(formData.base_price),
+    list_price: formData.list_price.trim() ? Number(formData.list_price) : null,
+    category_id: formData.category_id,
+    location_id: formData.location_id || null,
+    components: formData.isBundle ? fromBundleDrafts(formData.bundleRows) : [],
+    ...(imageUrl !== undefined ? { image_url: imageUrl } : {}),
+  });
+
+  const showFormError = (message: string) => {
+    setFormError(message);
+    showToast(message, "error");
+  };
+
+  /** The row as it will look once saved. */
+  const optimisticFields = (input: ServiceInput, previous?: ServiceWithCategory) => {
+    const components = input.components ?? [];
+    const kind = components.length > 0 ? "bundle" : "single";
+    const category =
+      categories.find((c) => c.id === input.category_id) ?? previous?.category_relation ?? null;
+    const promotion = previous?.promotion && previous.price < input.base_price ? previous.promotion : null;
+    const price = promotion && previous ? previous.price : input.base_price;
+    return {
+      name: input.name.trim(),
+      description: input.description,
+      duration: input.duration,
+      base_price: input.base_price,
+      list_price: input.list_price,
+      price,
+      kind,
+      category: legacyCategoryFor(kind, category?.slug),
+      category_id: input.category_id,
+      category_relation: category,
+      location_id: input.location_id,
+      location_name: locations.find((l) => l.id === input.location_id)?.name ?? null,
+      promotion,
+      active_promotion_id: promotion?.id ?? null,
+      compare_at_price: compareAtPrice(price, input.base_price, input.list_price),
+      session_count: totalSessions(components) || 1,
+      components: components.map((c) => {
+        const treatment = services.find((s) => s.id === c.component_id);
+        return {
+          ...c,
+          name: treatment?.name ?? c.label ?? "",
+          resolved_duration: c.duration ?? treatment?.duration ?? null,
+        };
+      }),
+      updated_at: new Date().toISOString(),
+    };
+  };
+
   const saveService = async () => {
     let uploadedImageUrl: string | null = null;
     let nextImageUrl: string | null = removeCurrentImage ? null : originalImageUrl || null;
+    setFormError(null);
 
     try {
       if (selectedImageFile) {
@@ -353,120 +422,65 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
         return;
       }
 
-      const selectedCategory = categories.find((c) => c.id === formData.category_id);
-
-      if (isEditing && editingId) {
-        const previousService = services.find((s) => s.id === editingId);
-
-        if (previousService) {
-          applyOptimisticService({
-            ...previousService,
-            name: formData.name,
-            description: formData.description || null,
-            duration: formData.duration,
-            price: formData.price,
-            category_id: formData.category_id || null,
-            category_relation: selectedCategory || previousService.category_relation,
-            image_url: nextImageUrl,
-            updated_at: new Date().toISOString(),
-          });
-        }
-
-        try {
-          const mappedLegacy = getLegacyCategoryForSlug(selectedCategory?.slug);
-
-          // CRITICAL: For custom categories (mappedLegacy is null), we MUST preserve the
-          // existing service's legacy category. The database trigger sync_service_category_id_from_legacy
-          // overwrites category_id if the legacy category changes. Preserving it prevents this.
-          const legacyCategory = mappedLegacy || previousService?.category || "MASSAGE";
+      let result: ServiceActionResult;
+      try {
+        if (isEditing && editingId) {
+          const previousService = services.find((s) => s.id === editingId);
           const imageChanged = nextImageUrl !== (originalImageUrl || null);
-          const updatePayload: ServiceUpdate = {
-            name: formData.name,
-            description: formData.description || null,
-            duration: formData.duration,
-            price: formData.price,
-            category: legacyCategory,
-            category_id: formData.category_id || null,
-          };
-
-          if (imageChanged) {
-            updatePayload.image_url = nextImageUrl;
+          const input = toInput(imageChanged ? nextImageUrl : undefined);
+          if (previousService) {
+            applyOptimisticService({
+              ...previousService,
+              ...optimisticFields(input, previousService),
+              image_url: nextImageUrl,
+            });
           }
-
-          const updated = await updateService(editingId, updatePayload);
-
-          if (!updated) {
-            throw new Error("Gagal memperbarui layanan.");
-          }
-
-          setIsDialogOpen(false);
-          resetImageState(updated.image_url || "");
-          showToast("Layanan berhasil diperbarui.", "success");
-
-          if (originalImageUrl && originalImageUrl !== nextImageUrl) {
-            try {
-              await cleanupImage(originalImageUrl);
-            } catch (error) {
-              console.error(error);
-              showToast("Layanan diperbarui, tetapi gambar lama gagal dihapus.", "error");
-            }
-          }
-        } catch (error) {
-          if (uploadedImageUrl) {
-            await cleanupImage(uploadedImageUrl).catch(console.error);
-          }
-          throw error;
+          result = await updateService(editingId, input);
+        } else {
+          const input = toInput(nextImageUrl);
+          applyOptimisticService({
+            id: `temp-${Date.now()}`,
+            ...optimisticFields(input),
+            image_url: nextImageUrl,
+            is_active: true,
+            scalev_product_id: null,
+            scalev_variant_id: null,
+            scalev_variant_unique_id: null,
+            scalev_sync_status: null,
+            scalev_last_synced_at: null,
+            created_at: new Date().toISOString(),
+          });
+          result = await createService(input);
         }
-        return;
+      } catch (error) {
+        console.error(error);
+        result = { ok: false, error: "Gagal menyimpan layanan. Coba lagi." };
       }
 
-      const legacyCategory =
-        getLegacyCategoryForSlug(selectedCategory?.slug) || "MASSAGE";
-      const now = new Date().toISOString();
-      applyOptimisticService({
-        id: `temp-${Date.now()}`,
-        name: formData.name,
-        description: formData.description || null,
-        duration: formData.duration,
-        price: formData.price,
-        category: legacyCategory,
-        category_id: formData.category_id || null,
-        category_relation: selectedCategory || null,
-        image_url: nextImageUrl,
-        is_active: true,
-        scalev_product_id: null,
-        scalev_variant_id: null,
-        scalev_variant_unique_id: null,
-        scalev_sync_status: null,
-        scalev_last_synced_at: null,
-        created_at: now,
-        updated_at: now,
-      });
-
-      try {
-        const created = await createService({
-          name: formData.name,
-          description: formData.description || null,
-          duration: formData.duration,
-          price: formData.price,
-          category: legacyCategory,
-          category_id: formData.category_id || null,
-          image_url: nextImageUrl,
-        } as ServiceInsert);
-
-        if (!created) {
-          throw new Error("Gagal membuat layanan.");
-        }
-
-        setIsDialogOpen(false);
-        resetImageState(created.image_url || "");
-        setFormData(DEFAULT_FORM);
-        showToast("Layanan berhasil dibuat.", "success");
-      } catch (error) {
+      if (!result.ok) {
         if (uploadedImageUrl) {
           await cleanupImage(uploadedImageUrl).catch(console.error);
         }
-        throw error;
+        showFormError(result.error);
+        return;
+      }
+
+      setIsDialogOpen(false);
+      resetImageState(result.data.image_url || "");
+      if (!isEditing) {
+        setFormData(DEFAULT_FORM);
+        showToast("Layanan berhasil dibuat.", "success");
+        return;
+      }
+
+      showToast("Layanan berhasil diperbarui.", "success");
+      if (originalImageUrl && originalImageUrl !== nextImageUrl) {
+        try {
+          await cleanupImage(originalImageUrl);
+        } catch (error) {
+          console.error(error);
+          showToast("Layanan diperbarui, tetapi gambar lama gagal dihapus.", "error");
+        }
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Gagal menyimpan layanan.";
@@ -477,8 +491,8 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
   };
 
   const handleSave = () => {
-    if (!formData.name || !formData.price) {
-      showToast("Mohon lengkapi field wajib.", "error");
+    if (!formData.name.trim() || !Number(formData.base_price)) {
+      showFormError("Mohon lengkapi field wajib.");
       return;
     }
 
@@ -488,6 +502,16 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
     }
 
     if (uploadStatus === "uploading" || isSaving) {
+      return;
+    }
+
+    if (formData.isBundle && formData.bundleRows.length === 0) {
+      showFormError(CATALOG_ERRORS.bundleSize);
+      return;
+    }
+    const parsed = validateServiceInput(toInput());
+    if (!parsed.ok) {
+      showFormError(parsed.error);
       return;
     }
 
@@ -507,9 +531,10 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
       });
 
       try {
-        const updated = await setServiceActiveState(service.id, nextIsActive);
-        if (!updated) {
-          throw new Error("Gagal mengubah status layanan.");
+        const result = await setServiceActiveState(service.id, nextIsActive);
+        if (!result.ok) {
+          showToast(result.error, "error");
+          return;
         }
 
         showToast(
@@ -576,6 +601,14 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
     }
   };
 
+  const editingService = editingId ? initialServices.find((s) => s.id === editingId) : undefined;
+  const treatments = initialServices.filter((s) => s.kind !== "bundle" && s.id !== editingId);
+  const usedIn = editingId
+    ? initialServices
+        .filter((s) => s.components.some((c) => c.component_id === editingId))
+        .map((s) => s.name)
+    : [];
+
   const isBusy = isSaving || uploadStatus === "uploading" || isUploadThingUploading;
   const previewImageUrl = selectedImageFile
     ? imagePreviewUrl
@@ -601,6 +634,9 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
             </>
           }
         >
+          <Button asChild variant="outline" className="min-h-11 w-full sm:w-auto">
+            <Link href="/admin/promotions">Kelola Promosi</Link>
+          </Button>
           {canCreateService ? (
             <Button
               onClick={handleOpenCreate}
@@ -782,7 +818,6 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
                       {cat.name}
                     </SelectItem>
                   ))}
-                  <SelectItem value="LEGACY">Lainnya (Legacy)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -874,17 +909,43 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
                     <h3 id={`service-name-${service.id}`} className="mb-1 font-sans text-lg font-semibold text-foreground sm:text-xl">
                       {service.name}
                     </h3>
-                    <p className="mb-4 min-h-[40px] line-clamp-3 text-sm leading-6 text-muted-foreground">
-                      {service.description || "Tidak ada deskripsi"}
-                    </p>
+                    {service.location_name && service.location_name !== badgeLabel ? (
+                      <p className="mb-1 text-sm text-muted-foreground">{service.location_name}</p>
+                    ) : null}
+                    {service.components.length > 0 ? (
+                      <div className="mb-3 rounded-lg bg-muted/50 px-3 py-2 text-sm">
+                        <p className="font-medium text-foreground">Bundle · {service.session_count} sesi</p>
+                        <p className="line-clamp-2 text-muted-foreground">
+                          {service.components.map((c) => `${c.quantity}x ${c.name}`).join(", ")}
+                        </p>
+                      </div>
+                    ) : null}
+                    {service.description || service.components.length === 0 ? (
+                      <p className="mb-4 min-h-[40px] line-clamp-3 text-sm leading-6 text-muted-foreground">
+                        {service.description || "Tidak ada deskripsi"}
+                      </p>
+                    ) : null}
+                    {service.promotion ? (
+                      <p className="mb-2 w-fit max-w-full rounded-md bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary break-words">
+                        {service.promotion.name}
+                      </p>
+                    ) : null}
 
                     <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex items-center gap-1 text-muted-foreground">
                         <HugeiconsIcon icon={Clock01Icon} size={16} />
                         <span className="text-sm">{service.duration} menit</span>
                       </div>
-                      <span className="font-semibold text-foreground">
-                        {formatCurrency(service.price)}
+                      <span className="flex flex-wrap items-baseline gap-2 tabular-nums">
+                        {service.compare_at_price ? (
+                          <s className="text-sm text-muted-foreground">
+                            <span className="sr-only">Harga coret </span>
+                            {formatCurrency(service.compare_at_price)}
+                          </s>
+                        ) : null}
+                        <span className="font-semibold text-foreground">
+                          {formatCurrency(service.price)}
+                        </span>
                       </span>
                     </div>
 
@@ -935,7 +996,7 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
       </AdminPageBody>
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent className="max-h-[90vh] w-[calc(100vw-1.5rem)] overflow-y-auto sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] w-[calc(100vw-1.5rem)] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle className="font-sans text-xl font-semibold">
               {isEditing ? "Ubah Layanan" : "Tambah Layanan Baru"}
@@ -950,6 +1011,7 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
               <Input
                 id={serviceNameId}
                 value={formData.name}
+                maxLength={CATALOG_LIMITS.serviceName}
                 onChange={(event) =>
                   setFormData((prev) => ({ ...prev, name: event.target.value }))
                 }
@@ -980,45 +1042,66 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label htmlFor={serviceDurationId} className="mb-1.5 block text-sm font-medium text-foreground">
-                  Durasi (menit) *
+                <label htmlFor={servicePriceId} className="mb-1.5 block text-sm font-medium text-foreground">
+                  Harga jual normal (IDR) *
                 </label>
                 <Input
-                  id={serviceDurationId}
+                  id={servicePriceId}
                   type="number"
-                  min={15}
-                  step={15}
-                  value={formData.duration}
+                  min={1}
+                  step={1000}
+                  value={formData.base_price}
                   onChange={(event) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      duration: parseInt(event.target.value, 10) || 60,
-                    }))
+                    setFormData((prev) => ({ ...prev, base_price: event.target.value }))
                   }
                   className="min-h-11"
                   aria-required="true"
                 />
               </div>
               <div>
-                <label htmlFor={servicePriceId} className="mb-1.5 block text-sm font-medium text-foreground">
-                  Harga (IDR) *
+                <label htmlFor={serviceListPriceId} className="mb-1.5 block text-sm font-medium text-foreground">
+                  Harga coret (IDR)
                 </label>
                 <Input
-                  id={servicePriceId}
+                  id={serviceListPriceId}
                   type="number"
-                  min={0}
-                  step={50000}
-                  value={formData.price}
+                  min={1}
+                  step={1000}
+                  value={formData.list_price}
+                  placeholder="Opsional"
                   onChange={(event) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      price: parseInt(event.target.value, 10) || 0,
-                    }))
+                    setFormData((prev) => ({ ...prev, list_price: event.target.value }))
                   }
                   className="min-h-11"
-                  aria-required="true"
+                  aria-describedby={`${serviceListPriceId}-hint`}
                 />
               </div>
+              <p id={`${serviceListPriceId}-hint`} className="-mt-2 text-xs text-muted-foreground sm:col-span-2">
+                Harga coret tampil dicoret di samping harga jual. Isi jika lebih tinggi dari harga jual normal.
+              </p>
+            </div>
+
+            {editingService ? (
+              <EffectivePrice service={editingService} draftBasePrice={Number(formData.base_price)} />
+            ) : null}
+
+            <div>
+              <label htmlFor={serviceDurationId} className="mb-1.5 block text-sm font-medium text-foreground">
+                Durasi (menit) *
+              </label>
+              <Input
+                id={serviceDurationId}
+                type="number"
+                min={1}
+                max={CATALOG_LIMITS.duration}
+                step={15}
+                value={formData.duration}
+                onChange={(event) =>
+                  setFormData((prev) => ({ ...prev, duration: event.target.value }))
+                }
+                className="min-h-11"
+                aria-required="true"
+              />
             </div>
 
             <div>
@@ -1045,6 +1128,25 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
                 </SelectContent>
               </Select>
             </div>
+
+            <LocationField
+              value={formData.location_id}
+              locations={locations}
+              disabled={isBusy}
+              onChange={(location_id) => setFormData((prev) => ({ ...prev, location_id }))}
+              onCreated={(location) => setLocations((prev) => [...prev, location])}
+            />
+
+            <BundleEditor
+              isBundle={formData.isBundle}
+              rows={formData.bundleRows}
+              treatments={treatments}
+              usedIn={usedIn}
+              disabled={isBusy}
+              onChange={({ isBundle, rows }) =>
+                setFormData((prev) => ({ ...prev, isBundle, bundleRows: rows }))
+              }
+            />
 
             <div className="space-y-3">
               <div className="flex items-center justify-between">
@@ -1141,6 +1243,12 @@ export function ServicesClient({ initialServices, initialCategories }: ServicesC
               )}
             </div>
           </div>
+
+          {formError ? (
+            <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {formError}
+            </p>
+          ) : null}
 
           <div className="flex flex-col-reverse gap-3 border-t border-border pt-4 sm:flex-row sm:justify-end">
             <Button

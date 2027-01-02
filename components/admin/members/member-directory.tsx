@@ -95,7 +95,7 @@ function FollowUpRow({
       >
         <span className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium text-foreground">{row.name}</span>
-          <TierPill tier={row.effectiveTier} />
+          <TierPill tier={row.effectiveTier} label={row.tierName} />
         </span>
         <span className="mt-1 block text-sm text-pretty text-foreground">{reason}</span>
         <span className="mt-1 block text-xs text-pretty text-muted-foreground">
@@ -170,7 +170,7 @@ function DirectoryTable({
                 <p className="font-medium text-foreground">{row.name}</p>
                 <p className="mt-1 text-sm text-muted-foreground">{formatBuyerPhone(row.phone)}</p>
               </div>
-              <TierPill tier={row.effectiveTier} />
+              <TierPill tier={row.effectiveTier} label={row.tierName} />
             </div>
             <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
               <span className="tabular-nums text-foreground">{row.stampCount} stamp</span>
@@ -212,7 +212,7 @@ function DirectoryTable({
                   {formatBuyerPhone(row.phone)}
                 </td>
                 <td className="px-4 py-2.5">
-                  <TierPill tier={row.effectiveTier} />
+                  <TierPill tier={row.effectiveTier} label={row.tierName} />
                 </td>
                 <td className="px-4 py-2.5 text-sm tabular-nums">{row.stampCount}</td>
                 <td className="px-4 py-2.5 text-sm text-muted-foreground">

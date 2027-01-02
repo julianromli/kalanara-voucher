@@ -75,9 +75,6 @@ const order = {
   customer_name: "Tri",
   customer_email: "buyer@gmail.com",
   customer_phone: "+62 896 0000 0000",
-  voucher_id: VOUCHER_ID,
-  send_to: null,
-  recipient_phone: null,
 };
 
 const voucher = {
@@ -90,12 +87,14 @@ const voucher = {
   amount: 550000,
   expiry_date: "2099-01-01T00:00:00.000Z",
   is_redeemed: false,
-  services: { name: "Love Birds 1", duration: 210 },
+  voided_at: null,
+  source_order_item_id: ITEM_ID,
+  service_name: "Love Birds 1",
+  service_duration: 210,
 };
 
 const item = {
   id: ITEM_ID,
-  voucher_id: VOUCHER_ID,
   send_to: "RECIPIENT",
   recipient_phone: "+62 812 1111 2222",
   sort_order: 0,
@@ -158,6 +157,7 @@ describe("voucher resend actions", () => {
     expect(sendVoucherEmailMessageMock).toHaveBeenCalledWith(
       expect.objectContaining({
         to: "dias@gmail.com",
+        delivery: expect.objectContaining({ serviceName: "Love Birds 1", serviceDuration: 210 }),
         idempotencyKey: `voucher-resend-${RESEND_ID}`,
       })
     );
@@ -351,6 +351,8 @@ describe("voucher resend actions", () => {
     expect(result.vouchers[0]).toMatchObject({
       voucherId: VOUCHER_ID,
       orderItemId: ITEM_ID,
+      serviceName: "Love Birds 1",
+      isVoided: false,
       email: { state: "NONE", at: null },
       lastResend: null,
       whatsAppTarget: { kind: "RECIPIENT", phone: "+62 812 1111 2222" },
@@ -433,13 +435,34 @@ describe("voucher resend actions", () => {
 
     mockClient(
       baseTables({
-        orders: { data: { ...order, voucher_id: null }, error: null },
         order_items: { data: [], error: null },
       })
     );
     await expect(
       getVoucherWhatsAppLink({ orderId: ORDER_ID, voucherId: VOUCHER_ID, target: "RECIPIENT" })
     ).resolves.toEqual({ status: "not_found" });
+  });
+
+  test("a voided voucher cannot be resent by email or WhatsApp", async () => {
+    const voided = { ...voucher, voided_at: "2026-12-01T00:00:00.000Z" };
+    const { rpc } = mockClient(
+      baseTables({ vouchers: { data: voided, error: null } }),
+      rpcFor({ status: "expired" })
+    );
+    await expect(
+      resendVoucherEmail({ orderId: ORDER_ID, voucherId: VOUCHER_ID, target: "RECIPIENT" })
+    ).resolves.toEqual({ status: "voided" });
+    const share = { orderId: ORDER_ID, voucherId: VOUCHER_ID, target: "RECIPIENT" as const };
+    await expect(getVoucherWhatsAppLink(share)).resolves.toEqual({ status: "voided" });
+    await expect(recordVoucherWhatsAppLinkCopied(share)).resolves.toEqual({ status: "voided" });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(sendVoucherEmailMessageMock).not.toHaveBeenCalled();
+
+    mockClient(baseTables({ vouchers: { data: [voided], error: null } }));
+    await expect(getVoucherDeliveryOverview(ORDER_ID)).resolves.toMatchObject({
+      status: "ok",
+      vouchers: [{ isVoided: true }],
+    });
   });
 
   test("a copied WhatsApp link is logged as COPIED with the normalized phone", async () => {
@@ -462,13 +485,11 @@ describe("voucher resend actions", () => {
   });
 
   test("refuses a voucher that does not belong to the order", async () => {
-    // The order links neither through order_items nor orders.voucher_id; the
-    // begin RPC owns that check (see the migration contract test) and says
+    // The voucher's source item is not in this order; the begin RPC owns that check (see the migration contract test) and says
     // not_found for exactly this pair.
     const rpc = rpcFor({ status: "not_found" });
     mockClient(
       baseTables({
-        orders: { data: { ...order, voucher_id: null }, error: null },
         order_items: { data: [], error: null },
       }),
       rpc

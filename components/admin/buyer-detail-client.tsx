@@ -13,22 +13,18 @@ import { formatMemberDate } from "@/lib/membership/format";
 import { whatsAppLink } from "@/lib/membership/templates";
 import { MemberBadge } from "@/components/admin/member-badge";
 import { Badge } from "@/components/ui/badge";
+import { isOrderExpired, PAYMENT_STATUS_LABELS } from "@/lib/admin/order-lifecycle";
+import { adminVoucherPath } from "@/lib/vouchers/admin";
 
 interface BuyerDetailClientProps {
   buyer: AdminBuyer;
   orders: OrderWithVoucherItems[];
 }
 
-function voucherCodes(order: OrderWithVoucherItems) {
-  const codes = sortOrderItems(order.order_items)
-    .map((item) => item.vouchers?.code)
-    .filter((code): code is string => Boolean(code));
-
-  if (codes.length === 0 && order.vouchers?.code) {
-    return [order.vouchers.code];
-  }
-
-  return codes;
+function issuedVouchers(order: OrderWithVoucherItems) {
+  return sortOrderItems(order.order_items).flatMap((item) =>
+    item.vouchers ? [item.vouchers] : [],
+  );
 }
 
 // Server component: rendered from the buyer detail page after access checks.
@@ -102,7 +98,7 @@ export function BuyerDetailClient({ buyer, orders }: BuyerDetailClientProps) {
 
         <div className="space-y-3">
           {orders.map((order) => {
-            const codes = voucherCodes(order);
+            const vouchers = issuedVouchers(order);
             return (
               <AdminSurface key={order.id}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -120,21 +116,26 @@ export function BuyerDetailClient({ buyer, orders }: BuyerDetailClientProps) {
                   <div className="text-right">
                     <p className="font-medium tabular-nums">{formatCurrency(order.total_amount)}</p>
                     <Badge variant="outline" className="mt-1">
-                      {order.payment_status}
+                      {isOrderExpired(order)
+                        ? "Kedaluwarsa"
+                        : (PAYMENT_STATUS_LABELS[order.payment_status] ?? order.payment_status)}
                     </Badge>
+                    {order.archived_at ? (
+                      <p className="mt-1 text-xs text-muted-foreground">Diarsipkan</p>
+                    ) : null}
                   </div>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {codes.length === 0 ? (
+                  {vouchers.length === 0 ? (
                     <span className="text-sm text-muted-foreground">Voucher belum terbit</span>
                   ) : (
-                    codes.map((code) => (
+                    vouchers.map((voucher) => (
                       <Link
-                        key={code}
-                        href={`/admin/vouchers?query=${encodeURIComponent(code)}`}
+                        key={voucher.code}
+                        href={adminVoucherPath(voucher)}
                         className="rounded-full bg-muted px-2.5 py-1 font-mono text-xs text-foreground hover:bg-muted/70"
                       >
-                        {code}
+                        {voucher.code}
                       </Link>
                     ))
                   )}

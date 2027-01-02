@@ -1,3 +1,5 @@
+import type { VoucherStatus } from "@/lib/vouchers/status";
+
 /**
  * Shared domain types for the public site and checkout.
  * Database row types live in `lib/database.types.ts`.
@@ -77,6 +79,22 @@ export interface Service {
   readonly category: ServiceCategory;
   /** URL to the service image */
   readonly image: string;
+  /** Set on every service read from the catalog. */
+  readonly kind?: "single" | "bundle";
+  /** Regular selling price outside promotions. */
+  readonly basePrice?: number;
+  /** Reference price shown struck through; always above `price`. */
+  readonly compareAtPrice?: number | null;
+  /** Promotion that sets the current price. */
+  readonly promotion?: { readonly id: string; readonly name: string; readonly endsAt: string } | null;
+  readonly location?: string | null;
+  /** Treatments one purchase gives: 1 for a single service. */
+  readonly sessionCount?: number;
+  readonly components?: readonly {
+    readonly name: string;
+    readonly quantity: number;
+    readonly duration: number | null;
+  }[];
 }
 
 /**
@@ -93,4 +111,8 @@ export interface PublicVoucherLookup {
     readonly duration: number;
     readonly image: string;
   };
+  /** "VOIDED" when the voucher was cancelled or its order refunded. */
+  readonly status?: VoucherStatus;
+  /** The treatments this voucher covers, in order. */
+  readonly sessions?: { position: number; name: string; duration: number; redeemed: boolean }[];
 }

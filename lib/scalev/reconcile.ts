@@ -2,7 +2,6 @@ import "server-only";
 
 import {
   getOrderForStatusById,
-  getOrderStatusDetailsById,
   getOrderStatusDetailsWithItemsById,
 } from "@/lib/payment/order-status-reads";
 import {
@@ -10,10 +9,6 @@ import {
   type GatewayPaymentUpdate,
   type PaymentTransitionResult,
 } from "@/lib/payment/payment-state";
-import {
-  markDiscountRedemptionSucceeded,
-  markDiscountRedemptionVoid,
-} from "@/lib/discounts/service";
 import { createVoucherOnPaymentSuccess } from "@/lib/payment/voucher-service";
 import {
   checkScalevPaymentStatus,
@@ -23,7 +18,6 @@ import {
 } from "@/lib/scalev/client";
 import {
   buildPaymentSnapshot,
-  buildPublicOrderStatus,
   buildPublicOrderStatusWithItems,
 } from "@/lib/scalev/mappers";
 import { verifyPaidScalevOrder } from "@/lib/scalev/order-verification";
@@ -35,27 +29,14 @@ import type {
   ScalevPaymentStatusResponse,
 } from "@/lib/scalev/types";
 
-function buildCurrentPublicStatus(
-  orderWithItems: Awaited<ReturnType<typeof getOrderStatusDetailsWithItemsById>>,
-  legacyOrder: NonNullable<Awaited<ReturnType<typeof getOrderStatusDetailsById>>>,
-  paymentInstructions?: PublicOrderStatusPayload["paymentInstructions"]
-) {
-  return orderWithItems?.order_items.length
-    ? buildPublicOrderStatusWithItems(orderWithItems, paymentInstructions)
-    : buildPublicOrderStatus(legacyOrder, paymentInstructions);
-}
+type StatusOrder = NonNullable<Awaited<ReturnType<typeof getOrderForStatusById>>>;
 
 async function loadCurrentPublicStatus(
   internalOrderId: string,
   paymentInstructions?: PublicOrderStatusPayload["paymentInstructions"]
 ): Promise<PublicOrderStatusPayload | null> {
-  const [orderWithItems, legacyOrder] = await Promise.all([
-    getOrderStatusDetailsWithItemsById(internalOrderId),
-    getOrderStatusDetailsById(internalOrderId),
-  ]);
-  return legacyOrder
-    ? buildCurrentPublicStatus(orderWithItems, legacyOrder, paymentInstructions)
-    : null;
+  const order = await getOrderStatusDetailsWithItemsById(internalOrderId);
+  return order ? buildPublicOrderStatusWithItems(order, paymentInstructions) : null;
 }
 
 /**
@@ -71,9 +52,7 @@ export function loadInitialPublicStatus(
 
 function buildGatewayUpdate(
   snapshot: ScalevPaymentSnapshot,
-  existingOrder: NonNullable<
-    Awaited<ReturnType<typeof getOrderStatusDetailsById>>
-  >,
+  existingOrder: StatusOrder,
   orderPk: string,
   providerEventAt: string,
   receivedAt: string
@@ -115,47 +94,24 @@ export async function reconcilePublicOrderStatusByInternalOrderId(
   internalOrderId: string
 ): Promise<PublicOrderStatusPayload | null> {
   const receivedAt = new Date().toISOString();
-  const order = await getOrderForStatusById(internalOrderId);
-  if (!order) {
-    return null;
-  }
-
-  const [existingOrderWithItems, existingPublicOrder] = await Promise.all([
-    getOrderStatusDetailsWithItemsById(internalOrderId),
-    getOrderStatusDetailsById(internalOrderId),
-  ]);
-
+  const existingPublicOrder = await getOrderForStatusById(internalOrderId);
   if (!existingPublicOrder) {
     return null;
   }
 
+  // The database issues vouchers when the order completes. Delivery is
+  // idempotent, so each status check retries what is still outstanding.
   if (
     existingPublicOrder.payment_status === "COMPLETED" &&
-    existingPublicOrder.payment_provider === "complimentary"
+    (existingPublicOrder.payment_provider === "complimentary" ||
+      existingPublicOrder.order_items.some((item) => item.vouchers))
   ) {
-    const redemptionMarked = await markDiscountRedemptionSucceeded(
-      existingPublicOrder.id
-    );
-    if (!redemptionMarked) {
-      throw new Error(
-        "Failed to synchronize discount redemption after complimentary checkout."
-      );
-    }
-    await createVoucherOnPaymentSuccess(order);
-    return loadCurrentPublicStatus(internalOrderId);
-  }
-
-  if (
-    existingPublicOrder.payment_status === "COMPLETED" &&
-    (existingOrderWithItems?.order_items.some((item) => item.vouchers) ||
-      (existingPublicOrder.voucher_id && existingPublicOrder.vouchers))
-  ) {
-    await createVoucherOnPaymentSuccess(order);
+    await createVoucherOnPaymentSuccess(existingPublicOrder);
     return loadCurrentPublicStatus(internalOrderId);
   }
 
   if (existingPublicOrder.payment_provider !== "scalev") {
-    return buildCurrentPublicStatus(existingOrderWithItems, existingPublicOrder);
+    return buildPublicOrderStatusWithItems(existingPublicOrder);
   }
 
   let orderPk = existingPublicOrder.scalev_order_pk;
@@ -173,7 +129,7 @@ export async function reconcilePublicOrderStatusByInternalOrderId(
   }
 
   if (!orderPk) {
-    return buildCurrentPublicStatus(existingOrderWithItems, existingPublicOrder);
+    return buildPublicOrderStatusWithItems(existingPublicOrder);
   }
 
   const [payment, settlement] = await Promise.all([
@@ -206,7 +162,7 @@ export async function reconcilePublicOrderStatusByInternalOrderId(
     // Same amount + store check as the webhook. Rejected or unverifiable
     // payments are neither completed nor fulfilled; the order stays as it is
     // and the next status poll tries again.
-    const verification = await verifyPaidScalevOrder(order, orderPk);
+    const verification = await verifyPaidScalevOrder(existingPublicOrder, orderPk);
     if (verification.status !== "verified") {
       return loadCurrentPublicStatus(
         internalOrderId,
@@ -238,39 +194,13 @@ export async function reconcilePublicOrderStatusByInternalOrderId(
   }
 
   if (transition.currentStatus === "COMPLETED") {
-    const redemptionMarked = await markDiscountRedemptionSucceeded(existingPublicOrder.id);
-    if (!redemptionMarked) {
-      throw new Error("Failed to synchronize discount redemption after payment success.");
-    }
-
-    const refreshedBeforeFulfillment =
-      await getOrderStatusDetailsWithItemsById(internalOrderId);
+    // Always deliver: the vouchers already exist after the transition, but
+    // their delivery may not have run. The outbox prevents duplicates.
     const latestOrder = await getOrderForStatusById(internalOrderId);
-    const alreadyFulfilled =
-      refreshedBeforeFulfillment?.order_items.length
-        ? refreshedBeforeFulfillment.order_items.every((item) => item.voucher_id)
-        : Boolean(latestOrder?.voucher_id);
-    if (
-      !alreadyFulfilled &&
-      latestOrder?.payment_status === "COMPLETED"
-    ) {
+    if (latestOrder?.payment_status === "COMPLETED") {
       await createVoucherOnPaymentSuccess(latestOrder);
     }
-  } else if (transition.currentStatus === "FAILED") {
-    const redemptionVoided = await markDiscountRedemptionVoid(existingPublicOrder.id);
-    if (!redemptionVoided) {
-      throw new Error("Failed to void discount redemption after payment failure.");
-    }
   }
 
-  const refreshedWithItems =
-    await getOrderStatusDetailsWithItemsById(internalOrderId);
-  if (refreshedWithItems?.order_items.length) {
-    return buildPublicOrderStatusWithItems(refreshedWithItems, snapshot.paymentInstructions);
-  }
-
-  const refreshed = await getOrderStatusDetailsById(internalOrderId);
-  return refreshed
-    ? buildPublicOrderStatus(refreshed, snapshot.paymentInstructions)
-    : null;
+  return loadCurrentPublicStatus(internalOrderId, snapshot.paymentInstructions);
 }

@@ -15,14 +15,6 @@ export interface BirthdayWindow {
   inWindow: boolean;
 }
 
-export interface RolledCycle {
-  cycleStart: string;
-  baseTier: Tier;
-  stampCount: number;
-  rolledCycles: number;
-  tierBefore: Tier | null;
-}
-
 const TIER_NAMES = ["Member", "Bronze", "Silver", "Gold"] as const;
 
 export function clampTier(value: number): Tier {
@@ -30,18 +22,6 @@ export function clampTier(value: number): Tier {
   if (value >= 2) return 2;
   if (value >= 1) return 1;
   return 0;
-}
-
-export function tierFromStamps(count: number): Tier {
-  // Gold comes with a full card.
-  if (count >= STAMP_CAP) return 3;
-  if (count >= 20) return 2;
-  if (count >= 10) return 1;
-  return 0;
-}
-
-export function effectiveTier(stampCount: number, baseTier: number): Tier {
-  return clampTier(Math.max(tierFromStamps(stampCount), clampTier(baseTier)));
 }
 
 export function tierName(tier: number): (typeof TIER_NAMES)[number] {
@@ -52,6 +32,57 @@ export function tierBenefitLabel(tier: number): string | null {
   if (clampTier(tier) === 2) return "diskon 5%*";
   if (clampTier(tier) === 3) return "diskon 10%*";
   return null;
+}
+
+/** One level from the member_tiers table. */
+export interface MemberTier {
+  tier: number;
+  name: string;
+  minStamps: number;
+  benefitLabel: string | null;
+}
+
+/** Used when member_tiers cannot be read. */
+export const DEFAULT_MEMBER_TIERS: readonly MemberTier[] = [0, 10, 20, STAMP_CAP].map(
+  (minStamps, tier) => ({
+    tier,
+    name: tierName(tier),
+    minStamps,
+    benefitLabel: tierBenefitLabel(tier),
+  }),
+);
+
+function tierList(tiers?: readonly MemberTier[] | null): readonly MemberTier[] {
+  return tiers && tiers.length > 0 ? tiers : DEFAULT_MEMBER_TIERS;
+}
+
+export function findTier(tier: number, tiers?: readonly MemberTier[] | null): MemberTier {
+  const list = tierList(tiers);
+  return (
+    list.find((item) => item.tier === tier) ??
+    list.reduce((best, item) => (item.tier <= tier && item.tier > best.tier ? item : best), list[0])
+  );
+}
+
+export function tierLabel(tier: number, tiers?: readonly MemberTier[] | null): string {
+  return findTier(tier, tiers).name;
+}
+
+/** The level a stamp count reaches. */
+export function tierAtStamps(count: number, tiers?: readonly MemberTier[] | null): MemberTier {
+  const list = tierList(tiers);
+  return list.reduce(
+    (best, item) => (item.minStamps <= count && item.minStamps >= best.minStamps ? item : best),
+    list[0],
+  );
+}
+
+/** The level that starts exactly at this stamp count, if any. */
+export function tierStartingAt(
+  count: number,
+  tiers?: readonly MemberTier[] | null,
+): MemberTier | null {
+  return tierList(tiers).find((item) => item.tier > 0 && item.minStamps === count) ?? null;
 }
 
 /** `YYYY-MM-DD` as UTC midnight. For local-midnight Dates (date pickers) use lib/local-date. */
@@ -94,42 +125,6 @@ export function addMonths(value: string, months: number): string {
 
 export function nextResetDate(cycleStart: string): string {
   return addMonths(cycleStart, 12);
-}
-
-export function rollCycle(input: {
-  cycleStart: string;
-  baseTier: number;
-  today: string;
-  stampsByCycle?: Record<string, number>;
-}): RolledCycle {
-  let cycleStart = input.cycleStart;
-  let baseTier = clampTier(input.baseTier);
-  let rolledCycles = 0;
-  let tierBefore: Tier | null = null;
-  let stampCount = input.stampsByCycle?.[cycleStart] ?? 0;
-
-  while (input.today >= nextResetDate(cycleStart)) {
-    stampCount = input.stampsByCycle?.[cycleStart] ?? 0;
-    const effective = effectiveTier(stampCount, baseTier);
-    if (rolledCycles === 0) {
-      tierBefore = effective;
-    }
-    baseTier = clampTier(effective - 1);
-    cycleStart = nextResetDate(cycleStart);
-    rolledCycles += 1;
-    if (rolledCycles > 200) {
-      break;
-    }
-  }
-
-  stampCount = input.stampsByCycle?.[cycleStart] ?? 0;
-  return {
-    cycleStart,
-    baseTier,
-    stampCount,
-    rolledCycles,
-    tierBefore,
-  };
 }
 
 function isLeapYear(year: number): boolean {

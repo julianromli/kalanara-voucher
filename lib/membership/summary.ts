@@ -1,3 +1,5 @@
+import { findTier, type MemberTier } from "@/lib/membership/rules";
+
 export interface MemberRewardView {
   milestone: number;
   name: string | null;
@@ -48,6 +50,11 @@ export interface MemberSummary {
   stampCount: number;
   baseTier: number;
   effectiveTier: number;
+  /** Name and benefit of effectiveTier, from member_tiers. */
+  tierName?: string;
+  benefitLabel?: string | null;
+  /** Every level, lowest first. */
+  tiers?: MemberTier[];
   cycleStart: string;
   rolledCycles: number;
   tierBefore: number | null;
@@ -88,7 +95,10 @@ function list(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
-export function parseMemberSummary(value: unknown): MemberSummary | null {
+export function parseMemberSummary(
+  value: unknown,
+  tiers?: MemberTier[],
+): MemberSummary | null {
   const body = record(value);
   if (!body || body.status !== "ok") return null;
   const member = record(body.member);
@@ -122,6 +132,8 @@ export function parseMemberSummary(value: unknown): MemberSummary | null {
   }
 
   const last = record(body.last_treatment);
+  const effectiveTier = numberValue(body.effective_tier) ?? 0;
+  const tier = findTier(effectiveTier, tiers);
 
   return {
     id,
@@ -135,7 +147,9 @@ export function parseMemberSummary(value: unknown): MemberSummary | null {
     cardToken,
     stampCount,
     baseTier: numberValue(body.base_tier) ?? 0,
-    effectiveTier: numberValue(body.effective_tier) ?? 0,
+    effectiveTier,
+    tierName: tier.name,
+    benefitLabel: tier.benefitLabel,
     cycleStart,
     rolledCycles: numberValue(body.rolled_cycles) ?? 0,
     tierBefore: numberValue(body.tier_before),

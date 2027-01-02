@@ -2,7 +2,8 @@ import { PurchasesClient } from "@/components/admin/purchases-client";
 import {
   normalizeAdminListParams,
 } from "@/lib/actions/admin-pagination";
-import { getAdminOrderById, getOrdersPage, getOrdersTotalCount } from "@/lib/actions/orders";
+import { getAdminOrderById, getOrdersPage } from "@/lib/actions/orders";
+import { ORDER_ADMIN_FILTERS } from "@/lib/admin/order-lifecycle";
 import {
   AdminPermission,
   hasPermissionForRole,
@@ -18,14 +19,6 @@ interface AdminPurchasesPageProps {
   }>;
 }
 
-const PURCHASE_FILTERS = [
-  "ALL",
-  "PENDING",
-  "COMPLETED",
-  "FAILED",
-  "REFUNDED",
-] as const;
-
 export default async function AdminPurchasesPage({
   searchParams,
 }: AdminPurchasesPageProps) {
@@ -37,27 +30,21 @@ export default async function AdminPurchasesPage({
       query: raw.query,
       filter: raw.status,
     },
-    PURCHASE_FILTERS,
+    ORDER_ADMIN_FILTERS,
   );
   const orderId = Array.isArray(raw.order) ? raw.order[0] : raw.order;
   const canDeletePurchases = hasPermissionForRole(
     access.role,
     AdminPermission.ORDERS_DELETE_HARD,
   );
-  // "Hapus semua" needs the unfiltered total. Only admins who can delete see
-  // that button, and an unfiltered page already carries the same count.
-  const needsUnfilteredCount =
-    canDeletePurchases && (params.query !== "" || params.filter !== "ALL");
-  const [ordersPage, unfilteredCount, focusedOrder] = await Promise.all([
+  const [ordersPage, focusedOrder] = await Promise.all([
     getOrdersPage(params),
-    needsUnfilteredCount ? getOrdersTotalCount() : Promise.resolve(null),
     orderId ? getAdminOrderById(orderId) : Promise.resolve(null),
   ]);
 
   return (
     <PurchasesClient
       initialPage={ordersPage}
-      initialTotalCount={unfilteredCount ?? ordersPage.totalCount}
       focusedOrder={focusedOrder}
       canUpdatePaymentStatus={hasPermissionForRole(
         access.role,
